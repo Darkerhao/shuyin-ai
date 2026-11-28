@@ -11,12 +11,14 @@ pub mod diagnostics;
 pub mod drafts;
 pub mod full_backup;
 pub mod image_generation;
+pub mod narration;
 mod projects;
 pub mod publishing;
 pub mod storage;
 pub mod video;
 pub mod workflow;
 pub use assets::Asset;
+pub(crate) use projects::safe_book_name;
 pub use projects::{Project, ProjectInput, WorkspaceSettings};
 
 use rusqlite::{Connection, OptionalExtension};
@@ -134,6 +136,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0023_automation_media.sql"),
     include_str!("../migrations/0024_model_call_pagination.sql"),
     include_str!("../migrations/0025_chapter_creation.sql"),
+    include_str!("../migrations/0026_narration_drafts.sql"),
 ];
 
 impl Database {

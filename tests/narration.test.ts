@@ -1,0 +1,56 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import NarrationPanel from '../src/modules/writing/NarrationPanel.vue'
+import * as api from '../src/services/narration'
+import { readDraft, saveDraft } from '../src/services/drafts'
+import { resumeRoute } from '../src/services/workflow'
+
+vi.mock('../src/services/narration', () => ({ snapshot: vi.fn(), start: vi.fn(), cancel: vi.fn(), importSettings: vi.fn(), importText: vi.fn() }))
+vi.mock('../src/services/drafts', () => ({ readDraft: vi.fn(), saveDraft: vi.fn() }))
+vi.mock('../src/services/verification', () => ({ isDesktop: () => true, errorMessage: (e: unknown) => String(e) }))
+vi.mock('../src/composables/useWindowCloseGuard', () => ({ useWindowCloseGuard: () => ({ error: { value: '' } }) }))
+vi.mock('../src/components/AudioPlayer.vue', () => ({ default: { props: ['assetId'], template: '<div data-testid="player">{{ assetId }}</div>' } }))
+const mounted: ReturnType<typeof mount>[] = []
+const empty = (): api.NarrationView => ({ configured: true, settingsError: null, jobs: [], activeId: null, activeProjectId: null, progress: null })
+beforeEach(() => {
+  vi.mocked(api.snapshot).mockResolvedValue(empty())
+  vi.mocked(readDraft).mockResolvedValue({ basedOn: null, content: { title: '科普讲解', text: '水蒸气遇冷会凝结。' } })
+  vi.mocked(saveDraft).mockResolvedValue(undefined)
+})
+afterEach(async () => { mounted.splice(0).forEach(w => w.unmount()); await flushPromises(); vi.resetAllMocks() })
+async function render(chapterId: string | null = null) {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
+  await router.push('/projects/p1/writing?tab=audio'); await router.isReady()
+  const wrapper = mount(NarrationPanel, { props: { projectId: 'p1', chapterId }, global: { plugins: [router] } })
+  mounted.push(wrapper); await flushPromises(); return wrapper
+}
+function button(w: Awaited<ReturnType<typeof render>>, label: string) { return w.findAll('button').find(b => b.text().includes(label))! }
+
+it('loads the independent chapter draft and saves before sending the exact narration', async () => {
+  const w = await render('ch1')
+  expect(readDraft).toHaveBeenCalledWith('p1:chapter:ch1', 'narration')
+  await w.get('#narration-text').setValue('这是修改后的正式讲稿。')
+  await button(w, '用我的声音生成').trigger('click'); await flushPromises()
+  expect(saveDraft).toHaveBeenCalledWith('p1:chapter:ch1', 'narration', { basedOn: null, content: { title: '科普讲解', text: '这是修改后的正式讲稿。' } })
+  expect(api.start).toHaveBeenCalledWith({ projectId: 'p1', chapterId: 'ch1', title: '科普讲解', text: '这是修改后的正式讲稿。' })
+  expect(vi.mocked(saveDraft).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.start).mock.invocationCallOrder[0]!)
+})
+it('preserves the manuscript and refuses generation when saving fails', async () => {
+  const w = await render(); vi.mocked(saveDraft).mockRejectedValue(new Error('磁盘不可写'))
+  await button(w, '用我的声音生成').trigger('click'); await flushPromises()
+  expect(api.start).not.toHaveBeenCalled(); expect(w.text()).toContain('磁盘不可写')
+  expect((w.get('#narration-text').element as HTMLTextAreaElement).value).toBe('水蒸气遇冷会凝结。')
+})
+it('blocks generation without configured voice or while another task is processing', async () => {
+  vi.mocked(api.snapshot).mockResolvedValue({ ...empty(), configured: false })
+  const first = await render(); expect(button(first, '用我的声音生成').attributes('disabled')).toBeDefined()
+  vi.mocked(api.snapshot).mockResolvedValue({ ...empty(), activeId: 'other', activeProjectId: 'p2' })
+  const second = await render(); expect(button(second, '用我的声音生成').attributes('disabled')).toBeDefined()
+})
+it('shows successful media with the exact chapter video link and resumes on the audio tab', async () => {
+  vi.mocked(api.snapshot).mockResolvedValue({ ...empty(), jobs: [{ id: 'j1', projectId: 'p1', chapterId: 'ch1', title: '科普', text: '已完成', status: 'succeeded', error: null, result: { assetId: 'a1', durationSeconds: 15 }, createdAt: 'now' }] })
+  const w = await render('ch1'); expect(w.get('[data-testid="player"]').text()).toBe('a1')
+  expect(w.get('a').attributes('href')).toContain('chapter=ch1'); expect(w.get('a').attributes('href')).toContain('audio=a1')
+  expect(resumeRoute({ projectId: 'p1', chapterId: 'ch1', title: '', kind: 'narration', taskId: 'j1', status: 'running', stage: '', updatedAt: '', running: true })).toEqual({ path: '/projects/p1/writing', query: { chapter: 'ch1', tab: 'audio' } })
+})

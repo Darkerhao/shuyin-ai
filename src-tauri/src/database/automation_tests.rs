@@ -1557,6 +1557,21 @@ fn freeze_model_call_index(connection: &Connection) {
 }
 
 fn freeze_chapter_schema(connection: &Connection) {
+    // Historical fixtures must also restore the pre-v26 editor constraint exactly.
+    let expected = Connection::open_in_memory().unwrap();
+    for sql in MIGRATIONS.iter().take(25) {
+        expected.execute_batch(sql).unwrap();
+    }
+    let editor_sql: String = expected
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name='editor_drafts'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    connection.execute_batch("ALTER TABLE editor_drafts RENAME TO editor_drafts_fixture; DROP INDEX editor_drafts_project;").unwrap();
+    connection.execute_batch(&editor_sql).unwrap();
+    connection.execute_batch("INSERT INTO editor_drafts SELECT * FROM editor_drafts_fixture; DROP TABLE editor_drafts_fixture; CREATE INDEX editor_drafts_project ON editor_drafts(project_id);").unwrap();
     connection.execute_batch("UPDATE automation_runs SET input_json=json_remove(json_set(input_json,'$.selection.sourceAssetId',json_extract(input_json,'$.selection.source.assetId')),'$.selection.source');
         ALTER TABLE writing_versions DROP COLUMN source_snapshot_json;
         ALTER TABLE writing_versions DROP COLUMN chapter_id;

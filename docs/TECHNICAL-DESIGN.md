@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 我的声音 · 单人配音（2026-11-29）
+
+`narration.rs` 统一调度本地 SpeechProvider，固定嵌入 Python worker；复用 `ai_tasks`、`video_process` 的 Windows Job Object 取消、assets 事务登记、AudioPlayer 及工作流入口。SQLite 冻结讲稿与配置；模型一次加载、每段最多220字，统一响度后登记。个人 safetensors 与元信息复制到应用本地 voices 目录，Python/模型/FFmpeg 路径存入 app_settings。详见 [设计与验证](MY-VOICE.md)。
+
 ## AI 整图封面（2026-11-26）
 
 现有 cover 图片任务增加可选 `coverText`，冻结标题、副标题及品牌，选择 `cover-complete-v2`；缺省仍走 `cover-background-v2`。采用时将原请求文案与素材绑定到对应尺寸，`CoverConfig.textMode=embedded` 让预览与 PNG 导出共用的 `renderCover` 直接绘制整图，跳过本地文字、蒙层和裁切。旧配置缺省 `overlay`。自动制作的 `selection.coverTextMode` 复用同一枚举；`CoverStep.image_input` 用校核后的文案构造三比例请求，导出配置按任务冻结模式交给原渲染器。续作和重试继续复用原任务及已生成图片，不增加执行器。详见[数据流与验证](COVER-COMPLETE.md)。
