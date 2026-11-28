@@ -10,7 +10,6 @@ pub enum Completion {
     CoverLandscape,
     CoverPortrait,
     CoverWidescreen,
-    #[cfg(windows)]
     Audio,
     Subtitles,
     ContentCheck,

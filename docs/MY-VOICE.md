@@ -41,3 +41,18 @@
 已修复本轮真实发现的问题：FFmpeg 响度报告后追加日志造成 JSON 解析失败；Windows 重定向应用数据目录在 C/D 盘之间进行原子重命名失败，现统一解析真实目录。旧版本数据库回归夹具同时恢复 v26 之前的草稿约束，保持严格的 schema 验证。
 
 现有限制：Windows CPU 运行；支持最多5000字分段，当前实际模型验收以短稿为准，不承诺5000字端到端时长与质量。上述证据对应本地源码与隔离桌面构建；正式安装包发布、升级和安装版验收以发布流水线及实际安装结果为准。
+
+## 跨平台构建修复（2026-11-29）
+
+`narration.rs` 在所有平台参与编译，成功分支引用 `Completion::Audio`；该枚举项此前仅在 Windows 定义，导致 macOS arm64、macOS x64 与 Linux 编译报 E0599。移除枚举项上过时的 `#[cfg(windows)]`，使完成事件协议在各平台一致。本地配音仍由 `NarrationSettings::validate` 限制为 Windows，不扩大功能支持范围。
+
+本次只修改事件枚举，不变更数据库、依赖或发布流程，版本影响为 fix/patch。现有发布矩阵的 Rust 检查直接覆盖该编译问题，无需增加重复的平台判断。
+
+验证记录：
+
+- 忽略目录 `output/completion-platform-check` 中的最小编译夹具直接引入实际 `completion.rs`，仅替代桌面事件发送器和封面数据类型，使用与配音成功分支相同的调用。执行 `cargo check --manifest-path output/completion-platform-check/Cargo.toml --locked --offline --target <target>`，目标分别为 `x86_64-pc-windows-msvc`、`aarch64-apple-darwin`、`x86_64-apple-darwin`、`x86_64-unknown-linux-gnu`：修复前 Windows 通过，另外三项报同一 E0599；修复后四项全部通过。修复前首次生成夹具锁文件时未传 `--locked`。
+- `npm run check:rust`：Windows 下格式检查与全部目标 Clippy 通过。
+- `npm run test:rust`：Windows 下 347 项通过、0 失败，3 项依赖真实环境的测试按原设置忽略；测试使用独立临时目录。
+- `npx vitest run tests/voice-reminders.test.ts tests/narration.test.ts`：2 个文件、22 项通过。
+
+以上跨目标检查验证报错模块的类型与条件编译，不等于在 macOS/Linux 上完整构建或安装。完整安装包仍须在包含修复提交的新发布流水线中验证；重跑旧源码不能修复此错误。
