@@ -10,6 +10,7 @@ export function resumeRoute(task: ResumeTask) {
   const query = chapterQuery(task.chapterId ?? null)
   if (task.kind === 'project') return task.chapterId ? { path, query } : { path }
   if (task.kind === 'audio') return { path: `${path}/writing`, query: { ...query, tab: 'audio', audioJob: task.taskId } }
+  if (task.kind === 'narration') return { path: `${path}/writing`, query: { ...query, tab: 'audio' } }
   if (task.kind === 'video') return { path: `${path}/video`, query: { ...query, ...(task.stage.startsWith('video_') ? {} : { job: task.taskId }) } }
   if (task.kind === 'publishing') return { path: `${path}/publishing`, query: { ...query, task: task.taskId } }
   return { path: `${path}/${task.kind === 'covers' ? 'covers' : 'writing'}`, ...(task.chapterId ? { query } : {}) }
@@ -21,6 +22,7 @@ export function resumeLabel(task: ResumeTask) {
     return task.status === 'succeeded' ? '查看成片并准备发布' : task.status === 'awaiting_confirmation' ? '继续确认分镜' : '继续视频制作'
   }
   if (task.kind === 'audio') return task.running ? '音频制作进行中' : task.status === 'succeeded' ? '继续使用音频成品' : '继续音频任务'
+  if (task.kind === 'narration') return task.running ? '我的声音正在配音' : '继续单人讲稿配音'
   if (task.kind === 'publishing') return task.status === 'published' ? '查看发布记录' : task.status === 'ready' ? '继续待发布任务' : '补齐发布准备'
   return task.kind === 'covers' ? '继续封面制作' : '继续内容创作'
 }

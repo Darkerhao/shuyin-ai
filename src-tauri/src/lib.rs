@@ -10,6 +10,7 @@ mod credentials;
 mod database;
 mod douyin;
 mod media;
+mod narration;
 mod note_import;
 #[cfg(target_os = "windows")]
 mod paths;
@@ -72,6 +73,7 @@ pub fn run() {
                 }
             });
             app.manage(video_commands::VideoRuntime::default());
+            app.manage(narration::NarrationRuntime::default());
             app.manage(audio::AudioAutomation::initialize(app.handle()));
             app.state::<audio::AudioAutomation>()
                 .start(app.handle().clone());
@@ -85,6 +87,10 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window
+                    .app_handle()
+                    .state::<narration::NarrationRuntime>()
+                    .stop_all();
                 window
                     .app_handle()
                     .state::<video_commands::VideoRuntime>()
@@ -190,6 +196,11 @@ pub fn run() {
             audio_commands::audio_job_snapshot,
             audio_commands::start_audio_job,
             audio_commands::control_audio_job,
+            narration::narration_snapshot,
+            narration::import_narration_settings,
+            narration::import_narration_text,
+            narration::start_narration,
+            narration::cancel_narration,
             video_commands::read_video_image,
             video_commands::import_video_image,
             video_commands::start_video_illustration,

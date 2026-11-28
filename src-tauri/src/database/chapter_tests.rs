@@ -413,7 +413,7 @@ fn chapter_migration_preserves_books_and_normalizes_the_existing_source() {
                 connection
                     .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
                     .unwrap(),
-                25
+                super::MIGRATIONS.len() as u32
             );
             let input: String = connection
                 .query_row(

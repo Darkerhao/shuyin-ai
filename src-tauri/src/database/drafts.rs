@@ -13,7 +13,10 @@ pub struct EditorDraft {
 }
 
 fn validate_kind(kind: &str) -> Result<(), String> {
-    if matches!(kind, "writing" | "cover" | "project" | "publishing") {
+    if matches!(
+        kind,
+        "writing" | "cover" | "project" | "publishing" | "narration"
+    ) {
         Ok(())
     } else {
         Err("草稿类型无效。".into())

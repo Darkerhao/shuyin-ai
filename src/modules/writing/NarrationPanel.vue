@@ -1,0 +1,261 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink } from 'vue-router'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import AudioPlayer from '../../components/AudioPlayer.vue'
+import AppIcon from '../../components/AppIcon.vue'
+import * as api from '../../services/narration'
+import { readDraft } from '../../services/drafts'
+import { useEditorDraft } from '../../composables/useEditorDraft'
+import { chapterOwner, chapterQuery } from '../../types/chapter'
+import { errorMessage, isDesktop } from '../../services/verification'
+
+const props = defineProps<{ projectId: string; chapterId: string | null; disabled?: boolean }>()
+const emit = defineEmits<{ completed: [] }>()
+const desktop = isDesktop()
+const form = ref({ title: '单人科普讲解', text: '' })
+const ready = ref(false)
+const dirty = ref(false)
+const busy = ref(false)
+const error = ref('')
+const view = ref<api.NarrationView | null>(null)
+const owner = () => chapterOwner(props.projectId, props.chapterId)
+const draft = useEditorDraft(owner, 'narration', form, () => null, dirty, ready, async () => { await draft.flush(); return true }, true)
+const running = computed(() => view.value?.jobs.find(job => job.status === 'running' || job.status === 'pending'))
+const result = computed(() => view.value?.jobs.find(job => job.status === 'succeeded' && job.result))
+const latest = computed(() => view.value?.jobs[0])
+const progress = computed(() => {
+  const p = view.value?.progress
+  if (!running.value || !p) return '正在准备配音'
+  return p.stage === 'loading' ? '正在加载我的声音' : p.stage === 'normalizing' ? '正在统一音量并归档' : `正在合成讲稿 · 已完成 ${p.completed}/${p.total} 段`
+})
+let timer: ReturnType<typeof globalThis.setInterval> | undefined
+let disposed = false
+let polling = false
+async function refresh() {
+  if (polling || disposed || !desktop) return
+  polling = true
+  try {
+    const next = await api.snapshot(props.projectId, props.chapterId)
+    if (disposed) return
+    const previous = view.value?.jobs.find(job => job.status === 'succeeded')?.id
+    view.value = next
+    if (next.jobs.find(job => job.status === 'succeeded')?.id !== previous) emit('completed')
+  } finally { polling = false }
+}
+async function load() {
+  error.value = ''
+  try {
+    await refresh()
+    const saved = await readDraft<{ title: string; text: string }>(owner(), 'narration')
+    if (disposed) return
+    if (saved) form.value = saved.content
+    ready.value = true
+  } catch (cause) { error.value = errorMessage(cause) }
+}
+async function perform(action: () => Promise<unknown>) {
+  if (busy.value) return
+  busy.value = true; error.value = ''
+  try { await action() } catch (cause) { error.value = errorMessage(cause) }
+  finally { busy.value = false }
+}
+const generate = () => perform(async () => {
+  await draft.flush()
+  await api.start({ projectId: props.projectId, chapterId: props.chapterId, title: form.value.title, text: form.value.text })
+  await refresh()
+})
+const configure = () => perform(async () => { if (await api.importSettings()) await refresh() })
+const importText = () => perform(async () => { const text = await api.importText(); if (text !== null) { form.value.text = text; dirty.value = true; await draft.flush() } })
+const stop = () => perform(async () => { if (running.value) { await api.cancel(props.projectId, running.value.id); await refresh() } })
+async function leave() { try { if (ready.value) await draft.flush(); return true } catch (cause) { error.value = errorMessage(cause); return false } }
+onBeforeRouteLeave(leave)
+onBeforeRouteUpdate(leave)
+onMounted(() => {
+  if (!desktop) return
+  void load()
+  timer = globalThis.setInterval(() => { if (ready.value && !globalThis.document.hidden) void refresh().catch(cause => { error.value = errorMessage(cause) }) }, 2000)
+})
+onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); disposed = true; globalThis.clearInterval(timer) })
+</script>
+
+<template>
+  <section
+    class="panel editor-section space-y-4"
+    aria-labelledby="narration-heading"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 id="narration-heading">
+          我的声音 · 单人配音
+        </h2>
+        <p class="muted mt-1">
+          用自己的音色朗读正式讲稿，适合单人科普、知识讲解和读书分享。
+        </p>
+      </div>
+      <span class="rounded-md bg-accent px-3 py-1 text-sm text-foreground">{{ view?.configured ? '我的声音已就绪' : '本地配音' }}</span>
+    </div>
+    <p
+      v-if="!desktop"
+      class="muted"
+    >
+      请在桌面应用中使用已配置的个人音色。
+    </p>
+    <template v-else>
+      <div
+        v-if="!view?.configured"
+        class="space-y-2 rounded-lg border p-4"
+      >
+        <p>{{ view?.settingsError || '首次使用，请导入已准备好的本机配音配置，连接你的音色与本地模型。' }}</p>
+        <Button
+          variant="outline"
+          :disabled="busy || !!view?.activeId"
+          @click="configure"
+        >
+          导入配音配置
+        </Button>
+      </div>
+      <div class="space-y-2">
+        <label for="narration-title">配音标题</label>
+        <Input
+          id="narration-title"
+          v-model="form.title"
+          :maxlength="100"
+          :disabled="!ready || busy || !!running || disabled"
+          @update:model-value="dirty = true"
+        />
+      </div>
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-3">
+          <label for="narration-text">正式讲稿</label>
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="!ready || busy || !!running || disabled"
+            @click="importText"
+          >
+            导入 TXT / Markdown
+          </Button>
+        </div>
+        <Textarea
+          id="narration-text"
+          v-model="form.text"
+          class="min-h-64 leading-relaxed"
+          :maxlength="5000"
+          :disabled="!ready || busy || !!running || disabled"
+          placeholder="填写要逐字朗读的内容，建议用句号、逗号安排自然停顿。"
+          aria-describedby="narration-hint"
+          @update:model-value="dirty = true"
+        />
+        <div class="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
+          <p id="narration-hint">
+            直接朗读这里的讲稿。长稿按句分段合成，请保持应用运行。
+          </p>
+          <span>{{ Array.from(form.text).length }} / 5000 字</span>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <Button
+          :disabled="!ready || busy || !view?.configured || !!view?.activeId || !form.text.trim() || !form.title.trim() || disabled"
+          @click="generate"
+        >
+          <AppIcon name="headphones" />用我的声音生成
+        </Button>
+        <Button
+          v-if="running"
+          variant="outline"
+          :disabled="busy"
+          @click="stop"
+        >
+          停止生成
+        </Button>
+        <Button
+          v-else
+          variant="outline"
+          :disabled="!ready || busy"
+          @click="perform(() => draft.flush())"
+        >
+          保存讲稿
+        </Button>
+        <span
+          class="muted"
+          role="status"
+        >{{ draft.status.value }}</span>
+      </div>
+      <p
+        v-if="view?.activeId && !running"
+        class="muted"
+      >
+        另一篇单人配音正在处理，完成后即可开始。
+      </p>
+      <div
+        v-if="running"
+        class="rounded-lg border p-4"
+        role="status"
+        aria-live="polite"
+      >
+        <p>{{ progress }}</p><p class="muted mt-1">
+          可切换页面，任务会继续。CPU 合成耗时取决于讲稿长度。
+        </p>
+      </div>
+      <p
+        v-if="latest?.status === 'failed' || latest?.status === 'cancelled'"
+        class="rounded-lg border p-3 text-sm"
+        role="status"
+      >
+        {{ latest.error || '本次配音未完成，讲稿已保留，可以重新生成。' }}
+      </p>
+      <div
+        v-if="result?.result"
+        class="space-y-3"
+      >
+        <AudioPlayer
+          :project-id="projectId"
+          :asset-id="result.result.assetId"
+          :title="result.title"
+          subtitle="我的声音 · 单人配音"
+        />
+        <RouterLink
+          class="text-sm text-primary underline underline-offset-4"
+          :to="{ path: `/projects/${projectId}/video`, query: { ...chapterQuery(chapterId), audio: result.result.assetId } }"
+        >
+          用这段配音制作视频
+        </RouterLink>
+      </div>
+      <p
+        v-if="error || draft.error.value"
+        class="error"
+        role="alert"
+      >
+        {{ error || draft.error.value }}
+      </p>
+      <Button
+        v-if="!ready && error"
+        variant="outline"
+        @click="load"
+      >
+        重新加载
+      </Button>
+      <details
+        v-if="view?.configured"
+        class="text-sm text-muted-foreground"
+      >
+        <summary class="cursor-pointer">
+          配音设置
+        </summary>
+        <p class="my-2">
+          音色保存在本机，生成音频自动加入当前项目素材。更换电脑时需要重新配置本地运行环境。
+        </p>
+        <Button
+          size="sm"
+          variant="outline"
+          :disabled="busy || !!view.activeId"
+          @click="configure"
+        >
+          重新导入配音配置
+        </Button>
+      </details>
+    </template>
+  </section>
+</template>

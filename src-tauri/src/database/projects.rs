@@ -87,7 +87,7 @@ pub(super) fn new_id(connection: &Connection) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-pub(super) fn safe_book_name(title: &str) -> String {
+pub(crate) fn safe_book_name(title: &str) -> String {
     let mut name: String = title
         .trim()
         .chars()
@@ -284,6 +284,7 @@ impl Database {
     pub fn delete_project(&self, id: &str) -> Result<(), String> {
         self.with_connection(|c| {
             get(c, id)?;
+            if c.query_row("SELECT EXISTS(SELECT 1 FROM ai_tasks WHERE project_id=?1 AND kind='local_narration' AND status IN ('running','pending'))", [id], |r|r.get::<_,bool>(0)).map_err(|e|e.to_string())? {return Err("请先取消本书正在生成的单人配音。".into());}
             if c.query_row(
                 "SELECT EXISTS(SELECT 1 FROM video_jobs WHERE project_id=?1 AND status='running')",
                 [id],

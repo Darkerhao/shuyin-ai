@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "allow-audio-automation"
-description = "Notebook 音频任务、应用内网站操作和成品归档；不读取 Cookie、密码或提供任意页面/命令执行。"
-commands.allow = ["audio_job_snapshot", "start_audio_job", "control_audio_job"]
+description = "Notebook 音频、个人音色导入、本地单人配音与成品归档；只运行应用内置配音脚本。"
+commands.allow = ["audio_job_snapshot", "start_audio_job", "control_audio_job", "narration_snapshot", "import_narration_settings", "import_narration_text", "start_narration", "cancel_narration"]

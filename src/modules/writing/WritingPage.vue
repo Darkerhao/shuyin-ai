@@ -24,6 +24,7 @@ import { useEditorDraft } from '../../composables/useEditorDraft'
 import { readDraft } from '../../services/drafts'
 import AppIcon from '../../components/AppIcon.vue'
 import AudioPlayer from '../../components/AudioPlayer.vue'
+import NarrationPanel from './NarrationPanel.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import OperationFeedback from '../../components/OperationFeedback.vue'
@@ -863,6 +864,14 @@ onMounted(async () => {
                 </p>
               </section>
             </div>
+            <NarrationPanel
+              v-if="tab.value === 'audio'"
+              :key="chapterOwner(id, chapterId)"
+              :project-id="id"
+              :chapter-id="chapterId"
+              :disabled="!!automaticRun"
+              @completed="refreshAudioAssets"
+            />
             <section
               v-if="tab.value === 'audio'"
               class="panel editor-section"
