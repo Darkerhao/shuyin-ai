@@ -1,3 +1,13 @@
+# 依赖安装器公开交付（2026-11-30）
+
+- 公开下载的源码执行器已再次安装通过：实际从 GitHub 重新下载 Node 35 MB 和主题文件、其余依赖复用校验缓存；全检查通过，配置 changed=false，日志 public-install.log。
+- 完成独立 Release runtime-windows-x64-20261129-1，13 个资源；安装器 78,387 字节，SHA256 742ea635b16f240b2c49296c43ccf2ebf566257913886db0479b3e1b6968e2f0。
+- 资源在草稿期间逐个核对服务器摘要，全部通过后公开；application latest 仍 v0.73.0，未改变应用更新目标。公开重下载安装器、源码、SHA256SUMS 和主题文件均 HTTP 200 且摘要一致。
+- 实际通过：配置回归 5 项、下载恢复/校验 5 项、lint、NSIS 构建、中文空格目录的 PowerShell 5.1 安装（隔离库/缓存）、42 主题/字体/WebGL2、两个模型离线加载。安装后生成 4.4 秒个人配音、正确原声转写、1920×1080 / 4.42 秒视频并完整解码通过。个人音色及测试成品未上传。
+- 实现与文档已提交 b48c1f8 并推送 codex/windows-runtime-installer。上游仅版本文件变化，提交前已拉取最新 dev。不合并 main，不触发普通应用发布。
+- 本轮源码不改变数据库 schema。未在全新 VM 安装系统运行库、未验证长篇全程/真实网站账号/空缓存下载所有大权重；这些边界在发行页及指南明确列出。
+- 证据：output/runtime-setup/verification/{summary.json,public-download.json,package-audit.json,install.log,upstream-links.json} 和 release-public.json。
+
 # Windows 完整依赖安装器（2026-11-29，续作）
 
 - 用户明确选择一键安装器下载全部依赖。上一轮 portable ZIP 方案已取消，相关业务代码/主发布工作流修改已恢复到本轮初始 HEAD；仅保留独立安装器。
