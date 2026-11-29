@@ -48,3 +48,9 @@ python -B scripts/runtime-setup/build.py <隔离运行环境目录> <新输出�
 安装脚本为 Windows PowerShell 5.1，源文件使用 UTF-8 BOM，安装器调用 x64 PowerShell。每次资源变更使用新的依赖版本、标签和摘要；发布前检查所有产物，先上传草稿，核验完整后公开，并设置 `make_latest=false`。`SHA256SUMS.txt` 覆盖安装器与全部 Release 资源。
 
 本轮实际证据在忽略目录 `output/runtime-setup/verification`：中文空格目录安装（复用校验过的下载缓存）、离线模型加载、42 主题/字体/WebGL2、配置保留与回滚、实际短配音和字幕识别；已使用安装后环境真实生成 4.4 秒配音、识别对应字幕，并渲染 1920×1080 / 4.42 秒带音轨 MP4。下载脚本的首次下载、完整缓存、完成的半份文件、断点续传和坏摘要拒绝 5 项检查通过；配置数据保护 5 项回归通过。公开下载验证见最终回执。缓存安装不代表从空缓存下载全部大权重。尚未在全新 Windows 虚拟机安装微软组件，也不将局部验证承诺为所有电脑上的硬件性能或外部网站可用性。
+
+## 公开交付（2026-11-30）
+
+发行版已公开，13 个资源。安装器为 78,387 字节，SHA-256 为 `742ea635b16f240b2c49296c43ccf2ebf566257913886db0479b3e1b6968e2f0`。公开重下载安装器、源码、校验清单及主题文件均通过摘要验证。普通应用 latest 仍为 v0.73.0。所有资源与核验记录在 `output/runtime-setup/release-public.json` 和 `verification/public-download.json`。
+
+公开下载的源码中的安装脚本已重新执行：实际联网获取 Node 35 MB 和主题文件、复用其他校验缓存，完成全部环境检查，重复配置返回 `changed=false`。日志为 `verification/public-install.log`。
