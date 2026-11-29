@@ -1,0 +1,102 @@
+{
+  "version": "2026.11.29.1",
+  "platform": "windows-x64",
+  "components": [
+    {
+      "name": "video-python-2026.11.29.1.zip",
+      "label": "字幕识别 Python 环境",
+      "kind": "zip",
+      "target": "video-python",
+      "url": "https://github.com/Darkerhao/shuyin-ai/releases/download/runtime-windows-x64-20261129-1/video-python-2026.11.29.1.zip",
+      "sha256": "bce961d240fac202107078a495e16d21fae73226a9253cac8718f88fb23a77f2"
+    },
+    {
+      "name": "voice-python-2026.11.29.1.zip",
+      "label": "本地配音 Python 环境",
+      "kind": "zip",
+      "target": "voice-python",
+      "url": "https://github.com/Darkerhao/shuyin-ai/releases/download/runtime-windows-x64-20261129-1/voice-python-2026.11.29.1.zip",
+      "sha256": "6f601cba65cc42d54c4926cd4c45ed534f256dd52f1d9e3cf6a75d9f493018d5"
+    },
+    {
+      "name": "engine-2026.11.29.1.zip",
+      "label": "Frametell 视频引擎和全部字体",
+      "kind": "zip",
+      "target": "engine",
+      "url": "https://github.com/Darkerhao/shuyin-ai/releases/download/runtime-windows-x64-20261129-1/engine-2026.11.29.1.zip",
+      "sha256": "6c696708348b90e5c3f136b34876be95ddd274ed457785070ac27734026e2727"
+    },
+    {
+      "name": "node-2026.11.29.1.zip",
+      "label": "Node.js 24.22.2",
+      "kind": "zip",
+      "target": "node",
+      "url": "https://github.com/Darkerhao/shuyin-ai/releases/download/runtime-windows-x64-20261129-1/node-2026.11.29.1.zip",
+      "sha256": "be89a8050d1f88b0f13df8b1926a3cccff2d52f8e4c2991cf30b92aae8ed65a8"
+    },
+    {
+      "name": "whisper-config-2026.11.29.1.zip",
+      "label": "字幕识别模型配置",
+      "kind": "zip",
+      "target": "whisper",
+      "url": "https://github.com/Darkerhao/shuyin-ai/releases/download/runtime-windows-x64-20261129-1/whisper-config-2026.11.29.1.zip",
+      "sha256": "f0737f827497dda1f0593f97778e2ce736019a08b5f6057386e8e8e526f2215c"
+    },
+    {
+      "name": "qwen-config-2026.11.29.1.zip",
+      "label": "Qwen3-TTS 模型配置",
+      "kind": "zip",
+      "target": "qwen",
+      "url": "https://github.com/Darkerhao/shuyin-ai/releases/download/runtime-windows-x64-20261129-1/qwen-config-2026.11.29.1.zip",
+      "sha256": "1d1db58b248f6f006f930b7c7f43635a93d4e57d5492001e9d0c5205538f70dc"
+    },
+    {
+      "name": "whisper-model.bin",
+      "label": "whisper/model.bin",
+      "kind": "file",
+      "target": "whisper/model.bin",
+      "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/model.bin?download=true",
+      "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"
+    },
+    {
+      "name": "qwen-model.safetensors",
+      "label": "qwen/model.safetensors",
+      "kind": "file",
+      "target": "qwen/model.safetensors",
+      "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/model.safetensors?download=true",
+      "sha256": "180b3b10eb1c9f1b4db7806d5475bae3071c0243c299d49926bab1da3b6946f6"
+    },
+    {
+      "name": "qwen-speech_tokenizer-model.safetensors",
+      "label": "qwen/speech_tokenizer/model.safetensors",
+      "kind": "file",
+      "target": "qwen/speech_tokenizer/model.safetensors",
+      "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/speech_tokenizer/model.safetensors?download=true",
+      "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"
+    },
+    {
+      "url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-win32-x64.gz",
+      "label": "FFmpeg 6.1.1",
+      "target": "ffmpeg/ffmpeg.exe",
+      "kind": "gzip",
+      "name": "ffmpeg-win32-x64-6.1.1.gz",
+      "sha256": "8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77"
+    },
+    {
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/win64/chrome-win64.zip",
+      "label": "渲染浏览器 Chrome for Testing",
+      "target": "browser",
+      "kind": "zip",
+      "name": "chrome-win64-153.0.8010.12.zip",
+      "sha256": "415968b02065d4a9e2c10b85f0ae9f489b8fba500e94d9d0a7b7c4852a7234c1"
+    },
+    {
+      "name": "themes-2026.11.29.1.json",
+      "label": "视频主题清单",
+      "kind": "file",
+      "target": "themes.json",
+      "url": "https://github.com/Darkerhao/shuyin-ai/releases/download/runtime-windows-x64-20261129-1/themes-2026.11.29.1.json",
+      "sha256": "675e7ca55cd93a6ceae7019744b271ddb3a03eb5e3636b9ca9255a14fd6fbe0b"
+    }
+  ]
+}
