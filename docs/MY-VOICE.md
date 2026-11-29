@@ -56,3 +56,22 @@
 - `npx vitest run tests/voice-reminders.test.ts tests/narration.test.ts`：2 个文件、22 项通过。
 
 以上跨目标检查验证报错模块的类型与条件编译，不等于在 macOS/Linux 上完整构建或安装。完整安装包仍须在包含修复提交的新发布流水线中验证；重跑旧源码不能修复此错误。
+
+## 长稿单段异常偏长修复（2026-11-29）
+
+实际失败任务的讲稿为5000字，已切成25段，前10段合成409.2秒音频；第11段只有193字，却触发单段音频达到160秒的检查。该检查针对生成音频时长，不是CPU运行耗时，也不是整篇讲稿超过5000字。错误原文“请缩短讲稿”不足以反映实际问题。
+
+本机 `qwen-tts 0.1.1` 的推理源码与本次取得的上游当前源码一致，`generate_voice_clone` 默认 `non_streaming_mode=False`。原 worker 强制改为 `True`，切换了 Base/ICL 模式中参考声音与讲稿的条件对齐方式。本轮恢复该模型默认的 `False`；这不改变应用按段合成、离线运行与成品归档方式。讲稿仍最多5000字，每段仍最多220字，生成上限仍为2048个语音token，160秒异常音频检查保持有效。
+
+同时补齐错误回传：每段失败标明段号、总段数、字数和原始原因；worker 以非零退出码结束，并通过任务原有 `output.json` 返回 `error`。Rust 优先显示该明确错误，完整依赖日志和 traceback 仍保存在 `output.log`；worker 未能写出错误报告时保留进程错误。失败仍保留原讲稿，不登记半成品。不改变数据库、依赖、音色、模型文件或共享视频进程协议，版本影响为 fix/patch，不手动升版本。
+
+本轮实际验证：
+
+- `python -B tests/narration-worker.test.py`：9项通过；新增默认对齐参数、160秒异常保护、恰好5000字分段不丢字、段落错误上下文及子进程结构化错误回传。错误回传与对齐参数测试均先确认在修复前失败。
+- `cargo test --manifest-path src-tauri/Cargo.toml --locked --lib`：349项通过，3项依赖真实环境的测试按设置忽略；含新增的明确错误与进程错误保留测试。
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo build --manifest-path src-tauri/Cargo.toml --locked --bin shuyin-ai`：通过。
+- `npm run lint`、`npm run build`：通过；生产构建仍有原有的bundle大小提醒。`npx vitest run tests/narration.test.ts tests/voice-reminders.test.ts --maxWorkers=2`：22项通过。
+- `cargo test --manifest-path src-tauri/Cargo.toml --locked --lib narration_live_local_provider_imports_and_registers_audio -- --ignored --nocapture`：使用本人本机音色、模型和隔离数据库，通过真实Rust进程启动、音频处理、素材登记与成功状态检查，耗时75.19秒。成品5.36秒、48kHz、单声道、16-bit PCM，无满幅削波采样；原生任务固定脚本与最终源码逐字节一致。
+- 原失败的193字不改写，按此前10段的5088个语音帧及10个结束信号重放CPU采样状态；该采样状态重放方法已与真实生成前后RNG状态核对。两组对照的初始RNG状态5056字节完全相同，只改变对齐参数：旧 `True` 路径耗尽2048个语音token，末token为125而非结束token2150，产生163.76秒音频并复现原错误；恢复默认 `False` 后为551个token、44秒音频，并自然发出结束信号。旧路径此次耗时1064.02秒，新路径284.14秒，音频时长与CPU运行耗时应区别理解。另一次独立启动旧参数生成同段也曾正常得到40.88秒，因此不能把这193字判为必然过长。比较断言、音频、转写和日志等诊断证据位于忽略目录 `output/narration-generation-check`，汇总为 `comparison.json`。
+
+本轮未重新生成完整25段，也未替换正在运行的正式安装程序；长稿全程质量、具体人名数字发音、正式安装包升级及重试仍须分别验收。已有失败任务的固定脚本不自动改写，修复在包含本次worker的新桌面构建中新建配音任务时生效。
