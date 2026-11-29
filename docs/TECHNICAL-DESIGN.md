@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## Windows 依赖安装器（2026-11-29）
+
+使用独立 NSIS 启动器与 PowerShell 5.1 下载流程，固定资源摘要；两个嵌入式 Python 环境及现有外部引擎保持独立，检查通过后更新原运行配置。独立 Release 不干扰桌面更新，详见 [分发与验证](PORTABLE-DISTRIBUTION.md)。
+
 ## 我的声音 · 单人配音（2026-11-29）
 
 `narration.rs` 统一调度本地 SpeechProvider，固定嵌入 Python worker；复用 `ai_tasks`、`video_process` 的 Windows Job Object 取消、assets 事务登记、AudioPlayer 及工作流入口。SQLite 冻结讲稿与配置；模型一次加载、每段最多220字，统一响度后登记。个人 safetensors 与元信息复制到应用本地 voices 目录，Python/模型/FFmpeg 路径存入 app_settings。详见 [设计与验证](MY-VOICE.md)。

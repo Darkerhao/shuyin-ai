@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 依赖环境配置（2026-11-29）
+
+独立安装器仅在主程序关闭后备份并事务更新 `app_settings.video_runtime` 与已有 `local_narration` 的工具路径。保留音色路径；未初始化数据库不创建替代库。不增加迁移或修改业务表，详见 [依赖安装器](PORTABLE-DISTRIBUTION.md)。
+
 ## 我的声音 · 单人配音（2026-11-29）
 
 新增兼容迁移 v26，重建 editor_drafts 并增加 narration 类型，保留旧草稿。配音任务复用 ai_tasks，kind=local_narration，input_json 冻结标题/讲稿/配置，preview_json 保存 assetId/durationSeconds；成功与音频素材同事务，取消或过期结果拒绝登记。配置存入 app_settings.local_narration。schema 变更后的历史夹具同步回退旧约束，备份校验保持严格。详见 [我的声音](MY-VOICE.md)。

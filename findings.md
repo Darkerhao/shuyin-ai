@@ -1,3 +1,11 @@
+# Windows 完整依赖安装器（2026-11-29，已核实）
+
+- GitHub 官方说明单资源 <2 GiB，没有总资产大小限制。用户选择在线安装器后无需把几 GB 权重装进单 EXE。
+- 上游 Qwen 模型卡声明 Apache-2.0，revision=5d83992436eae1d760afd27aff78a71d676296fc；Whisper revision=536b0662742c02347bc0e980a01041f333bce120。个人音色不是公共模型，不打包。
+- 本机 Frametell 声明 0.7.3，但 42 主题集合不等于官方 v0.7.3（a6e33b6）或 HEAD 0.8.0；发布完整当前源码与 DISTRIBUTION-NOTICE、AGPL LICENSE、原第三方 NOTICE，明确是本地集合。
+- FFmpeg 6.1.1 从 eugeneware/ffmpeg-static b6.1.1 直接下载，Chrome for Testing 153.0.8010.12 从 Google 固定版本直接下载，均 SHA256 固定。Python 嵌入式环境不依赖 C:/Python312 或 venv 基目录。
+- GitHub 凭据只在内存使用；仓库公开且当前凭据有写权限。独立依赖 Release 必须 make_latest=false，不覆盖主程序更新元数据。
+
 # 章节Git交付核对（2026-11-13）
 
 - 用户已授权完整dev提交推送及main cherry-pick推送；评审先完成且双轴0项剩余。上游当前仅v0.63.0版本字段更新，dev拉取后103份已评审文件摘要全部不变，业务依赖未变化。

@@ -1,5 +1,7 @@
 # 书引 AI
 
+Windows 用户可另下载 [完整依赖安装器](https://github.com/Darkerhao/shuyin-ai/releases/tag/runtime-windows-x64-20261129-1)，自动准备视频、字幕和本地配音环境。安装说明、下载量及账号/个人音色准备见 [依赖安装指南](docs/PORTABLE-DISTRIBUTION.md)。
+
 书引 AI 为每本书一次准备**发布标题、发布内容、音频制作指导、封面主标题、副标题，以及横版 4:3 / 竖版 3:4 图片提示词**。填写书名和可选资料即可生成、编辑并复制，封面素材可直接带入制作页面。Windows 版在应用内打开 Gemini Notebook，自动添加来源、生成、下载和归档，无需 Chrome 扩展。真实 Google 登录/生成仍待验收，手动导入和剪映成片流程保留。
 
 从安装到备份、自动音频、封面和发布准备的操作步骤见 [使用手册](docs/USER-GUIDE.md)；当前应用内音频方案见 [设计文档](docs/NOTEBOOKLM-IN-APP-AUDIO-DESIGN.md)，实际检查和待验收边界见 [应用内音频验收](docs/IN-APP-AUDIO-VERIFICATION.md)，三本书历史试用见 [M5 验证报告](docs/M5-VERIFICATION.md)。
