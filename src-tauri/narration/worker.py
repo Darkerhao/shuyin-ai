@@ -63,13 +63,13 @@ class LocalSpeechProvider:
         import numpy as np
         wavs, rate = self.model.generate_voice_clone(
             text=text, language="Chinese", voice_clone_prompt=self.prompt,
-            non_streaming_mode=True, max_new_tokens=2048,
+            non_streaming_mode=False, max_new_tokens=2048,
         )
         samples = np.asarray(wavs[0], dtype=np.float32)
         if samples.ndim != 1 or not samples.size or not np.isfinite(samples).all():
             raise ValueError("模型未返回有效语音。")
         if len(samples) / rate >= 160:
-            raise ValueError("本段配音超过生成上限，请缩短讲稿后重试。")
+            raise ValueError("模型生成的单段音频异常偏长，已停止本次配音；讲稿已保留。")
         if np.max(np.abs(samples)) <= 0.0001:
             raise ValueError("本段配音没有可用声音。")
         return samples, rate
@@ -117,7 +117,10 @@ def main():
     with sf.SoundFile(str(raw), "x", samplerate=24000, channels=1, subtype="PCM_16") as stream:
         for index, text in enumerate(parts):
             progress(directory, "generating", index, len(parts))
-            samples, rate = provider.synthesize(text)
+            try:
+                samples, rate = provider.synthesize(text)
+            except Exception as error:
+                raise RuntimeError(f"第 {index + 1}/{len(parts)} 段（{len(text)} 字）配音失败：{error}") from error
             if rate != stream.samplerate:
                 raise ValueError("模型采样率发生变化。")
             if index:
@@ -137,4 +140,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        try:
+            with Path(sys.argv[2]).open("x", encoding="utf-8") as file:
+                json.dump({"error": str(error)}, file, ensure_ascii=False)
+        except (OSError, IndexError):
+            pass  # Keep the original traceback if the error report cannot be written.
+        raise

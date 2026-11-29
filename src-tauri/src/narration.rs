@@ -233,6 +233,15 @@ pub async fn import_narration_text(window: WebviewWindow, path: String) -> Resul
     .map_err(|e| e.to_string())?
 }
 
+fn narration_error(output: &Path, process_error: String) -> String {
+    process::read_small(output)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|value| value["error"].as_str().map(str::to_owned))
+        .filter(|message| !message.trim().is_empty())
+        .unwrap_or_else(|| process_error.replace("视频", "配音"))
+}
+
 pub fn run_local(
     database: &Database,
     id: &str,
@@ -264,7 +273,7 @@ pub fn run_local(
         flag.clone(),
         Duration::from_secs(6 * 3600),
     )
-    .map_err(|e| e.replace("视频", "配音"))?;
+    .map_err(|error| narration_error(&output, error))?;
     if flag.load(Ordering::SeqCst) {
         return Err("配音已停止。".into());
     }
@@ -376,4 +385,39 @@ pub fn cancel_narration(
         active.flag.store(true, Ordering::SeqCst);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_the_worker_error_without_dependency_warnings_or_tracebacks() {
+        let directory = tempfile::tempdir().unwrap();
+        let output = directory.path().join("output.json");
+        let message = "第 11/25 段（193 字）配音失败：模型生成的单段音频异常偏长。";
+        fs::write(&output, serde_json::json!({"error": message}).to_string()).unwrap();
+        assert_eq!(
+            narration_error(&output, "SoX warning; Traceback".into()),
+            message
+        );
+    }
+
+    #[test]
+    fn keeps_process_errors_when_the_worker_cannot_report_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let output = directory.path().join("output.json");
+        let fallback = || "视频处理失败：无法启动 Python".to_owned();
+        assert_eq!(
+            narration_error(&output, fallback()),
+            "配音处理失败：无法启动 Python"
+        );
+        for invalid in ["not json", r#"{"error":" "}"#, r#"{"durationSeconds":10}"#] {
+            fs::write(&output, invalid).unwrap();
+            assert_eq!(
+                narration_error(&output, fallback()),
+                "配音处理失败：无法启动 Python"
+            );
+        }
+    }
 }
