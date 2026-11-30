@@ -173,10 +173,10 @@ test('an unrelated signature cannot be paired with the selected Windows installe
   assert.throws(() => collectAssets(directory, 'windows-x64', 'test-target', output), /new\.exe\.sig/)
 })
 
-test('release stays draft until all assets are uploaded', t => {
+test('release stays draft until all assets are uploaded', async t => {
   const directory = completeAssets(t)
   const calls = []
-  publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
+  await publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
     calls.push(args)
     if (args[1] === 'create') assert.equal(readFileSync(args.at(-1), 'utf8'), notes)
     return args[1] === 'list' ? '[]' : ''
@@ -188,33 +188,111 @@ test('release stays draft until all assets are uploaded', t => {
   assert.ok(calls[3].includes('--draft=false'))
 })
 
-test('upload failure leaves a draft and retry resumes without creating another release', t => {
+test('upload failure leaves a draft and retry resumes without creating another release', async t => {
   const directory = completeAssets(t)
   const calls = []
-  assert.throws(() => publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
+  await assert.rejects(async () => publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
     calls.push(args[1])
     if (args[1] === 'upload') throw new Error('upload unavailable')
     return args[1] === 'list' ? '[]' : ''
   }), /upload unavailable/)
   assert.ok(!calls.includes('edit'))
   calls.length = 0
-  publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
+  await publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
     calls.push(args[1])
     return args[1] === 'list' ? '[{"tagName":"v1.2.3","isDraft":true}]' : ''
   })
   assert.deepEqual(calls, ['list', 'edit', 'upload', 'edit'])
 })
 
-test('existing public release assets are never replaced on retry', t => {
+test('existing public release assets are never replaced on retry', async t => {
   const directory = completeAssets(t)
   const calls = []
-  const result = publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
+  const result = await publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
     calls.push(args[1])
     return '[{"tagName":"v1.2.3","isDraft":false}]'
   })
   assert.equal(result.alreadyPublished, true)
   assert.deepEqual(calls, ['list'])
 })
+
+test('GitHub 504 before draft creation retries the same version', async t => {
+  const directory = completeAssets(t)
+  const calls = []
+  let attempts = 0
+  await publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
+    calls.push(args[1])
+    if (args[1] === 'list') return '[]'
+    assert.equal(args[2], 'v1.2.3')
+    if (args[1] === 'create' && ++attempts === 1) {
+      throw Object.assign(new Error('Command failed: gh release create'), {
+        stderr: 'non-200 OK status code: 504 Gateway Timeout',
+      })
+    }
+    return ''
+  }, async () => {})
+  assert.deepEqual(calls, ['list', 'create', 'list', 'create', 'upload', 'edit'])
+})
+
+for (const phase of ['create', 'upload', 'publish']) {
+  test(`GitHub 504 after ${phase} resumes from the actual release state`, async t => {
+    const directory = completeAssets(t)
+    const calls = []
+    const waits = []
+    let release
+    let failed = false
+    let notesFile
+    const result = await publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
+      const action = args[1] === 'edit' && args.includes('--draft=false') ? 'publish' : args[1]
+      calls.push(action)
+      if (action === 'list') return JSON.stringify(release ? [release] : [])
+      if (action === 'create') {
+        notesFile = args.at(-1)
+        release = { tagName: 'v1.2.3', isDraft: true }
+      }
+      if (action === 'publish') release.isDraft = false
+      if (action === phase && !failed) {
+        failed = true
+        throw Object.assign(new Error('Command failed: gh release'), {
+          stderr: 'non-200 OK status code: 504 Gateway Timeout body: "<!DOCTYPE html>"',
+        })
+      }
+      return ''
+    }, async milliseconds => { waits.push(milliseconds) })
+    assert.deepEqual(waits, [5000])
+    assert.equal(calls.filter(action => action === 'create').length, 1)
+    assert.equal(release.isDraft, false)
+    assert.equal(existsSync(notesFile), false)
+    if (phase === 'publish') {
+      assert.deepEqual(result, { tag: 'v1.2.3', alreadyPublished: true })
+      assert.equal(calls.filter(action => action === 'upload').length, 1)
+    } else {
+      assert.deepEqual(result, { tag: 'v1.2.3' })
+      assert.deepEqual(calls.slice(calls.indexOf(phase) + 1), ['list', 'edit', 'upload', 'publish'])
+    }
+  })
+}
+
+for (const status of [502, 503, 504, 403, 422]) {
+  test(`GitHub HTTP ${status} has bounded retries and cleans release notes`, async t => {
+    const directory = completeAssets(t)
+    const calls = []
+    const waits = []
+    let notesFile
+    const error = Object.assign(new Error('Command failed: gh release create'), { stderr: `HTTP ${status}: unavailable` })
+    await assert.rejects(async () => publishAssets(directory, '1.2.3', 'a'.repeat(40), notes, args => {
+      calls.push(args[1])
+      if (args[1] === 'list') return '[]'
+      notesFile = args.at(-1)
+      throw error
+    }, async milliseconds => { waits.push(milliseconds) }), actual => actual === error)
+    const retryable = status >= 500
+    assert.deepEqual(waits, retryable ? [5000, 10000] : [])
+    assert.equal(calls.filter(action => action === 'create').length, retryable ? 3 : 1)
+    assert.equal(existsSync(notesFile), false)
+    assert.ok(!calls.includes('upload'))
+  })
+}
 
 test('updater manifest maps native targets to signed packages and includes release notes', t => {
   const directory = completeAssets(t)
