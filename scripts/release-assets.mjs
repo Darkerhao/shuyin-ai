@@ -5,6 +5,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileS
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import process from 'node:process'
+import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
 const formats = {
@@ -151,24 +152,33 @@ export function verifyAssets(directory, version, notes) {
   return [...expected, 'SHA256SUMS.txt']
 }
 
-export function publishAssets(directory, version, commit, notes, run = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })) {
+export async function publishAssets(directory, version, commit, notes, run = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), wait = delay) {
   const files = verifyAssets(directory, version, notes)
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('无效的发布提交。')
   const tag = `v${version}`
-  const existing = JSON.parse(run(['release', 'list', '--limit', '1000', '--json', 'tagName,isDraft']))
-    .find(release => release.tagName === tag)
-  // Never overwrite assets of an already published version.
-  if (existing && !existing.isDraft) return { tag, alreadyPublished: true }
   const notesDirectory = mkdtempSync(join(tmpdir(), 'shuyin-release-notes-'))
   const notesFile = join(notesDirectory, 'notes.md')
   try {
     writeFileSync(notesFile, notes)
-    if (!existing) run(['release', 'create', tag, '--verify-tag', '--target', commit, '--draft', '--title', `书引 AI ${tag}`, '--notes-file', notesFile])
-    else run(['release', 'edit', tag, '--notes-file', notesFile])
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        // A timed-out request may have succeeded; recheck before changing the release.
+        const existing = JSON.parse(run(['release', 'list', '--limit', '1000', '--json', 'tagName,isDraft']))
+          .find(release => release.tagName === tag)
+        if (existing && !existing.isDraft) return { tag, alreadyPublished: true }
+        if (!existing) run(['release', 'create', tag, '--verify-tag', '--target', commit, '--draft', '--title', `书引 AI ${tag}`, '--notes-file', notesFile])
+        else run(['release', 'edit', tag, '--notes-file', notesFile])
+        run(['release', 'upload', tag, ...files.map(name => resolve(directory, name)), '--clobber'])
+        run(['release', 'edit', tag, '--draft=false', '--latest'])
+        return { tag }
+      } catch (error) {
+        if (attempt === 2 || !/\b(?:HTTP|status code:)\s*50[234]\b/i.test(`${error.message}\n${error.stderr ?? ''}`)) throw error
+        const seconds = (attempt + 1) * 5
+        log(`GitHub 发布服务暂时不可用，${seconds} 秒后重试（第 ${attempt + 2}/3 次）。`)
+        await wait(seconds * 1000)
+      }
+    }
   } finally { rmSync(notesDirectory, { recursive: true, force: true }) }
-  run(['release', 'upload', tag, ...files.map(name => resolve(directory, name)), '--clobber'])
-  run(['release', 'edit', tag, '--draft=false', '--latest'])
-  return { tag }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -177,7 +187,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (command === 'collect') result = collectAssets(process.cwd(), ...args)
   else if (command === 'dmg') result = createMacDmg(process.cwd(), ...args)
   else if (command === 'verify') result = verifyAssets(...args, releaseNotes(process.cwd()))
-  else if (command === 'publish') result = publishAssets(...args, releaseNotes(process.cwd(), args[2]))
+  else if (command === 'publish') result = await publishAssets(...args, releaseNotes(process.cwd(), args[2]))
   else if (command === 'notes') { log(releaseNotes(process.cwd())); process.exit(0) }
   else throw new Error('用法：release-assets.mjs dmg <target> | collect <平台> <target> <目录> | verify <目录> <版本> | publish <目录> <版本> <提交>')
   log(JSON.stringify(result))

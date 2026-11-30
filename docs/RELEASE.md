@@ -103,6 +103,8 @@ main 与 dev 的版本一致，但提交 SHA 不同，dev 未发布的业务改�
 - sync 若在原子推送成功后因 runner 中断被判定失败，重跑会验证相同标签与 dev cherry-pick 记录并跳过重复推送。
 - 同步成功后选择 **Re-run all jobs**：prepare 发现标签已覆盖推送提交，跳过后续阶段。恢复发布失败时应选择 **Re-run failed jobs**；需要在 90 天 artifact 保留期内操作。
 
+发布阶段遇到 GitHub HTTP 502、503、504 时，最多执行三次，两次重试分别等待 5 秒、10 秒；其他错误直接失败。每次尝试先重新查询 Release：已有草稿则继续上传，已公开则结束，避免请求已成功但响应超时时重复创建或覆盖正式附件。仍然只有全部附件上传成功后才公开，不增加版本，也不重新打包。超过次数后保留草稿，按上面的失败任务恢复流程操作。
+
 ## 非 Windows 音频死代码检查修复（2026-10-29）
 
 `audio_checked` 和 `audio_step_failed` 仅由 Windows 音频调度器调用。原来的 `cfg(any(target_os = "windows", test))` 使 macOS/Linux 测试构建也包含这两个没有测试调用的方法，因 `cargo clippy --all-targets -- -D warnings` 的死代码检查而失败，尚未进入安装包构建。两处条件改为 `cfg(target_os = "windows")`，与实际调用方一致；保留严格检查和其他跨平台数据库测试。
@@ -173,6 +175,25 @@ $env:PATH = "$testNodeDirectory;$env:PATH"
 ```
 
 验证中另有一次更新页面用例在并行工程检查期间达到原5秒超时；单独复核及顺序全量复核均通过，未改动该用例、超时配置或检查规则。本地验证未运行Rust、数据库迁移测试、Tauri安装包构建或桌面人工验收。用户随后授权先拉取dev、中文提交推送，再备份并拉取main、cherry-pick本次提交后推送；Git实际结果以分支历史和交付回复为准，四平台安装包及发布结果由main推送后的新运行确认。
+
+## GitHub Release 504 恢复修复（2026-11-30）
+
+[第 133 次运行](https://github.com/Darkerhao/shuyin-ai/actions/runs/46262242390) 的 prepare、四平台打包、sync 均成功。publish 在北京时间 2026-11-29 20:57:20 执行 `gh release create v0.73.1 --verify-tag --target de877f97bbc03a81ec2e316811f8d526a75f521d --draft ...` 时收到 `non-200 OK status code: 504 Gateway Timeout`，在创建草稿阶段退出，尚未开始上传附件。日志中的长段内容是 GitHub 返回的 HTML 错误页面；不是 Rust 编译或安装包构建错误。
+
+`scripts/release-assets.mjs` 在原发布流程内加入上述有限重试，每次依据远端实际状态继续，不增加依赖或第二套发布流程。临时更新说明在整个流程结束时清理；权限、参数、产物校验错误不会进入重试。属于 `fix` / patch，无数据库、安装包格式或手动版本变更。
+
+回归测试使用现有 `publishAssets` 命令执行入口夹具，直接复现日志中的 504。修复前，创建、上传、公开阶段超时恢复和 502/503/504 次数限制共 6 项失败；修复后覆盖创建未成功、已成功但响应超时、草稿续传、已公开版本不覆盖、三次上限、403/422 不重试及临时文件清理。测试用即时等待替身验证等待参数，不访问真实 GitHub 或发布版本。本地结果不代表原运行已恢复；线上重跑仍使用原版本提交里的脚本。
+
+在 `dev` 分支使用现有 Node 24.22.2 实际验证：
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run test:release` | 119 项通过，1 项 macOS 原生归档检查按平台跳过；含新增 9 项发布恢复与错误边界用例 |
+| `npm run lint` | 通过 |
+| `npm run build` | TypeScript 检查与 Vite 生产构建通过；保留现有主包超过 500 kB 的提示 |
+| `git diff --check` | 通过 |
+
+本轮仅修改发布脚本、对应测试和本说明；未执行 Rust 检查、数据库迁移测试、Tauri 安装包构建、桌面人工验收或远端发布。修复需进入 main 后的新运行才能使用；恢复现有 v0.73.1 可按前面的流程只重跑失败的 publish，不要重跑所有任务。
 
 ## 本地验证
 
