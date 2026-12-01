@@ -214,7 +214,7 @@ pub(crate) async fn execute_writing_task(
         let model=prepared.provider.input.model_name.clone();
         let system=if prepared.input.revision.is_some() { revision::SYSTEM_PROMPT } else { SYSTEM_PROMPT };
         let req=request(prepared.provider,vault,system,prepared.user)?;
-        let mut provider=OpenAiCompatible::new(TIMEOUT, &req.base_url)?.observed(database,Some(id),if prepared.input.revision.is_some() {"writing_revision"}else{"writing"});
+        let mut provider=OpenAiCompatible::new(std::time::Duration::from_secs(900), &req.base_url)?.observed(database,Some(id),if prepared.input.revision.is_some() {"writing_revision"}else{"writing"});
         if let Some(channel) = on_preview {
             let fields = prepared.input.revision.as_ref().map(|revision| revision.fields.clone());
             let book = prepared.book_title.clone();

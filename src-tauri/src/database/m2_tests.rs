@@ -786,6 +786,7 @@ pub(super) fn publishing() -> WritingContent {
         title: "发布标题".into(),
         description: "发布内容".into(),
         tags: "#读书 #生死疲劳 #文学".into(),
+        narration_script: "完整正式讲稿。".into(),
         audio_prompt: "音频提示词".into(),
         cover_title: "换了几辈子，还是放不下".into(),
         cover_subtitle: "《生死疲劳》里的执念".into(),
@@ -823,11 +824,11 @@ fn cover_materials_and_legacy_publishing_survive_save_backup_and_restart() {
         panic!()
     };
     assert!([
-        tags,
-        cover_title,
-        cover_subtitle,
-        cover_prompt_landscape,
-        cover_prompt_portrait
+        tags.as_str(),
+        cover_title.as_str(),
+        cover_subtitle.as_str(),
+        cover_prompt_landscape.as_ref(),
+        cover_prompt_portrait.as_ref()
     ]
     .iter()
     .all(|value| value.is_empty()));
@@ -865,7 +866,7 @@ fn cover_materials_and_legacy_publishing_survive_save_backup_and_restart() {
         ..
     } = &mut input.content
     {
-        *cover_prompt_portrait = "字".repeat(2001);
+        *cover_prompt_portrait = "字".repeat(2001).into();
     }
     assert!(db.save_writing(input).is_err());
     assert_eq!(

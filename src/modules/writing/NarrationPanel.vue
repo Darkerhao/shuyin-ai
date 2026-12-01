@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -8,11 +8,12 @@ import AudioPlayer from '../../components/AudioPlayer.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import * as api from '../../services/narration'
 import { readDraft } from '../../services/drafts'
+import { requestConfirmation } from '../../composables/useConfirmation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
 import { chapterOwner, chapterQuery } from '../../types/chapter'
 import { errorMessage, isDesktop } from '../../services/verification'
 
-const props = defineProps<{ projectId: string; chapterId: string | null; disabled?: boolean }>()
+const props = defineProps<{ projectId: string; chapterId: string | null; disabled?: boolean; generatedScript?: string; generatedTitle?: string }>()
 const emit = defineEmits<{ completed: [] }>()
 const desktop = isDesktop()
 const form = ref({ title: '单人科普讲解', text: '' })
@@ -23,6 +24,20 @@ const error = ref('')
 const view = ref<api.NarrationView | null>(null)
 const owner = () => chapterOwner(props.projectId, props.chapterId)
 const draft = useEditorDraft(owner, 'narration', form, () => null, dirty, ready, async () => { await draft.flush(); return true }, true)
+function adoptScript() {
+  form.value.text = props.generatedScript ?? ''
+  if (props.generatedTitle?.trim()) form.value.title = props.generatedTitle
+  dirty.value = true
+}
+watch([ready, () => props.generatedScript], () => {
+  if (ready.value && !form.value.text.trim() && props.generatedScript?.trim() && !running.value && !busy.value && !props.disabled) adoptScript()
+})
+const useGeneratedScript = () => perform(async () => {
+  if (!props.generatedScript?.trim()) return
+  if (form.value.text.trim() && !await requestConfirmation('用当前创作版本的正式讲稿替换配音框中的讲稿？', 'use-generated-script')) return
+  adoptScript()
+  await draft.flush()
+})
 const running = computed(() => view.value?.jobs.find(job => job.status === 'running' || job.status === 'pending'))
 const result = computed(() => view.value?.jobs.find(job => job.status === 'succeeded' && job.result))
 const latest = computed(() => view.value?.jobs[0])
@@ -109,6 +124,7 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
       >
         <p>{{ view?.settingsError || '首次使用，请导入已准备好的本机配音配置，连接你的音色与本地模型。' }}</p>
         <Button
+          type="button"
           variant="outline"
           :disabled="busy || !!view?.activeId"
           @click="configure"
@@ -127,9 +143,21 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
         />
       </div>
       <div class="space-y-2">
-        <div class="flex items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
           <label for="narration-text">正式讲稿</label>
           <Button
+            v-if="generatedScript?.trim() && generatedScript !== form.text"
+            id="use-generated-script"
+            type="button"
+            size="sm"
+            variant="outline"
+            :disabled="!ready || busy || !!running || disabled"
+            @click="useGeneratedScript"
+          >
+            使用当前生成讲稿
+          </Button>
+          <Button
+            type="button"
             size="sm"
             variant="outline"
             :disabled="!ready || busy || !!running || disabled"
@@ -142,7 +170,7 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
           id="narration-text"
           v-model="form.text"
           class="min-h-64 leading-relaxed"
-          :maxlength="5000"
+          :maxlength="30000"
           :disabled="!ready || busy || !!running || disabled"
           placeholder="填写要逐字朗读的内容，建议用句号、逗号安排自然停顿。"
           aria-describedby="narration-hint"
@@ -152,18 +180,20 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
           <p id="narration-hint">
             直接朗读这里的讲稿。长稿按句分段合成，请保持应用运行。
           </p>
-          <span>{{ Array.from(form.text).length }} / 5000 字</span>
+          <span>{{ Array.from(form.text).length }} / 30000 字</span>
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <Button
-          :disabled="!ready || busy || !view?.configured || !!view?.activeId || !form.text.trim() || !form.title.trim() || disabled"
+          type="button"
+          :disabled="!ready || busy || !view?.configured || !!view?.activeId || !form.text.trim() || Array.from(form.text).length > 30000 || !form.title.trim() || disabled"
           @click="generate"
         >
           <AppIcon name="headphones" />用我的声音生成
         </Button>
         <Button
           v-if="running"
+          type="button"
           variant="outline"
           :disabled="busy"
           @click="stop"
@@ -172,6 +202,7 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
         </Button>
         <Button
           v-else
+          type="button"
           variant="outline"
           :disabled="!ready || busy"
           @click="perform(() => draft.flush())"
@@ -232,6 +263,7 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
       </p>
       <Button
         v-if="!ready && error"
+        type="button"
         variant="outline"
         @click="load"
       >
@@ -248,6 +280,7 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
           音色保存在本机，生成音频自动加入当前项目素材。更换电脑时需要重新配置本地运行环境。
         </p>
         <Button
+          type="button"
           size="sm"
           variant="outline"
           :disabled="busy || !!view.activeId"

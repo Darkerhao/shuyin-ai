@@ -4,8 +4,10 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import NarrationPanel from '../src/modules/writing/NarrationPanel.vue'
 import * as api from '../src/services/narration'
 import { readDraft, saveDraft } from '../src/services/drafts'
+import { requestConfirmation } from '../src/composables/useConfirmation'
 import { resumeRoute } from '../src/services/workflow'
 
+vi.mock('../src/composables/useConfirmation', () => ({ requestConfirmation: vi.fn() }))
 vi.mock('../src/services/narration', () => ({ snapshot: vi.fn(), start: vi.fn(), cancel: vi.fn(), importSettings: vi.fn(), importText: vi.fn() }))
 vi.mock('../src/services/drafts', () => ({ readDraft: vi.fn(), saveDraft: vi.fn() }))
 vi.mock('../src/services/verification', () => ({ isDesktop: () => true, errorMessage: (e: unknown) => String(e) }))
@@ -53,4 +55,40 @@ it('shows successful media with the exact chapter video link and resumes on the 
   const w = await render('ch1'); expect(w.get('[data-testid="player"]').text()).toBe('a1')
   expect(w.get('a').attributes('href')).toContain('chapter=ch1'); expect(w.get('a').attributes('href')).toContain('audio=a1')
   expect(resumeRoute({ projectId: 'p1', chapterId: 'ch1', title: '', kind: 'narration', taskId: 'j1', status: 'running', stage: '', updatedAt: '', running: true })).toEqual({ path: '/projects/p1/writing', query: { chapter: 'ch1', tab: 'audio' } })
+})
+
+it('fills an empty narration draft from the generated script and sends long text unchanged', async () => {
+  vi.mocked(readDraft).mockResolvedValue(null)
+  const w = await render('chapter-long')
+  const text = '这是可直接朗读的讲稿。'.repeat(1000)
+  await w.setProps({ generatedScript: text, generatedTitle: '完整讲稿' })
+  expect(w.get('#narration-text').element).toHaveProperty('value', text)
+  expect(w.get('#narration-text').attributes('maxlength')).toBe('30000')
+  await button(w, '用我的声音生成').trigger('click'); await flushPromises()
+  expect(api.start).toHaveBeenCalledWith({ projectId: 'p1', chapterId: 'chapter-long', title: '完整讲稿', text })
+})
+it('preserves a manual draft until the user explicitly adopts the generated version', async () => {
+  const w = await render()
+  await w.setProps({ generatedScript: '新生成的正式讲稿。', generatedTitle: '新标题' })
+  expect(w.get('#narration-text').element).toHaveProperty('value', '水蒸气遇冷会凝结。')
+  vi.mocked(requestConfirmation).mockResolvedValue(false)
+  await button(w, '使用当前生成讲稿').trigger('click'); await flushPromises()
+  expect(w.get('#narration-text').element).toHaveProperty('value', '水蒸气遇冷会凝结。')
+  vi.mocked(requestConfirmation).mockResolvedValue(true)
+  await button(w, '使用当前生成讲稿').trigger('click'); await flushPromises()
+  expect(w.get('#narration-text').element).toHaveProperty('value', '新生成的正式讲稿。')
+  expect(saveDraft).toHaveBeenLastCalledWith('p1', 'narration', { basedOn: null, content: { title: '新标题', text: '新生成的正式讲稿。' } })
+})
+it('does not allow an oversized script to start', async () => {
+  const w = await render()
+  await w.get('#narration-text').setValue('字'.repeat(30001))
+  expect(button(w, '用我的声音生成').attributes('disabled')).toBeDefined()
+  await button(w, '用我的声音生成').trigger('click'); await flushPromises()
+  expect(api.start).not.toHaveBeenCalled()
+})
+
+it('keeps narration controls from submitting the surrounding writing form', async () => {
+  const w = await render()
+  await w.setProps({ generatedScript: '新讲稿。' })
+  for (const control of w.findAll('button')) expect(control.attributes('type')).toBe('button')
 })

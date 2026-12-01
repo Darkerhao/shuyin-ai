@@ -4,8 +4,8 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const PROMPT_VERSION: &str = "publishing-revision-v11";
-pub const SYSTEM_PROMPT: &str = include_str!("../../../prompts/publishing-revision-v11.md");
+pub const PROMPT_VERSION: &str = "publishing-revision-v12";
+pub const SYSTEM_PROMPT: &str = include_str!("../../../prompts/publishing-revision-v12.md");
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -14,6 +14,7 @@ pub enum PublishingField {
     Description,
     Tags,
     AudioPrompt,
+    NarrationScript,
     CoverTitle,
     CoverSubtitle,
     CoverPromptLandscape,
@@ -28,6 +29,7 @@ impl PublishingField {
             Self::Description => "description",
             Self::Tags => "tags",
             Self::AudioPrompt => "audioPrompt",
+            Self::NarrationScript => "narrationScript",
             Self::CoverTitle => "coverTitle",
             Self::CoverSubtitle => "coverSubtitle",
             Self::CoverPromptLandscape => "coverPromptLandscape",
@@ -127,6 +129,34 @@ pub fn revise(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn adds_a_script_to_legacy_content_without_rewriting_audio_guidance() {
+        let base = original();
+        let script = "这是可以直接朗读的正式讲稿。".repeat(600);
+        let changed = revise(
+            &json!({"narrationScript": script}).to_string(),
+            &base,
+            &[PublishingField::NarrationScript],
+            "书",
+            None,
+        )
+        .unwrap();
+        let mut expected = serde_json::to_value(&base).unwrap();
+        assert_eq!(expected["narrationScript"], "");
+        expected["narrationScript"] = json!(script);
+        assert_eq!(serde_json::to_value(changed).unwrap(), expected);
+        for invalid in ["".to_string(), "字".repeat(30_001)] {
+            assert!(revise(
+                &json!({"narrationScript": invalid}).to_string(),
+                &base,
+                &[PublishingField::NarrationScript],
+                "书",
+                None
+            )
+            .is_err());
+        }
+    }
 
     #[test]
     fn generates_tags_for_legacy_content_and_preserves_unselected_fields() {

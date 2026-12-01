@@ -58,13 +58,13 @@ class NarrationTextTests(unittest.TestCase):
         self.assertTrue(all(len(p) <= 220 for p in parts))
 
     def test_rejects_empty_or_oversized_script(self):
-        for text in ["  ", "字" * 5001]:
+        for text in ["  ", "字" * 30001]:
             with self.assertRaises(ValueError):
                 worker.split_text(text)
 
-    def test_full_5000_character_script_is_kept_in_bounded_segments(self):
-        text = ('这是完整讲稿，包含句号、逗号和数字386。' * 300)[:5000]
-        self.assertEqual(len(text), 5000)
+    def test_full_30000_character_script_is_kept_in_bounded_segments(self):
+        text = ('这是完整讲稿，包含句号、逗号和数字386。' * 2000)[:30000]
+        self.assertEqual(len(text), 30000)
         parts = worker.split_text(text)
         self.assertEqual(''.join(parts), text)
         self.assertTrue(all(0 < len(part) <= 220 for part in parts))
@@ -101,7 +101,7 @@ class NarrationTextTests(unittest.TestCase):
             result = subprocess.run([sys.executable, '-B', str(spec.origin), str(source), str(output), str(gate)], capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b'Traceback', result.stderr)
-            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), {'error': '讲稿须为 1—5000 字。'})
+            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), {'error': '讲稿须为 1—30000 字。'})
 
 
 if __name__ == "__main__":
