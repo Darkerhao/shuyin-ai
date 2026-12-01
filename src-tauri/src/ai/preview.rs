@@ -53,6 +53,7 @@ pub(crate) fn texts(
         PublishingField::Description,
         PublishingField::Tags,
         PublishingField::AudioPrompt,
+        PublishingField::NarrationScript,
         PublishingField::CoverTitle,
         PublishingField::CoverSubtitle,
         PublishingField::CoverPromptLandscape,
@@ -235,6 +236,13 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn previews_script_paragraphs_without_exposing_unselected_fields() {
+        let raw = r#"{"title":"标题","narrationScript":"开场。\n正文正在继续"#;
+        let shown = texts(raw, Some(&[PublishingField::NarrationScript]), "书", None);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown["narrationScript"], "开场。\n正文正在继续");
+    }
     use crate::ai::revision::PublishingField;
 
     #[test]
@@ -242,7 +250,7 @@ mod tests {
         let draft = serde_json::json!({
             "title":"本期标题", "description":"本期介绍", "tags":"#读书 #测试书 #选择",
             "hook":"一个选择会带来什么变化？", "introduction":"从关键选择出发，看看人物面对的困境。",
-            "sections":(1..=5).map(|index|serde_json::json!({"heading":format!("看点{index}"),"guidance":"根据来源讲清因果。"})).collect::<Vec<_>>(),
+            "narrationScript":"欢迎大家收听今天的节目，我是甲子。这是完整的正式讲稿。", "sections":(1..=5).map(|index|serde_json::json!({"heading":format!("看点{index}"),"guidance":"根据来源讲清因果。"})).collect::<Vec<_>>(),
             "closing":"回到开头，选择需要放回具体处境中理解。",
             "coverTitle":"选择的力量", "coverSubtitle":"本期看点",
             "coverPromptLandscape":"横版4:3无字背景", "coverPromptPortrait":"竖版3:4无字背景", "coverPromptWidescreen":"宽屏16:9无字背景",

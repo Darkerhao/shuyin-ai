@@ -39,6 +39,7 @@ impl CoverDesign {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublishingDraft {
+    narration_script: String,
     title: String,
     description: String,
     tags: String,
@@ -170,6 +171,7 @@ impl TranscriptDraft {
             description: self.description.trim().into(),
             tags,
             audio_prompt,
+            narration_script: "".into(),
             cover_title: self.cover_title.trim().into(),
             cover_subtitle: self.cover_subtitle.trim().into(),
             cover_prompt_landscape: self.cover_prompt_landscape.trim().into(),
@@ -208,6 +210,9 @@ fn validate_cover_prompts(
 }
 impl PublishingDraft {
     pub fn into_content(self, book: &str, chapter: Option<&str>) -> Result<WritingContent, String> {
+        if self.narration_script.trim().is_empty() {
+            return Err("模型未返回完整正式讲稿，原有内容保留。".into());
+        }
         let tags = parse_tags(&self.tags)?;
         self.cover_design.validate()?;
         validate_cover_prompts(
@@ -229,6 +234,7 @@ impl PublishingDraft {
             description: self.description.trim().into(),
             tags,
             audio_prompt,
+            narration_script: self.narration_script.trim().into(),
             cover_title: self.cover_title.trim().into(),
             cover_subtitle: self.cover_subtitle.trim().into(),
             cover_prompt_landscape: self.cover_prompt_landscape.trim().into(),
@@ -262,9 +268,38 @@ pub(super) fn parse_tags(raw: &str) -> Result<String, String> {
 mod tests {
     use super::*;
     #[test]
+    fn full_generation_requires_a_script_and_keeps_all_thirty_thousand_characters() {
+        let mut value = draft();
+        value.as_object_mut().unwrap().remove("narrationScript");
+        assert!(serde_json::from_value::<PublishingDraft>(value.clone()).is_err());
+        for text in [" ".to_string(), "字".repeat(30_001)] {
+            value["narrationScript"] = serde_json::json!(text);
+            assert!(serde_json::from_value::<PublishingDraft>(value.clone())
+                .unwrap()
+                .into_content("书", None)
+                .is_err());
+        }
+        let script = "字".repeat(30_000);
+        value["narrationScript"] = serde_json::json!(script);
+        let result = serde_json::from_value::<PublishingDraft>(value)
+            .unwrap()
+            .into_content("书", None)
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(result).unwrap()["narrationScript"],
+            script
+        );
+    }
+    #[test]
     fn transcript_output_keeps_actual_audio_guidance_and_rejects_unasked_fields() {
         let mut value = draft();
-        for field in ["hook", "introduction", "sections", "closing"] {
+        for field in [
+            "hook",
+            "introduction",
+            "sections",
+            "closing",
+            "narrationScript",
+        ] {
             value.as_object_mut().unwrap().remove(field);
         }
         let content = serde_json::from_value::<TranscriptDraft>(value.clone())
@@ -457,7 +492,7 @@ mod tests {
         }
     }
     fn draft() -> serde_json::Value {
-        serde_json::json!({"title":"一本书的故事", "description":"今天用十分钟聊这本书。", "tags":"#读书 #明朝那些事儿 #历史", "hook":"一个人的选择，怎样改变一个时代的走向？", "introduction":"从关键选择出发，看看人物如何面对眼前的困境。", "sections":(0..5).map(|i| serde_json::json!({"heading":format!("主题{i}"),"guidance":format!("按原书来源讲主题{i}，不写完整口播稿。") })).collect::<Vec<_>>(), "closing":"回到开头的问题，个人选择与时代处境相互影响。读懂人物怎样作出决定，才能看清故事中的因果。", "coverTitle":"权力背后的人间故事", "coverSubtitle":"《明朝那些事儿》里的起落", "coverPromptLandscape":"横版 4:3，城阙横向展开，中央留白，无文字。", "coverPromptPortrait":"竖版 3:4，宫门向远处延伸，中央留白，无文字。", "coverPromptWidescreen":"横版 16:9，城墙横向绵延，远景开阔，中央留白，无文字。", "coverDesign":{"titleSize":148,"subtitleSize":54,"textColor":"#ffe45c","subtitleColor":"#ffffff","accentColor":"#ff7547","backgroundColor":"#141414","overlayOpacity":0.75}})
+        serde_json::json!({"title":"一本书的故事", "description":"今天用十分钟聊这本书。", "tags":"#读书 #明朝那些事儿 #历史", "hook":"一个人的选择，怎样改变一个时代的走向？", "introduction":"从关键选择出发，看看人物如何面对眼前的困境。", "narrationScript":"欢迎大家收听今天的节目，我是甲子。这是完整的正式讲稿。", "sections":(0..5).map(|i| serde_json::json!({"heading":format!("主题{i}"),"guidance":format!("按原书来源讲主题{i}，不写完整口播稿。") })).collect::<Vec<_>>(), "closing":"回到开头的问题，个人选择与时代处境相互影响。读懂人物怎样作出决定，才能看清故事中的因果。", "coverTitle":"权力背后的人间故事", "coverSubtitle":"《明朝那些事儿》里的起落", "coverPromptLandscape":"横版 4:3，城阙横向展开，中央留白，无文字。", "coverPromptPortrait":"竖版 3:4，宫门向远处延伸，中央留白，无文字。", "coverPromptWidescreen":"横版 16:9，城墙横向绵延，远景开阔，中央留白，无文字。", "coverDesign":{"titleSize":148,"subtitleSize":54,"textColor":"#ffe45c","subtitleColor":"#ffffff","accentColor":"#ff7547","backgroundColor":"#141414","overlayOpacity":0.75}})
     }
     #[test]
     fn chapter_audio_accepts_one_to_five_detailed_sections_without_book_wide_opening() {

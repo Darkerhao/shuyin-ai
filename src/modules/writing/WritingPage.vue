@@ -389,13 +389,14 @@ async function makeCover() {
 async function copy(field: PublishingTextField, label: string) {
   copyLabel.value = label
   error.value = ''; message.value = ''
-  await clipboard.copy(draft.value[field], field)
+  await clipboard.copy(draft.value[field] ?? '', field)
   error.value = clipboard.error.value
 }
 const fields: { key: PublishingTextField; label: string; rows: number; limit: number; help?: string }[] = [
   { key: 'title', label: '发布标题', rows: 2, limit: 30 },
   { key: 'description', label: '发布内容', rows: 7, limit: 1000 },
   { key: 'tags', label: '发布标签', rows: 2, limit: 500, help: 'AI 会生成与书籍和本期主题相关的 #标签，可修改或清空。选择文案来源后自动带入发布准备，辅助发布时追加到抖音内容末尾。旧文案可通过按项调整单独生成标签。' },
+  { key: 'narrationScript', label: '正式讲稿', rows: 24, limit: 30000, help: '一键生成可直接朗读的完整讲稿，资料充足时建议 8000—12000 字，最多 30000 字。可复制朗读，或在下方用我的声音配音；旧版本可通过按项调整补充讲稿。' },
   { key: 'audioPrompt', label: '音频生成提示词', rows: 18, limit: 20000, help: '自动任务会把这里已保存的完整指导写入 Gemini Notebook；也可手动复制到网站。网站格式和时间档位不保证精确分钟或单人效果。' },
   { key: 'coverTitle', label: '封面主标题', rows: 2, limit: 30, help: '提炼本书的悬念或看点，与发布标题分开使用。旧版本没有封面内容，可再次一键生成，也可手动填写。' },
   { key: 'coverSubtitle', label: '封面副标题', rows: 2, limit: 60, help: '用书名和具体看点补充主标题，可直接带入制作封面。' },
@@ -407,10 +408,10 @@ const revisionOptions: { key: PublishingField; label: string }[] = [...fields, {
 const canSave = computed(() => [draft.value.title, draft.value.description, draft.value.audioPrompt].every(value => value.trim()))
 const historyFields = computed(() => fields.filter(field => fieldTab(field.key) === activeTab.value))
 function takeHistoryField(field: PublishingTextField) {
-  if (field === 'audioPrompt' && !historyAudioCompatible.value) return
-  if (historyVersion.value && !busy.value && !revisionLocked.value) draft.value[field] = historyVersion.value.content[field]
+  if (['audioPrompt', 'narrationScript'].includes(field) && !historyAudioCompatible.value) return
+  if (historyVersion.value && !busy.value && !revisionLocked.value) draft.value[field] = historyVersion.value.content[field] ?? ''
 }
-function fieldTab(key: string) { return key.startsWith('cover') ? 'cover' : key === 'audioPrompt' ? 'audio' : 'publishing' }
+function fieldTab(key: string) { return key.startsWith('cover') ? 'cover' : ['audioPrompt', 'narrationScript'].includes(key) ? 'audio' : 'publishing' }
 function saveShortcut(event: globalThis.KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
@@ -852,7 +853,7 @@ onMounted(async () => {
                     v-if="field.key !== 'audioPrompt'"
                     class="character-count"
                   >
-                    {{ [...draft[field.key]].length }} / {{ field.limit }}
+                    {{ [...(draft[field.key] ?? '')].length }} / {{ field.limit }}
                   </p>
                 </div>
                 <p
@@ -870,6 +871,8 @@ onMounted(async () => {
               :project-id="id"
               :chapter-id="chapterId"
               :disabled="!!automaticRun"
+              :generated-script="draft.narrationScript"
+              :generated-title="draft.title"
               @completed="refreshAudioAssets"
             />
             <section
@@ -1455,7 +1458,7 @@ onMounted(async () => {
                 /><Button
                   variant="ghost"
                   size="sm"
-                  :disabled="busy || revisionLocked || draft[field.key] === historyVersion.content[field.key] || (field.key === 'audioPrompt' && !historyAudioCompatible)"
+                  :disabled="busy || revisionLocked || draft[field.key] === historyVersion.content[field.key] || (['audioPrompt', 'narrationScript'].includes(field.key) && !historyAudioCompatible)"
                   @click="takeHistoryField(field.key)"
                 >
                   取用{{ field.label }}

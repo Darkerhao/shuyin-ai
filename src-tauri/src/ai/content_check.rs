@@ -45,7 +45,10 @@ pub fn apply(raw: &str, base: &WritingContent, book: &str) -> Result<WritingCont
         .map(|key| {
             let field: PublishingField = serde_json::from_value(Value::String(key.clone()))
                 .map_err(|_| "内容校核包含不允许修改的字段。")?;
-            if field == PublishingField::AudioPrompt {
+            if matches!(
+                field,
+                PublishingField::AudioPrompt | PublishingField::NarrationScript
+            ) {
                 return Err("内容校核不能改写实际音频指导。".to_string());
             }
             Ok(field)
@@ -65,6 +68,7 @@ pub fn apply(raw: &str, base: &WritingContent, book: &str) -> Result<WritingCont
     let mut value = serde_json::to_value(&content).map_err(|e| e.to_string())?;
     let object = value.as_object_mut().ok_or("发布材料结构无效。")?;
     object.remove("format");
+    object.remove("narrationScript");
     let audio = object
         .remove("audioPrompt")
         .and_then(|v| v.as_str().map(str::to_owned))
@@ -84,7 +88,9 @@ mod tests {
     }
     #[test]
     fn keeps_consistent_content_and_only_applies_explicit_changes() {
-        let original = base();
+        let mut value = serde_json::to_value(base()).unwrap();
+        value["narrationScript"] = Value::String("已定稿的完整口播。".into());
+        let original: WritingContent = serde_json::from_value(value).unwrap();
         assert_eq!(
             apply(
                 r#"{"verified":true,"reason":"一致","changes":{}}"#,
@@ -119,6 +125,7 @@ mod tests {
     #[test]
     fn rejects_rewritten_audio_invalid_content_and_extra_fields() {
         for raw in [
+            r#"{"verified":true,"reason":"替换","changes":{"narrationScript":"换讲稿"}}"#,
             r#"{"verified":true,"reason":"替换","changes":{"audioPrompt":"换指导"}}"#,
             r#"{"verified":true,"reason":"","changes":{}}"#,
             r#"{"verified":true,"reason":"调整","changes":{"title":""}}"#,

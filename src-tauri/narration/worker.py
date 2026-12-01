@@ -10,8 +10,8 @@ import time
 
 def split_text(text, limit=220):
     text = text.strip()
-    if not text or len(text) > 5000:
-        raise ValueError("讲稿须为 1—5000 字。")
+    if not text or len(text) > 30000:
+        raise ValueError("讲稿须为 1—30000 字。")
     parts, current = [], ""
     for sentence in re.findall(r"[^。！？!?\n]+[。！？!?\n]*|[。！？!?\n]+", text):
         while len(sentence) > limit:

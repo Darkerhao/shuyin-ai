@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 一键生成正式讲稿与长稿配音（2026-11-30）
+
+无表、列或迁移变更。正式讲稿以 narrationScript 保存在 writing_versions.content_json、既有创作草稿与任务预览中；旧JSON缺失时读取为空，不批量改写。配音稿沿用 editor_drafts 的 narration 类型，配音启动仍冻结完整文本到 ai_tasks。新版本向后读取旧数据；旧程序严格反序列化不认识新增字段，回退请使用升级前备份。
+
 ## 依赖环境配置（2026-11-29）
 
 独立安装器仅在主程序关闭后备份并事务更新 `app_settings.video_runtime` 与已有 `local_narration` 的工具路径。保留音色路径；未初始化数据库不创建替代库。不增加迁移或修改业务表，详见 [依赖安装器](PORTABLE-DISTRIBUTION.md)。

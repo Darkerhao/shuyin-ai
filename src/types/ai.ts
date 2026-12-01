@@ -11,6 +11,7 @@ export interface PublishingContent {
   title: string
   description: string
   tags: string
+  narrationScript?: string
   audioPrompt: string
   coverTitle: string
   coverSubtitle: string
@@ -19,7 +20,7 @@ export interface PublishingContent {
   coverPromptWidescreen: string
   coverDesign?: CoverDesign | null
 }
-export const emptyPublishing = (): PublishingContent => ({ format: 'publishing', title: '', description: '', tags: '', audioPrompt: '', coverTitle: '', coverSubtitle: '', coverPromptLandscape: '', coverPromptPortrait: '', coverPromptWidescreen: '' })
+export const emptyPublishing = (): PublishingContent => ({ format: 'publishing', title: '', description: '', tags: '', narrationScript: '', audioPrompt: '', coverTitle: '', coverSubtitle: '', coverPromptLandscape: '', coverPromptPortrait: '', coverPromptWidescreen: '' })
 export type WritingContent = PublishingContent
 export interface WritingVersion { id: string; projectId: string; chapterId?: string | null; sourceSnapshot?: ChapterSource | null; kind: WritingKind; versionNo: number; content: WritingContent; sourceType: 'ai' | 'manual' | 'mixed'; modelName: string; promptVersion: string; isConfirmed: boolean; createdAt: string }
 export interface SaveWritingInput { projectId: string; chapterId?: string | null; kind: WritingKind; content: WritingContent; basedOn: string | null; isConfirmed: boolean }

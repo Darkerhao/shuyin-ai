@@ -9,8 +9,8 @@ pub(crate) mod preview;
 pub mod publishing;
 pub mod revision;
 mod stream;
-pub const PROMPT_VERSION: &str = "publishing-v12";
-pub const SYSTEM_PROMPT: &str = include_str!("../../prompts/publishing-v12.md");
+pub const PROMPT_VERSION: &str = "publishing-v13";
+pub const SYSTEM_PROMPT: &str = include_str!("../../prompts/publishing-v13.md");
 pub const TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -27,6 +27,8 @@ pub enum WritingContent {
         description: String,
         #[serde(default)]
         tags: String,
+        #[serde(rename = "narrationScript", default)]
+        narration_script: Box<str>,
         #[serde(rename = "audioPrompt")]
         audio_prompt: String,
         #[serde(rename = "coverTitle", default)]
@@ -34,9 +36,9 @@ pub enum WritingContent {
         #[serde(rename = "coverSubtitle", default)]
         cover_subtitle: String,
         #[serde(rename = "coverPromptLandscape", default)]
-        cover_prompt_landscape: String,
+        cover_prompt_landscape: Box<str>,
         #[serde(rename = "coverPromptPortrait", default)]
-        cover_prompt_portrait: String,
+        cover_prompt_portrait: Box<str>,
         #[serde(rename = "coverPromptWidescreen", default)]
         cover_prompt_widescreen: String,
         #[serde(
@@ -57,6 +59,7 @@ impl WritingContent {
                     description,
                     tags,
                     audio_prompt,
+                    narration_script,
                     cover_title,
                     cover_subtitle,
                     cover_prompt_landscape,
@@ -72,14 +75,15 @@ impl WritingContent {
                     && title.chars().count() <= 30
                     && !description.trim().is_empty()
                     && description.chars().count() <= 1000
+                    && narration_script.chars().count() <= crate::narration::MAX_SCRIPT_CHARS
                     && !audio_prompt.trim().is_empty()
                     && audio_prompt.chars().count() <= 20_000
                     && [
-                        (tags, 500),
+                        (tags.as_str(), 500),
                         (cover_title, 30),
                         (cover_subtitle, 60),
-                        (cover_prompt_landscape, 2000),
-                        (cover_prompt_portrait, 2000),
+                        (cover_prompt_landscape.as_ref(), 2000),
+                        (cover_prompt_portrait.as_ref(), 2000),
                         (cover_prompt_widescreen, 2000),
                     ]
                     .iter()

@@ -14,6 +14,8 @@ use std::{
 };
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
+pub const MAX_SCRIPT_CHARS: usize = 30_000;
+
 const MODEL: &str = "Qwen/Qwen3-TTS-12Hz-0.6B-Base";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,8 +90,8 @@ impl NarrationInput {
         if self.title.trim().is_empty() || self.title.chars().count() > 100 {
             return Err("请填写不超过 100 字的配音标题。".into());
         }
-        if self.text.trim().is_empty() || self.text.chars().count() > 5000 {
-            return Err("请填写 1—5000 字的正式讲稿。".into());
+        if self.text.trim().is_empty() || self.text.chars().count() > MAX_SCRIPT_CHARS {
+            return Err("请填写 1—30000 字的正式讲稿。".into());
         }
         Ok(())
     }
@@ -224,8 +226,8 @@ pub async fn import_narration_text(window: WebviewWindow, path: String) -> Resul
             .trim_start_matches('\u{feff}')
             .trim()
             .to_owned();
-        if text.is_empty() || text.chars().count() > 5000 {
-            return Err("讲稿须为 1—5000 字。".into());
+        if text.is_empty() || text.chars().count() > MAX_SCRIPT_CHARS {
+            return Err("讲稿须为 1—30000 字。".into());
         }
         Ok(text)
     })
@@ -271,7 +273,7 @@ pub fn run_local(
         &source,
         &output,
         flag.clone(),
-        Duration::from_secs(6 * 3600),
+        Duration::from_secs(36 * 3600),
     )
     .map_err(|error| narration_error(&output, error))?;
     if flag.load(Ordering::SeqCst) {
@@ -281,7 +283,7 @@ pub fn run_local(
         serde_json::from_str(&process::read_small(&output)?).map_err(|_| "配音输出信息无效。")?;
     let duration = result["durationSeconds"]
         .as_f64()
-        .filter(|d| d.is_finite() && *d > 0.0 && *d < 7200.0)
+        .filter(|d| d.is_finite() && *d > 0.0)
         .ok_or("配音时长无效。")?;
     let audio = directory.join("我的声音.wav");
     if result["sampleRate"] != 48000
@@ -390,6 +392,21 @@ pub fn cancel_narration(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn narration_accepts_thirty_thousand_characters_but_rejects_larger_or_blank_text() {
+        let mut input = NarrationInput {
+            project_id: "book".into(),
+            chapter_id: None,
+            title: "讲稿".into(),
+            text: "字".repeat(30_000),
+        };
+        assert!(input.validate().is_ok());
+        input.text.push('字');
+        assert!(input.validate().is_err());
+        input.text = "  ".into();
+        assert!(input.validate().is_err());
+    }
 
     #[test]
     fn reports_the_worker_error_without_dependency_warnings_or_tracebacks() {
