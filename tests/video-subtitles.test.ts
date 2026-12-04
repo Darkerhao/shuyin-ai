@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import VideoSubtitleEditor from '../src/modules/video/VideoSubtitleEditor.vue'
-import { initialPosition, replaceSubtitleText, subtitleRows } from '../src/modules/video/subtitles'
+import { initialPosition, replaceSubtitleText, subtitleOriginalDiff, subtitleRows } from '../src/modules/video/subtitles'
 import { mediaSource } from '../src/services/projects'
 import { mockResizeObserver } from './ui'
 vi.mock('../src/services/projects', () => ({ mediaSource: vi.fn() }))
@@ -143,4 +143,37 @@ it('follows playback across pages without replacing an actively edited subtitle 
   expect(editor.emitted('playback')!.at(-1)).toEqual([26, true])
   expect(editor.props('position')).toEqual(before)
   expect(editor.props('modelValue')).toBe(longText)
+})
+
+it('searches subtitles, highlights original differences, warns over 32 chars and toggles inline stop', async () => {
+  expect(subtitleOriginalDiff('孔子说仁者爱人', '孔字说仁者爱人')).toEqual([
+    { text: '孔', changed: false },
+    { text: '子', changed: true },
+    { text: '说仁者爱人', changed: false },
+  ])
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const wrapper = await render()
+  expect(wrapper.get('#subtitle-row-0 .subtitle-diff-mark').text()).toBe('子')
+  await wrapper.get('[aria-label="试听第1句"]').trigger('click'); await flushPromises()
+  expect(play).toHaveBeenCalledOnce()
+  await wrapper.get('[aria-label="停止试听第1句"]').trigger('click'); await flushPromises()
+  expect(pause).toHaveBeenCalledOnce()
+
+  await wrapper.get('input[aria-label="搜索字幕"]').setValue('孔子')
+  expect(wrapper.findAll('.subtitle-row')).toHaveLength(1)
+  expect((wrapper.get('#subtitle-text-0').element as HTMLTextAreaElement).value).toBe('孔字')
+  await wrapper.get('input[aria-label="搜索字幕"]').setValue('不存在的关键词')
+  expect(wrapper.findAll('.subtitle-row')).toHaveLength(0)
+  expect(wrapper.text()).toContain('没有匹配该关键词的字幕')
+  await wrapper.get('input[aria-label="搜索字幕"]').setValue('')
+
+  const longLine = '这是一条超过三十二个汉字限制用于检验实时预警提示的测试字幕文本内容'
+  await wrapper.get('#subtitle-text-0').setValue(longLine)
+  expect(wrapper.get('#subtitle-row-0 .subtitle-char-count').attributes('data-over-limit')).toBe('true')
+  expect(wrapper.get('#subtitle-row-0 .subtitle-limit-warning').text()).toContain('超出')
+  const overBtn = wrapper.findAll('button').find(b => b.text().startsWith('超 32 字'))!
+  await overBtn.trigger('click')
+  expect(wrapper.findAll('.subtitle-row')).toHaveLength(1)
+  expect(wrapper.find('#subtitle-row-0').exists()).toBe(true)
 })

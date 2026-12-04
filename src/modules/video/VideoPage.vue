@@ -6,13 +6,14 @@ import AppIcon from '../../components/AppIcon.vue'
 import AudioPlayer from '../../components/AudioPlayer.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
 import OperationFeedback from '../../components/OperationFeedback.vue'
+import VideoThemePicker from '../../components/VideoThemePicker.vue'
 import VideoJobProgress from './VideoJobProgress.vue'
 import VideoSceneEditor from './VideoSceneEditor.vue'
 import VideoSubtitleEditor from './VideoSubtitleEditor.vue'
 import { revealInScroller } from '../../lib/scroll'
 import VideoEnvironmentCheck from './VideoEnvironmentCheck.vue'
 import VideoSceneRevision from './VideoSceneRevision.vue'
-import { initialPosition, type VideoEditorDraft } from './subtitles'
+import { initialPosition, subtitleClock, type VideoEditorDraft } from './subtitles'
 import { inspectStoryboard } from './storyboard'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -60,6 +61,7 @@ const position = ref(initialPosition())
 const originalCues = ref<VideoCue[]>([])
 const originalError = ref('')
 const subtitleEditor = ref<InstanceType<typeof VideoSubtitleEditor>>()
+const activeSection = ref<'subtitles' | 'storyboard' | 'preview'>('subtitles')
 const playbackCue = ref(-1)
 const playbackScene = computed(() => scenes.value.findIndex(scene => playbackCue.value >= scene.first && playbackCue.value <= scene.last))
 async function onPlayback(index: number, follow: boolean) {
@@ -95,6 +97,19 @@ const dirty = computed(() => loaded.value && !!editable.value && savedEditor.val
 const draftContent = computed<VideoEditorDraft>(() => ({ subtitles: subtitleText.value, scenes: sceneSnapshot.value, position: position.value }))
 const autosave = useEditorDraft(() => selectedId.value, 'video', draftContent, () => String(selected.value?.runId), dirty, draftReady, canPrepareLeave, true)
 const configDirty = computed(() => loaded.value && savedConfig.value !== JSON.stringify(config.value))
+const createBlockReason = computed(() => {
+  if (running.value) return '当前有视频任务正在运行，完成后即可新建任务。'
+  if (!audioId.value) return '请先选择本书可用音频。'
+  if (!providerId.value) return '请先选择已启用的文本模型。'
+  if (!config.value.engineRoot || !config.value.nodePath) return '请先展开下方运行环境，填写 Frametell 引擎目录与 Node 程序并保存。'
+  return ''
+})
+const renderBlockReason = computed(() => {
+  if (running.value) return '当前任务正在运行，完成后即可继续。'
+  if (!paintingsReady.value) return '水墨画作尚未全部完成，请先在上方继续准备画作。'
+  if (!completePlan.value) return '当前分镜尚未完整覆盖全部字幕，请先继续准备或重新生成分镜。'
+  return ''
+})
 const previewKey = computed(() => selected.value?.preview && !dirty.value ? `${props.id}:${selected.value.id}:${selected.value.runId}:${selected.value.preview.signature}` : '')
 const runtimeFields: { key: keyof VideoSettings; label: string; directory: boolean; hint: string }[] = [
   { key: 'engineRoot', label: 'Frametell 引擎目录', directory: true, hint: '选择 whiteboard-teacher-video 内的 engine，当前适配 0.7.3。' },
@@ -257,15 +272,24 @@ function adoptScene(candidate: VideoScene) {
   message.value = `已采用第${snapshot.sceneIndex + 1}镜，其余分镜和字幕保留。请保存校对并查看试片。`
 }
 function focusScene(index: number) {
+  activeSection.value = 'storyboard'
   position.value = { ...position.value, section: 'scene', index }
   const card = jobPanel.value?.querySelector<globalThis.HTMLElement>(`#video-scene-${index}`)
   card?.scrollIntoView?.({ block: 'nearest' })
   card?.querySelector('input')?.focus({ preventScroll: true })
 }
 function goToSection(section: 'subtitles' | 'storyboard' | 'preview') {
+  activeSection.value = section
   const target = jobPanel.value?.querySelector<globalThis.HTMLElement>(`#video-workbench-${section}`)
   target?.scrollIntoView({ block: 'start' })
   target?.focus({ preventScroll: true })
+}
+function saveShortcut(event: globalThis.KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    if (globalThis.document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+    if (loaded.value && editable.value && dirty.value && completePlan.value && !busy.value) void saveEditor()
+  }
 }
 const regenerate = () => run(async () => {
   if (!selected.value) return
@@ -349,8 +373,15 @@ watch(previewKey, async (key, _previous, onCleanup) => {
   } catch (cause) { if (current && !disposed) mediaError.value = `试片无法读取，请重新生成：${String(cause)}` }
 })
 watch(() => [props.id, route.query.job], () => { if (desktop) void load() })
-onMounted(() => { if (desktop) { void load(); timer = globalThis.setInterval(() => { void poll() }, 1500) } })
-onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(timer) })
+onMounted(() => {
+  globalThis.addEventListener('keydown', saveShortcut)
+  if (desktop) { void load(); timer = globalThis.setInterval(() => { void poll() }, 1500) }
+})
+onBeforeUnmount(() => {
+  disposed = true
+  globalThis.removeEventListener('keydown', saveShortcut)
+  if (timer) globalThis.clearInterval(timer)
+})
 </script>
 
 <template>
@@ -479,28 +510,13 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
                 </SelectContent>
               </Select>
             </div>
-            <div class="video-field">
-              <label for="video-theme">新视频主题</label><Select
+            <div class="video-field video-theme-field">
+              <label for="video-theme">新视频主题</label>
+              <VideoThemePicker
+                id="video-theme"
                 v-model="theme"
                 :disabled="running || busy"
-              >
-                <SelectTrigger
-                  id="video-theme"
-                  class="w-full min-w-0"
-                >
-                  <SelectValue />
-                </SelectTrigger><SelectContent>
-                  <SelectItem
-                    v-for="(name, key) in videoThemes"
-                    :key="key"
-                    :value="key"
-                  >
-                    {{ name }}
-                  </SelectItem>
-                </SelectContent>
-              </Select><p class="muted">
-                42 种画面风格，创建时保存；已有成片可选风格，用原字幕制作新版。像素、漫画有专属画布与分格，三维主题可在分镜中选择专属主体。
-              </p>
+              />
             </div>
             <div class="video-field video-subtitle-source">
               <label for="video-subtitle-source">字幕来源</label><Select
@@ -556,6 +572,12 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
           >
             <AppIcon name="bolt" />生成字幕与分镜
           </Button>
+          <p
+            v-if="createBlockReason"
+            class="muted video-block-reason"
+          >
+            {{ createBlockReason }}
+          </p>
           <Collapsible
             class="panel video-runtime"
             :default-open="!config.engineRoot || !config.nodePath"
@@ -699,14 +721,21 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
                 >
                   {{ selected.plan.imageProviderId ? '继续准备字幕、分镜与水墨画作' : '继续准备字幕与分镜' }}
                 </Button>
-                <Button
-                  v-if="selected.status === 'succeeded' && selected.audioAssetId && selected.subtitleAssetId"
-                  variant="outline"
-                  :disabled="busy || running || !providerId"
-                  @click="remake"
-                >
-                  用原字幕制作新版 · {{ videoThemes[theme] }}
-                </Button>
+                <template v-if="selected.status === 'succeeded' && selected.audioAssetId && selected.subtitleAssetId">
+                  <Button
+                    variant="outline"
+                    :disabled="busy || running || !providerId"
+                    @click="remake"
+                  >
+                    用原字幕制作新版 · {{ videoThemes[theme] }}
+                  </Button>
+                  <VideoThemePicker
+                    v-model="theme"
+                    compact
+                    compact-label="切换新版风格"
+                    :disabled="busy || running"
+                  />
+                </template>
                 <Button
                   v-if="selected.subtitleAssetId"
                   variant="outline"
@@ -750,26 +779,66 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
             class="video-section-nav"
             aria-label="视频编辑分区"
           >
-            <span>继续校对</span>
-            <Button
-              variant="ghost"
-              @click="goToSection('subtitles')"
+            <div class="video-section-links">
+              <span>工作区定位</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                :class="{ 'is-active': activeSection === 'subtitles' }"
+                :aria-current="activeSection === 'subtitles' ? 'location' : undefined"
+                @click="goToSection('subtitles')"
+              >
+                <AppIcon name="headphones" />字幕校对
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                :class="{ 'is-active': activeSection === 'storyboard' }"
+                :aria-current="activeSection === 'storyboard' ? 'location' : undefined"
+                @click="goToSection('storyboard')"
+              >
+                <AppIcon name="pen" />分镜精修
+              </Button>
+              <Button
+                v-if="completePlan"
+                variant="ghost"
+                size="sm"
+                :class="{ 'is-active': activeSection === 'preview' }"
+                :aria-current="activeSection === 'preview' ? 'location' : undefined"
+                @click="goToSection('preview')"
+              >
+                <AppIcon name="video" />试片与成片
+              </Button>
+            </div>
+            <div
+              v-if="subtitleEditor?.audio"
+              class="video-mini-player"
+              aria-label="原声快捷试听"
             >
-              <AppIcon name="headphones" />字幕校对
-            </Button>
-            <Button
-              variant="ghost"
-              @click="goToSection('storyboard')"
-            >
-              <AppIcon name="pen" />分镜精修
-            </Button>
-            <Button
-              v-if="completePlan"
-              variant="ghost"
-              @click="goToSection('preview')"
-            >
-              <AppIcon name="video" />试片与成片
-            </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                :disabled="busy"
+                :aria-label="subtitleEditor.isPlaying ? '暂停原声试听' : '播放原声试听'"
+                @click="subtitleEditor.togglePlay()"
+              >
+                <AppIcon :name="subtitleEditor.isPlaying ? 'pause' : 'play'" />{{ subtitleEditor.isPlaying ? '暂停原声' : '试听原声' }}
+              </Button>
+              <span class="video-mini-time">
+                {{ subtitleClock(subtitleEditor.playbackTime) }}<template v-if="subtitleEditor.isPlaying && playbackCue >= 0"> · 第 {{ playbackCue + 1 }} 句<template v-if="playbackScene >= 0"> / 第 {{ playbackScene + 1 }} 镜</template></template>
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                :aria-pressed="subtitleEditor.followPlayback"
+                :disabled="busy"
+                @click="subtitleEditor.toggleFollow()"
+              >
+                <AppIcon :name="subtitleEditor.followPlayback ? 'check' : 'headphones'" />跟随
+              </Button>
+            </div>
           </nav>
           <Button
             v-if="editorJobId !== selected.id && !['running', 'succeeded'].includes(selected.status)"
@@ -785,6 +854,7 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
               class="panel video-proofread"
               tabindex="-1"
               aria-labelledby="video-subtitles-heading"
+              @focusin="activeSection = 'subtitles'"
             >
               <div class="video-editor-heading">
                 <h2
@@ -833,25 +903,14 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
               />
               <div class="actions video-editor-actions">
                 <Button
-                  variant="outline"
-                  :disabled="busy || !dirty || !completePlan"
-                  @click="saveEditor"
-                >
-                  保存校对
-                </Button>
-                <Button
                   id="video-regenerate-storyboard"
+                  variant="outline"
                   :disabled="busy || running || !providerId"
                   @click="regenerate"
                 >
                   {{ legacyPlan ? '保留字幕并升级手绘分镜' : '保存字幕并重新生成分镜' }}
-                </Button><Button
-                  variant="ghost"
-                  :disabled="busy || !dirty"
-                  @click="resetEditor"
-                >
-                  还原未保存修改
                 </Button>
+                <span class="muted">仅修改错别字或分镜时，使用底部「保存校对」即可，无需重新生成全部分镜。</span>
               </div>
             </section>
             <section
@@ -917,7 +976,7 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
                   :audio-available="!!subtitleEditor?.audio"
                   @play="subtitleEditor?.play(scene.first)"
                   @revise="reviseScene(index)"
-                  @focusin="position = { ...position, section: 'scene', index }"
+                  @focusin="activeSection = 'storyboard'; position = { ...position, section: 'scene', index }"
                   @update:scene="scenes[index] = $event"
                   @refresh-assets="refreshImages"
                   @working="imageWorking = $event"
@@ -936,6 +995,7 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
               class="panel video-preview"
               tabindex="-1"
               aria-labelledby="video-preview-heading"
+              @focusin="activeSection = 'preview'"
             >
               <div class="video-editor-heading">
                 <h2
@@ -1054,7 +1114,7 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
                 <div>
                   <h3>画面确认后，制作完整视频</h3>
                   <p class="muted">
-                    使用当前校对与完整原声，保留原音频和已有成片。
+                    {{ renderBlockReason || '使用当前校对与完整原声，保留原音频和已有成片。' }}
                   </p>
                 </div>
                 <Button
@@ -1067,6 +1127,50 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
                 </Button>
               </div>
             </section>
+            <div class="sticky-actions video-sticky-actions">
+              <span
+                class="save-status"
+                :class="{ 'is-dirty': dirty, 'is-saved': !dirty }"
+                role="status"
+                aria-live="polite"
+              ><i class="status-dot" />{{ autosave.error.value || autosave.status.value || (dirty ? '字幕或分镜有未保存修改' : '字幕与分镜已保存') }}<span class="shortcut-hint"> · Ctrl / ⌘ S 快速保存校对</span></span>
+              <div class="actions wrap">
+                <Button
+                  v-if="autosave.error.value"
+                  variant="outline"
+                  size="sm"
+                  :disabled="busy"
+                  @click="run(() => autosave.flush())"
+                >
+                  重试暂存
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  :disabled="busy || !dirty"
+                  @click="resetEditor"
+                >
+                  还原未保存修改
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="busy || !dirty || !completePlan"
+                  @click="saveEditor"
+                >
+                  <AppIcon name="save" />保存校对
+                </Button>
+                <Button
+                  v-if="completePlan"
+                  variant="secondary"
+                  size="sm"
+                  :disabled="busy"
+                  @click="goToSection('preview')"
+                >
+                  <AppIcon name="video" />去试片 / 生成成片
+                </Button>
+              </div>
+            </div>
           </template>
         </template>
       </div>
@@ -1138,6 +1242,8 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
 .video-primary-action { height: auto; min-height: 44px; padding: 12px 24px; border: 0; border-radius: 10px; color: var(--primary-foreground); font-weight: 650; background: var(--primary); }
 .video-primary-action:hover:not(:disabled) { filter: brightness(1.08); }
 .video-inputs > .video-primary-action { width: 100%; }
+.video-block-reason { margin-top: -12px; color: var(--warning); }
+.video-theme-field { grid-column: 1 / -1; }
 .video-runtime { padding: 0; overflow: hidden; }
 .video-runtime-trigger { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; text-align: left; }
 .video-runtime-trigger > span { display: grid; gap: 4px; min-width: 0; }
@@ -1157,11 +1263,16 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
 .video-job-heading p { margin-top: 4px; padding-left: 15px; font-size: 12px; }
 .video-job-heading [role='combobox'] { width: auto; min-width: 0; max-width: 360px; }
 .video-task-workspace { scroll-margin-top: calc(var(--workspace-sticky-top) + 20px); }
-.video-section-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 0; border-block: 1px solid var(--border); }
-.video-section-nav > span { padding-inline: 12px; font-size: 12px; color: var(--muted-foreground); }
-.video-section-nav button { gap: 8px; }
-.video-section-nav .app-icon { color: var(--video-accent); }
-.video-proofread, .video-refinement, .video-preview { scroll-margin-top: calc(var(--workspace-sticky-top) + 20px); }
+.video-section-nav { position: sticky; top: 72px; z-index: 20; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel-surface); backdrop-filter: blur(16px); box-shadow: var(--panel-shadow); }
+.video-section-links { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.video-section-links > span { padding-inline: 8px; font-size: 12px; color: var(--muted-foreground); }
+.video-section-links button { gap: 6px; }
+.video-section-links button.is-active { background: var(--video-surface); color: var(--video-accent); border: 1px solid var(--video-border); }
+.video-section-links .app-icon { color: var(--video-accent); }
+.video-mini-player { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-left: 12px; border-left: 1px solid var(--border); }
+.video-mini-time { font: 400 12px/18px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.video-sticky-actions { margin-top: 0; border-color: var(--video-border); box-shadow: var(--video-glow); }
+.video-proofread, .video-refinement, .video-preview { scroll-margin-top: calc(var(--workspace-sticky-top) + 72px); }
 .video-proofread:focus-visible, .video-refinement:focus-visible, .video-preview:focus-visible { outline: 2px solid var(--video-accent); outline-offset: 4px; }
 .video-job-actions { gap: 12px; margin: 0; }
 .video-stop-action { color: var(--destructive); border-color: color-mix(in srgb, var(--destructive) 33%, transparent); }
@@ -1198,7 +1309,7 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
 .video-empty h2 { margin: 0; font-size: 16px; }
 video { display: block; width: 100%; max-height: 640px; aspect-ratio: 16 / 9; background: #020617; border: 1px solid var(--input-border); border-radius: 16px; }
 @media (max-width: 1100px) { .video-job-heading, .video-refinement-heading, .video-render-action { align-items: stretch; flex-direction: column; gap: 12px; } .video-job-heading [role='combobox'] { width: 100%; max-width: none; } }
-@media (max-width: 980px) { .video-form-grid, .video-scenes, .video-preview-controls { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 980px) { .video-form-grid, .video-scenes, .video-preview-controls { grid-template-columns: minmax(0, 1fr); } .video-mini-player { padding-left: 0; border-left: 0; } }
 @media (max-width: 600px) { .video-backbar { align-items: flex-start; flex-direction: column; gap: 12px; } .video-backbar button { align-self: flex-end; } .video-publish-action { margin-left: 0; } .video-thumbnails { grid-template-columns: minmax(0, 1fr); } .video-job-actions, .video-editor-actions { align-items: stretch; flex-direction: column; } }
 @media (max-width: 520px) { .video-inputs, .video-job, .video-proofread, .video-refinement, .video-preview { padding: 16px; } .video-runtime-content { padding: 16px; } .video-runtime-trigger, .video-setup-trigger { padding: 16px; } .video-runtime-trigger .muted { display: none; } .video-section-nav > span { flex-basis: 100%; } }
 @media (prefers-reduced-motion: reduce) { .video-setup-trigger > .app-icon, .video-runtime-trigger > .app-icon { transition: none; } }
