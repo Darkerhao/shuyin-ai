@@ -29,6 +29,47 @@ export function replaceSubtitleText(srt: string, row: SubtitleRow, text: string)
   return srt.slice(0, row.textStart) + text + srt.slice(row.textEnd)
 }
 
+export const SUBTITLE_MAX_CHARS = 32
+
+export const subtitleCharCount = (text: string) => [...text.trim()].length
+
+export interface SubtitleDiffSegment { text: string; changed: boolean }
+
+// Highlight characters in the original subtitle that were modified or removed in the proofread text.
+export function subtitleOriginalDiff(original: string, current: string): SubtitleDiffSegment[] {
+  if (!original) return []
+  if (original === current) return [{ text: original, changed: false }]
+  const a = [...original]
+  const b = [...current]
+  const rows = a.length
+  const cols = b.length
+  const dp: number[][] = Array.from({ length: rows + 1 }, () => new Array<number>(cols + 1).fill(0))
+  for (let i = rows - 1; i >= 0; i--) {
+    for (let j = cols - 1; j >= 0; j--) {
+      dp[i]![j] = a[i] === b[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!)
+    }
+  }
+  const segments: SubtitleDiffSegment[] = []
+  let i = 0
+  let j = 0
+  while (i < rows) {
+    if (j < cols && a[i] === b[j]) {
+      const last = segments.at(-1)
+      if (last && !last.changed) last.text += a[i]!
+      else segments.push({ text: a[i]!, changed: false })
+      i++; j++
+    } else if (j < cols && dp[i]![j + 1]! >= dp[i + 1]![j]!) {
+      j++
+    } else {
+      const last = segments.at(-1)
+      if (last && last.changed) last.text += a[i]!
+      else segments.push({ text: a[i]!, changed: true })
+      i++
+    }
+  }
+  return segments
+}
+
 export const cueKey = (row: VideoCue) => `${Math.round(row.start * 1000)}:${Math.round(row.end * 1000)}`
 
 export const subtitleClock = (seconds: number) => new Date(seconds * 1000).toISOString().slice(11, 23)

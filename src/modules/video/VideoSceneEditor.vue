@@ -21,6 +21,7 @@ const props = withDefaults(defineProps<{
 const objects = computed(() => themeObjects(props.theme))
 const scene = defineModel<VideoScene>('scene', { required: true })
 const emit = defineEmits<{ 'refresh-assets': []; working: [value: boolean]; revise: []; play: [] }>()
+const sceneCues = computed(() => props.cues.slice(scene.value.first, scene.value.last + 1).map((cue, offset) => ({ number: scene.value.first + offset + 1, text: cue.text })))
 const sceneKindLabel = (kind: VideoScene['kind']) => Object.hasOwn(visualCatalog.kinds, kind) ? visualCatalog.kinds[kind as keyof typeof visualCatalog.kinds] : '旧版文字图解'
 function setObject(index: number, value: string) {
   const beat = scene.value.beats![index]!
@@ -67,6 +68,18 @@ function setSceneImage(image: VideoSceneImage | undefined) {
       :aria-label="`第${sceneIndex + 1}镜标题`"
       maxlength="20"
     />
+    <ol
+      v-if="sceneCues.length"
+      class="video-scene-cues"
+      :aria-label="`第${sceneIndex + 1}镜对应字幕`"
+    >
+      <li
+        v-for="cue in sceneCues"
+        :key="cue.number"
+      >
+        <span>{{ cue.number }}</span><p>{{ cue.text }}</p>
+      </li>
+    </ol>
     <div
       v-if="scene.beats?.length"
       class="video-scene-controls"
@@ -307,6 +320,10 @@ function setSceneImage(image: VideoSceneImage | undefined) {
 .video-scene-actions button:last-child { color: var(--text-secondary); }
 .video-scene > .muted { margin: 0 0 -6px; font-size: 12px; }
 .video-scene-title { min-height: 42px; padding: 12px; color: var(--foreground); font-weight: 700; }
+.video-scene-cues { display: grid; gap: 6px; margin: 0; padding: 10px 12px; max-height: 116px; overflow-y: auto; list-style: none; border-left: 2px solid color-mix(in srgb, var(--info) 55%, var(--border)); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--input-surface) 75%, transparent); }
+.video-scene-cues li { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; line-height: 1.6; color: var(--text-secondary); }
+.video-scene-cues li > span { flex-shrink: 0; min-width: 20px; padding: 0 5px; border-radius: 4px; background: var(--secondary); color: var(--info); font: 600 11px/18px var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; }
+.video-scene-cues li > p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .video-scene-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .video-scene-kind { grid-column: 1 / -1; }
 .video-scene-kind :deep([role='combobox']) { border-color: var(--video-border); color: var(--video-accent); }

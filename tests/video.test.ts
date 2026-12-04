@@ -637,3 +637,37 @@ it('asks for confirmation before regenerating existing storyboard scenes and pre
   expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', expect.stringContaining('原声字幕'), [])
   expect(api.continueJob).toHaveBeenCalledExactlyOnceWith('j1', false, 'm1')
 })
+
+it('browses and filters 42 video themes in the visual dialog and switches remake theme directly from a completed task', async () => {
+  vi.mocked(api.listJobs).mockResolvedValue([{ ...job, status: 'succeeded', videoAssetId: 'v1' }])
+  vi.mocked(api.startJob).mockResolvedValue({ ...job, id: 'j2', status: 'running', plan: { ...job.plan, cues: [], scenes: [] } })
+  const wrapper = await render(undefined, false)
+  const switchTheme = wrapper.findAll('button').find(button => button.text().includes('切换新版风格'))!
+  await switchTheme.trigger('click'); await flushPromises()
+  const search = document.querySelector('input[aria-label="搜索视频画面风格"]') as HTMLInputElement
+  expect(search).not.toBeNull()
+  search.value = '3D'
+  search.dispatchEvent(new Event('input'))
+  await flushPromises()
+  const cards = [...document.querySelectorAll('.theme-card')] as HTMLButtonElement[]
+  expect(cards).toHaveLength(5)
+  cards.find(card => card.textContent?.includes('宇宙星空'))!.click()
+  await flushPromises()
+  const remake = wrapper.findAll('button').find(button => button.text().includes('用原字幕制作新版'))!
+  expect(remake.text()).toContain('宇宙星空')
+  await remake.trigger('click'); await flushPromises()
+  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', 'm1', 's1', null, 'cosmos')
+})
+
+it('shows scene subtitle cues directly, saves edits with Ctrl/Cmd+S and explains disabled create actions', async () => {
+  vi.mocked(api.settings).mockResolvedValue({ engineRoot: '', nodePath: '', pythonPath: '', modelPath: '' })
+  const wrapper = await render()
+  expect(wrapper.get('.video-block-reason').text()).toContain('Frametell')
+  expect(wrapper.get('.video-scene-cues').text()).toContain('原声字幕')
+  await wrapper.get('[aria-label="第1镜标题"]').setValue('快捷键保存标题')
+  globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }))
+  await flushPromises()
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ title: '快捷键保存标题' })])
+  expect(wrapper.findAll('audio[aria-label="当前视频任务原声"]')).toHaveLength(1)
+  expect(wrapper.find('.video-mini-player').exists()).toBe(true)
+})

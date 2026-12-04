@@ -13,6 +13,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import SavedOptionInput from '@/components/SavedOptionInput.vue'
 import AutomationAccountPreference from './AutomationAccountPreference.vue'
+import VideoThemePicker from './VideoThemePicker.vue'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const props = defineProps<{ saveSource: () => Promise<{ projectId: string; source: AudioSourceInput }>; disabled?: boolean }>()
@@ -171,25 +172,12 @@ async function start() {
           for="automation-theme"
           class="m-0"
         >视频主题</label>
-        <Select
+        <VideoThemePicker
+          id="automation-theme"
           v-model="theme"
+          :display-label="videoThemeLabel(activeRun?.input.selection.theme ?? theme)"
           :disabled="busy || active"
-        >
-          <SelectTrigger id="automation-theme">
-            <SelectValue>{{ videoThemeLabel(activeRun?.input.selection.theme ?? theme) }}</SelectValue>
-          </SelectTrigger><SelectContent>
-            <SelectItem
-              v-for="(name, key) in videoThemes"
-              :key="key"
-              :value="key"
-            >
-              {{ name }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <p class="text-xs text-muted-foreground">
-          像素、漫画使用专属画布与分格；三维主题按字幕选用专属主体，普通物体保留原图解。
-        </p>
+        />
       </div>
       <div class="grid gap-2">
         <label
