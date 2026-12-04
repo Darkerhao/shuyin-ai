@@ -372,7 +372,7 @@ onBeforeUnmount(() => { disposed = true; unlistenSourceDrop?.() })
           <RouterLink
             v-if="documents.length && project"
             :to="`/projects/${project.id}/publishing`"
-            class="mt-2 inline-block text-[10px] font-mono text-muted-foreground"
+            class="mt-2 inline-block text-xs text-muted-foreground"
           >
             管理已绑定文件
           </RouterLink>

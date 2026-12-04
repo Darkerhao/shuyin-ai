@@ -28,6 +28,7 @@ async function render(path = '/projects/p1/covers?tab=text') {
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/projects/:id/covers', component: CoversPage, props: true },
     { path: '/projects/:id/writing', component: { template: '<p>writing</p>' } },
+    { path: '/projects/:id/video', component: { template: '<p>video</p>' } },
     { path: '/settings', component: { template: '<p>Settings</p>' } },
     { path: '/projects/:id/publishing', component: { template: '<p>publishing</p>' } },
     { path: '/projects', component: { template: '<p>projects</p>' } },
@@ -69,6 +70,8 @@ describe('M3 cover workflow', () => {
     vi.mocked(api.listCovers).mockResolvedValue([{ ...initial, chapterId: 'chapter-one' }])
     const { wrapper } = await render('/projects/p1/covers?tab=text&chapter=chapter-one')
     expect(wrapper.text()).toContain('测试书 · 第一章精讲')
+    expect(wrapper.get('.page-return-row a[href="/projects/p1/video?chapter=chapter-one"]').text()).toContain('视频制作')
+    expect(wrapper.get('.sticky-actions a[href="/projects/p1/video?chapter=chapter-one"]').text()).toContain('下一步：制作视频')
     expect(api.listCovers).toHaveBeenCalledWith('p1', 'chapter-one')
     expect(ai.listVersions).toHaveBeenCalledWith('p1', 'publishing', 'chapter-one')
     expect(drafts.readDraft).toHaveBeenCalledWith('p1:chapter:chapter-one', 'cover')

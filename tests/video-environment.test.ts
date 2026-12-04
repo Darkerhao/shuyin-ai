@@ -20,6 +20,8 @@ it('checks the selected usage, reports missing items and only applies detected p
   expect(checkEnvironment).toHaveBeenCalledWith(settings, false)
   expect(page.text()).toContain('有 1 项需要处理')
   expect(page.text()).toContain('不需要')
+  expect(page.get('.environment-status[data-status="error"]').text()).toContain('需处理')
+  expect(page.get('.environment-status[data-status="skipped"]').text()).toContain('不需要')
   expect(page.emitted('apply')).toBeUndefined()
   await page.findAll('button').find(b => b.text() === '填入识别到的路径')!.trigger('click')
   expect(page.emitted('apply')![0]).toEqual([{ ...settings, nodePath: 'D:/node/node.exe' }])

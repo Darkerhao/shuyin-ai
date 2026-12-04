@@ -36,7 +36,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       data-slot="select-content"
       v-bind="{ ...forwarded, ...$attrs }"
       :class="cn(
-        'bg-popover text-popover-foreground relative z-50 max-h-(--reka-select-content-available-height) min-w-[8rem] max-w-[calc(100vw-24px)] overflow-x-hidden overflow-y-auto rounded-lg border border-info/40 py-1.5 font-mono text-xs shadow-[var(--overlay-shadow)] backdrop-blur-xl',
+        'bg-popover text-popover-foreground relative z-50 max-h-(--reka-select-content-available-height) min-w-[8rem] max-w-[calc(100vw-24px)] overflow-x-hidden overflow-y-auto rounded-lg border border-info/40 py-1.5 font-sans text-xs tabular-nums shadow-[var(--overlay-shadow)] backdrop-blur-xl',
         props.class,
       )
       "

@@ -58,7 +58,7 @@ const steps = [
   <div class="mb-3 flex flex-wrap items-center gap-3">
     <label
       for="creation-scope"
-      class="text-sm text-muted-foreground"
+      class="m-0 text-sm text-muted-foreground"
     >本次创作范围</label>
     <Select v-model="scopeSelection">
       <SelectTrigger
@@ -113,10 +113,20 @@ const steps = [
             <AppIcon :name="step.icon" />
             <span class="step-copy">{{ index + 1 }}. {{ step.label }}</span>
             <span
-              class="step-state animate-ping"
-              :data-tone="state(step.path).tone"
+              class="step-state"
+              :class="!(creatingChapter && step.path) && state(step.path).tone === 'ready' ? 'step-state-ready' : undefined"
+              :data-tone="creatingChapter && step.path ? 'neutral' : state(step.path).tone"
               aria-hidden="true"
-            />
+            >
+              <AppIcon
+                v-if="!(creatingChapter && step.path) && state(step.path).tone === 'ready'"
+                name="check"
+              />
+              <span
+                v-else-if="!(creatingChapter && step.path) && (state(step.path).tone === 'working' || state(step.path).tone === 'attention')"
+                class="step-state-dot"
+              />
+            </span>
           </RouterLink>
         </TooltipTrigger>
         <TooltipPortal>
