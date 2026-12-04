@@ -211,9 +211,11 @@ async function start() {
         </p>
       </div>
     </div>
-    <p class="text-sm text-muted-foreground">
-      根据整书或章节内容自然展开，不设目标时长；制作按实际音频完整时长继续。4:3、3:4与16:9各一张{{ coverImageLabel }}，北京时间最近未来01:11定时，不允许保存视频。
-    </p>
+    <div class="flex flex-wrap gap-2 text-xs text-muted-foreground">
+      <span class="rounded-full border border-border bg-input-surface px-2.5 py-1">按实际音频完整时长制作</span>
+      <span class="rounded-full border border-border bg-input-surface px-2.5 py-1">4:3、3:4与16:9各一张{{ coverImageLabel }}</span>
+      <span class="rounded-full border border-border bg-input-surface px-2.5 py-1">默认北京时间 01:11 定时 · 不允许保存视频</span>
+    </div>
     <div class="grid min-w-0 gap-4 rounded-lg border border-border bg-background/40 p-4">
       <div>
         <h3 class="text-sm font-semibold">
@@ -335,14 +337,30 @@ async function start() {
       :disabled="busy"
       @busy="preferenceBusy = $event"
     />
-    <label class="flex items-start gap-3 text-sm">
-      <Checkbox
-        v-model="consent"
-        :disabled="busy || active"
-        aria-label="允许自动制作和上传"
-      />
-      <span>允许将本次书名、作者及整书资料或章节正文发送至文本模型，生成创作方案；将原书文件或章节文字及完整音频指导发送至 Notebook，再根据实际字幕校核并渲染视频。{{ activeRun?.input.selection.detailedInk ? '本历史任务仍按原授权逐镜生成水墨画作，费用与镜头张数有关；继续时只处理未完成画面。' : '' }}允许按所选方式生成并采用三种比例的{{ coverImageLabel }}、导出封面和按上方账号与合集准备上传，最终发布由我完成。模型失败后最多自动重试3次，再切换其他已启用的同类模型，可能产生额外费用；已完成成果保留。</span>
-    </label>
+    <div class="grid gap-2">
+      <label class="flex items-start gap-3 text-sm">
+        <Checkbox
+          v-model="consent"
+          :disabled="busy || active"
+          aria-label="允许自动制作和上传"
+        />
+        <span>我已确认账号与合集，允许自动生成创作方案、音频、三尺寸{{ coverImageLabel }}和视频并准备抖音上传，最终发布由我完成。</span>
+      </label>
+      <p
+        v-if="activeRun?.input.selection.detailedInk"
+        class="notice m-0"
+      >
+        本历史任务仍按原授权逐镜生成水墨画作，费用与镜头张数有关；继续时只处理未完成画面。
+      </p>
+      <details class="pl-7 text-xs text-muted-foreground">
+        <summary class="cursor-pointer font-medium text-foreground/80">
+          查看数据发送、重试切换与费用说明
+        </summary>
+        <p class="mt-2 leading-6">
+          将发送本次书名、作者及整书资料或章节正文至文本模型，原书文件或章节文字及完整音频指导发送至 Notebook，再按实际字幕校核并渲染视频。模型失败后最多自动重试 3 次，再切换其他已启用的同类模型，可能产生额外费用；已完成成果均保留。
+        </p>
+      </details>
+    </div>
     <p
       v-if="error"
       role="alert"

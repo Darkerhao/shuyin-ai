@@ -671,3 +671,11 @@ it('shows scene subtitle cues directly, saves edits with Ctrl/Cmd+S and explains
   expect(wrapper.findAll('audio[aria-label="当前视频任务原声"]')).toHaveLength(1)
   expect(wrapper.find('.video-mini-player').exists()).toBe(true)
 })
+
+it('renders completed video inside the cinema stage and keeps preview visually distinct', async () => {
+  vi.mocked(api.listJobs).mockResolvedValue([{ ...job, status: 'succeeded', videoAssetId: 'v1' }])
+  vi.mocked(projects.mediaSource).mockResolvedValue('http://asset.localhost/final.mp4')
+  const wrapper = await render(undefined, false)
+  expect(wrapper.get('.video-cinema-stage .video-cinema-badge').text()).toContain('正式成片')
+  expect(wrapper.get('.video-cinema-stage video').attributes('src')).toBe('http://asset.localhost/final.mp4')
+})

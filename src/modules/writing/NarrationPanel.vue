@@ -109,7 +109,16 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
           用自己的音色朗读正式讲稿，适合单人科普、知识讲解和读书分享。
         </p>
       </div>
-      <span class="rounded-md bg-accent px-3 py-1 text-sm text-foreground">{{ view?.configured ? '我的声音已就绪' : '本地配音' }}</span>
+      <span
+        class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
+        :class="view?.configured ? 'border-primary/35 bg-primary/12 text-primary' : 'border-border bg-secondary text-muted-foreground'"
+      >
+        <i
+          v-if="view?.configured"
+          class="status-dot"
+          aria-hidden="true"
+        />{{ view?.configured ? '我的声音已就绪' : '本地配音' }}
+      </span>
     </div>
     <p
       v-if="!desktop"
@@ -253,12 +262,17 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
           :title="result.title"
           subtitle="我的声音 · 单人配音"
         />
-        <RouterLink
-          class="text-sm text-primary underline underline-offset-4"
-          :to="{ path: `/projects/${projectId}/video`, query: { ...chapterQuery(chapterId), audio: result.result.assetId } }"
+        <Button
+          variant="outline"
+          size="sm"
+          as-child
         >
-          用这段配音制作视频
-        </RouterLink>
+          <RouterLink
+            :to="{ path: `/projects/${projectId}/video`, query: { ...chapterQuery(chapterId), audio: result.result.assetId } }"
+          >
+            <AppIcon name="video" />用这段配音制作视频<AppIcon name="arrow" />
+          </RouterLink>
+        </Button>
       </div>
       <p
         v-if="error || draft.error.value"

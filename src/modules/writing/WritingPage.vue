@@ -76,6 +76,12 @@ const preview = computed(() => {
 })
 const revisionLocked = computed(() => revising.value || !!preview.value)
 const activeTab = useQueryState('tab', 'publishing', ['publishing', 'audio', 'cover'])
+const audioMode = ref<'narration' | 'notebook'>(route.query.audioJob ? 'notebook' : 'narration')
+let audioModeTouched = false
+function selectAudioMode(mode: 'narration' | 'notebook') {
+  audioModeTouched = true
+  audioMode.value = mode
+}
 const clipboard = useCopyFeedback()
 const copiedField = clipboard.copied
 const copyLabel = ref('')
@@ -129,6 +135,9 @@ const otherActiveAudioJob = computed(() => activeAudioJob.value && (activeAudioJ
 const shownAudioJob = computed(() => route.query.audioJob && audioJob.value ? audioJob.value : otherActiveAudioJob.value ?? audioJob.value)
 const completedAudioId = computed(() => shownAudioJob.value?.projectId === props.id && shownAudioJob.value.status === 'succeeded' ? shownAudioJob.value.assetId : null)
 const completedPlayer = ref<InstanceType<typeof AudioPlayer>>()
+watch([() => route.query.audioJob, () => activeAudioJob.value?.id, () => shownAudioJob.value?.id], ([queryJob, liveId, shownId]) => {
+  if (queryJob || liveId || (shownId && !audioModeTouched)) audioMode.value = 'notebook'
+})
 const selectedDocument = computed(() => documents.value.find(item => `asset:${item.id}` === audioSourceKey.value) ?? null)
 const audioSourceReady = computed(() => audioSourceKey.value === 'text' || audioSourceKey.value === 'chapter'
   ? !!sourceNotes.value.trim()
@@ -352,7 +361,9 @@ const importAudio = () => run(async () => {
   await refreshAudioAssets()
   message.value = '音频已导入。可在视频制作中识别字幕并生成原声 MG 视频，也可使用外部剪辑工具。'
 })
-function playCompletedAudio() {
+async function playCompletedAudio() {
+  audioMode.value = 'notebook'
+  await nextTick()
   completedPlayer.value?.$el.scrollIntoView?.({ block: 'center' })
   void completedPlayer.value?.play()
 }
@@ -811,12 +822,55 @@ onMounted(async () => {
               </CoverDesignPreview>
             </section>
             <div
+              v-if="tab.value === 'audio'"
+              class="audio-mode-switcher"
+              role="group"
+              aria-label="选择音频制作方式"
+            >
+              <button
+                type="button"
+                class="audio-mode-card"
+                :class="{ 'is-active': audioMode === 'narration' }"
+                :aria-pressed="audioMode === 'narration'"
+                @click="selectAudioMode('narration')"
+              >
+                <span class="audio-mode-icon"><AppIcon name="microphone" /></span>
+                <span class="audio-mode-copy">
+                  <strong>我的声音 · 单人配音<span
+                    v-if="draft.narrationScript?.trim()"
+                    class="audio-mode-badge"
+                  >含讲稿</span></strong>
+                  <small>用个人音色朗读正式讲稿，适合单人科普与读书分享</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="audio-mode-card is-notebook"
+                :class="{ 'is-active': audioMode === 'notebook' }"
+                :aria-pressed="audioMode === 'notebook'"
+                @click="selectAudioMode('notebook')"
+              >
+                <span class="audio-mode-icon"><AppIcon name="headphones" /></span>
+                <span class="audio-mode-copy">
+                  <strong>Gemini Notebook · 自动音频<span
+                    v-if="activeAudioJob"
+                    class="audio-mode-badge is-live"
+                  >进行中</span><span
+                    v-else-if="completedAudioId"
+                    class="audio-mode-badge"
+                  >已保存</span></strong>
+                  <small>使用音频提示词与原书来源，在应用内自动生成播客音频</small>
+                </span>
+              </button>
+            </div>
+            <div
               class="editor-fields"
               :data-tab="tab.value"
               :class="{ 'cover-fields': tab.value === 'cover' }"
             >
               <section
                 v-for="field in fields.filter(item => fieldTab(item.key) === tab.value)"
+                v-show="tab.value !== 'audio' || (field.key === 'narrationScript' ? audioMode === 'narration' : audioMode === 'notebook')"
                 :key="field.key"
                 :data-field="field.key"
                 class="panel editor-section"
@@ -867,6 +921,7 @@ onMounted(async () => {
             </div>
             <NarrationPanel
               v-if="tab.value === 'audio'"
+              v-show="audioMode === 'narration'"
               :key="chapterOwner(id, chapterId)"
               :project-id="id"
               :chapter-id="chapterId"
@@ -877,6 +932,7 @@ onMounted(async () => {
             />
             <section
               v-if="tab.value === 'audio'"
+              v-show="audioMode === 'notebook'"
               class="panel editor-section"
               aria-labelledby="audio-automation-title"
             >
@@ -1032,6 +1088,7 @@ onMounted(async () => {
             >
               <article
                 v-if="shownAudioJob"
+                v-show="audioMode === 'notebook'"
                 class="audio-task"
                 aria-labelledby="audio-job-title"
               >
@@ -1106,7 +1163,7 @@ onMounted(async () => {
                   :format="audioAssets.find(asset => asset.id === completedAudioId)?.originalName.split('.').pop()?.toUpperCase()"
                   subtitle="已归档音频 · 本地原声"
                   aria-label="已下载音频播放器"
-                  :disabled="activeTab !== 'audio'"
+                  :disabled="activeTab !== 'audio' || audioMode !== 'notebook'"
                 />
                 <p
                   v-if="shownAudioJob.status === 'cancelled'"
