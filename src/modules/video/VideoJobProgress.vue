@@ -356,8 +356,8 @@ onBeforeUnmount(() => { if (clock) globalThis.clearInterval(clock) })
 .render-phases [data-state='done'] { color: var(--primary); }
 .render-phases [data-state='current'] { color: var(--progress-tone); }
 .render-phases [data-state='current'] .render-phase-marker { border-color: var(--progress-tone); background: var(--video-surface); }
-.creation-output { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.output-summary, .output-preview { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--input-surface); }
+.creation-output { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.output-summary, .output-preview { min-width: 0; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--input-surface) 70%, transparent); }
 .output-summary { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-items: center; gap: 16px; }
 .output-label { font-size: 12px; font-weight: 700; color: var(--muted-foreground); }
 .output-metric { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
@@ -374,7 +374,7 @@ onBeforeUnmount(() => { if (clock) globalThis.clearInterval(clock) })
 .subtitle-preview time { flex-shrink: 0; color: var(--video-accent); font-weight: 700; font-variant-numeric: tabular-nums; }
 .subtitle-preview li > span { overflow-wrap: anywhere; }
 .scene-preview-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.scene-preview { display: flex; gap: 12px; align-items: flex-start; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--input-surface); }
+.scene-preview { display: flex; gap: 12px; align-items: flex-start; min-width: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--card) 70%, transparent); }
 .scene-preview > div { min-width: 0; }
 .scene-number { flex-shrink: 0; padding: 2px 8px; background: var(--secondary); border-radius: 4px; color: var(--video-accent); font-size: 12px; font-weight: 700; }
 .scene-preview strong { font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }

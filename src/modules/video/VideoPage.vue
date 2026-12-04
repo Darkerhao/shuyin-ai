@@ -579,21 +579,18 @@ onBeforeUnmount(() => {
             {{ createBlockReason }}
           </p>
           <Collapsible
-            class="panel video-runtime"
+            class="video-runtime"
             :default-open="!config.engineRoot || !config.nodePath"
             :unmount-on-hide="false"
           >
             <CollapsibleTrigger class="disclosure-trigger video-runtime-trigger">
               <span>
                 <span class="video-section-title">视频运行环境 · 首次使用时配置</span>
-                <span class="muted">独立安装的引擎还需 Chrome/Edge、FFmpeg 和字体。转写在本地 CPU 运行，模型建议放 D 盘。</span>
+                <span class="muted">配置本机引擎、Node、字幕识别程序与语音模型路径，保存后可一键检查。</span>
               </span>
               <AppIcon name="chevron" />
             </CollapsibleTrigger>
             <CollapsibleContent class="video-runtime-content">
-              <p class="muted">
-                独立安装的引擎还需要 Chrome/Edge、FFmpeg 和字体。转写在本地 CPU 运行，模型建议放 D 盘；不自动下载。字幕生成后自动分批校对，再生成分镜，会增加文本模型用量与等待时间。仅发送字幕、书名、作者及已保存音频提示词的首尾参考，不发送音频。
-              </p>
               <div class="video-form-grid">
                 <div
                   v-for="field in runtimeFields"
@@ -644,9 +641,12 @@ onBeforeUnmount(() => {
                 @apply="config = $event"
                 @choose="choosePath($event, $event === 'engineRoot' || $event === 'modelPath')"
               />
-              <p class="muted">
-                Frametell 为 AGPL-3.0 引擎，当前不随书引捆绑分发；首次准备步骤见 MG 视频使用文档。
-              </p>
+              <details class="video-inline-details">
+                <summary>查看引擎依赖、许可与隐私说明</summary>
+                <p class="muted">
+                  独立安装的引擎还需要 Chrome/Edge、FFmpeg 和字体。转写在本地 CPU 运行，模型建议放 D 盘，不自动下载。字幕生成后分批校对再生成分镜，仅发送字幕、书名、作者及已保存音频提示词的首尾参考，不发送音频。Frametell 为 AGPL-3.0 引擎，当前不随书引捆绑分发。
+                </p>
+              </details>
             </CollapsibleContent>
           </Collapsible>
         </CollapsibleContent>
@@ -763,14 +763,22 @@ onBeforeUnmount(() => {
                 </Button>
               </div>
             </template>
-            <video
+            <div
               v-if="videoUrl"
-              :src="videoUrl"
-              controls
-              preload="metadata"
-              aria-label="原声 MG 视频成片"
-              @error="mediaError = '成片预览失败，请刷新任务或使用系统播放器。'"
-            />
+              class="video-cinema-stage"
+            >
+              <div class="video-cinema-header">
+                <span class="video-cinema-badge"><AppIcon name="check" />正式成片 · {{ selectedTheme }}</span>
+                <span class="video-cinema-meta">1920 × 1080 · {{ selected.plan.scenes.length }} 镜</span>
+              </div>
+              <video
+                :src="videoUrl"
+                controls
+                preload="metadata"
+                aria-label="原声 MG 视频成片"
+                @error="mediaError = '成片预览失败，请刷新任务或使用系统播放器。'"
+              />
+            </div>
           </VideoJobProgress>
         </section>
         <template v-if="selected">
@@ -1068,24 +1076,27 @@ onBeforeUnmount(() => {
                 从所选分镜的原声位置截取，片尾不足时使用剩余时长；原音频、字幕和已有成片保持不变。
               </p>
               <template v-if="previewKey && selected.preview">
-                <p class="video-preview-caption">
-                  本次试片：原声 {{ selected.preview.start.toFixed(2) }}—{{ selected.preview.end.toFixed(2) }} 秒。检查完仍需确认完整视频。
-                </p>
-                <video
-                  v-if="previewUrl"
-                  :src="previewUrl"
-                  controls
-                  preload="metadata"
-                  aria-label="原声试片（非正式成片）"
-                  @error="mediaError = '试片无法播放，请重新生成试片。'"
-                />
-                <p
-                  v-else
-                  class="muted"
-                  role="status"
-                >
-                  正在读取本次试片…
-                </p>
+                <div class="video-preview-stage">
+                  <div class="video-cinema-header">
+                    <span class="video-preview-badge"><AppIcon name="video" />试片预览（非正式成片）</span>
+                    <span class="video-cinema-meta">原声 {{ selected.preview.start.toFixed(2) }}—{{ selected.preview.end.toFixed(2) }} 秒 · 检查完仍需确认完整视频</span>
+                  </div>
+                  <video
+                    v-if="previewUrl"
+                    :src="previewUrl"
+                    controls
+                    preload="metadata"
+                    aria-label="原声试片（非正式成片）"
+                    @error="mediaError = '试片无法播放，请重新生成试片。'"
+                  />
+                  <p
+                    v-else
+                    class="muted video-preview-loading"
+                    role="status"
+                  >
+                    正在读取本次试片…
+                  </p>
+                </div>
                 <div class="video-thumbnails">
                   <Button
                     v-for="frame in previewFrames"
@@ -1224,8 +1235,6 @@ onBeforeUnmount(() => {
 .video-field label { color: var(--text-secondary); font: 500 13px/20px var(--font-sans); }
 .video-field [role='combobox'] { width: 100%; min-width: 0; }
 .video-inputs [role='combobox'] { height: 42px; padding: 12px; }
-#video-audio { color: var(--video-accent); }
-#video-provider { color: var(--primary); }
 .video-subtitle-source { grid-column: 1 / -1; }
 .video-workspace :deep([data-slot='select-value']) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .video-field .muted { font-size: 12px; line-height: 1.65; }
@@ -1239,12 +1248,15 @@ onBeforeUnmount(() => {
 .video-workspace :deep(.player-state) { padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--player-accent) 30%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--player-accent) 10%, transparent); }
 .video-workspace :deep(.player-jump) { width: auto; gap: 4px; background: var(--input-surface); }
 .video-workspace :deep(.player-jump span) { display: inline; font-size: 10px; }
-.video-primary-action { height: auto; min-height: 44px; padding: 12px 24px; border: 0; border-radius: 10px; color: var(--primary-foreground); font-weight: 650; background: var(--primary); }
-.video-primary-action:hover:not(:disabled) { filter: brightness(1.08); }
+.video-primary-action { height: auto; min-height: 44px; padding: 12px 24px; border: 0; border-radius: 10px; color: var(--video-action-foreground); font-weight: 650; background: var(--video-action-gradient); box-shadow: var(--video-glow); }
+.video-primary-action:hover:not(:disabled) { filter: brightness(1.07); }
 .video-inputs > .video-primary-action { width: 100%; }
 .video-block-reason { margin-top: -12px; color: var(--warning); }
 .video-theme-field { grid-column: 1 / -1; }
-.video-runtime { padding: 0; overflow: hidden; }
+.video-runtime { padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--input-surface) 75%, transparent); }
+.video-inline-details { font-size: 12px; color: var(--muted-foreground); }
+.video-inline-details summary { cursor: pointer; font-weight: 500; color: var(--text-secondary); }
+.video-inline-details p { margin-top: 8px; }
 .video-runtime-trigger { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; text-align: left; }
 .video-runtime-trigger > span { display: grid; gap: 4px; min-width: 0; }
 .video-runtime-trigger .video-section-title { font-size: 14px; }
@@ -1289,7 +1301,15 @@ onBeforeUnmount(() => {
 .video-preview-empty > .app-icon { width: 28px; height: 28px; color: var(--video-accent); }
 .video-preview-empty strong { font-size: 14px; font-weight: 500; }
 .video-preview-empty p { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
-.video-preview-caption { margin: 0; color: var(--primary); font: 400 12px/1.65 var(--font-mono); }
+.video-cinema-stage, .video-preview-stage { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--video-border); border-radius: 16px; background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--video-accent) 12%, transparent), transparent 65%), var(--terminal); box-shadow: var(--panel-shadow); }
+.video-preview-stage { border-color: color-mix(in srgb, var(--info) 35%, var(--border)); background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--info) 9%, transparent), transparent 65%), var(--terminal); }
+.video-cinema-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.video-cinema-badge, .video-preview-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.video-cinema-badge { border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.video-preview-badge { border: 1px solid color-mix(in srgb, var(--info) 35%, transparent); background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); }
+.video-cinema-badge .app-icon, .video-preview-badge .app-icon { width: 14px; height: 14px; }
+.video-cinema-meta { font: 400 12px/18px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.video-preview-loading { padding: 24px 0; text-align: center; }
 .video-thumbnails { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .video-thumbnail { display: grid; gap: 8px; text-align: left; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--card); min-width: 0; }
 .video-thumbnail img { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 4px; }
@@ -1307,7 +1327,7 @@ onBeforeUnmount(() => {
 .video-empty { display: grid; justify-items: center; gap: 12px; padding: 40px 24px; text-align: center; }
 .video-empty > .app-icon { width: 32px; height: 32px; color: var(--video-accent); }
 .video-empty h2 { margin: 0; font-size: 16px; }
-video { display: block; width: 100%; max-height: 640px; aspect-ratio: 16 / 9; background: #020617; border: 1px solid var(--input-border); border-radius: 16px; }
+video { display: block; width: 100%; max-height: 640px; aspect-ratio: 16 / 9; background: #020617; border: 1px solid color-mix(in srgb, var(--input-border) 70%, transparent); border-radius: 12px; box-shadow: 0 18px 36px -14px #00000080; }
 @media (max-width: 1100px) { .video-job-heading, .video-refinement-heading, .video-render-action { align-items: stretch; flex-direction: column; gap: 12px; } .video-job-heading [role='combobox'] { width: 100%; max-width: none; } }
 @media (max-width: 980px) { .video-form-grid, .video-scenes, .video-preview-controls { grid-template-columns: minmax(0, 1fr); } .video-mini-player { padding-left: 0; border-left: 0; } }
 @media (max-width: 600px) { .video-backbar { align-items: flex-start; flex-direction: column; gap: 12px; } .video-backbar button { align-self: flex-end; } .video-publish-action { margin-left: 0; } .video-thumbnails { grid-template-columns: minmax(0, 1fr); } .video-job-actions, .video-editor-actions { align-items: stretch; flex-direction: column; } }

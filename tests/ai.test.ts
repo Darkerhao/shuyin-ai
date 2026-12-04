@@ -1111,6 +1111,20 @@ describe('audio automation', () => {
     expect(button(wrapper, '开始生成音频')).toBeDefined()
   })
 
+  it('switches cleanly between My Voice narration and Gemini Notebook audio modes while keeping both fields intact', async () => {
+    const { wrapper } = await render('/projects/p1/writing?tab=audio')
+    const narrationBtn = wrapper.findAll('.audio-mode-card').find(item => item.text().includes('我的声音'))!
+    const notebookBtn = wrapper.findAll('.audio-mode-card').find(item => item.text().includes('Gemini Notebook'))!
+    expect(narrationBtn.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-field="narrationScript"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-field="audioPrompt"]').isVisible()).toBe(false)
+    await notebookBtn.trigger('click'); await flushPromises()
+    expect(notebookBtn.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-field="audioPrompt"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-field="narrationScript"]').isVisible()).toBe(false)
+    expect(wrapper.get('.audio-assets').isVisible()).toBe(true)
+  })
+
   it('refreshes the asset list when focus discovers a completed task', async () => {
     const generating = makeAudioJob('generating', { stage: 'generating' })
     vi.mocked(audio.getAudioJobView).mockResolvedValue(audioView(generating))
