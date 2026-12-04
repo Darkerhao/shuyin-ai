@@ -18,7 +18,10 @@ const brand = defineModel<string>('brand', { required: true })
     required
     placeholder="一句话，让人想了解这本书"
   />
-  <label :for="`${idPrefix}-subtitle`">副标题</label>
+  <label
+    :for="`${idPrefix}-subtitle`"
+    class="mt-4"
+  >副标题</label>
   <Textarea
     :id="`${idPrefix}-subtitle`"
     v-model="subtitle"
@@ -26,7 +29,10 @@ const brand = defineModel<string>('brand', { required: true })
     maxlength="300"
     placeholder="补充书名或这一期的看点，可留空"
   />
-  <label :for="`${idPrefix}-brand`">品牌标识</label>
+  <label
+    :for="`${idPrefix}-brand`"
+    class="mt-4"
+  >品牌标识</label>
   <Input
     :id="`${idPrefix}-brand`"
     v-model="brand"

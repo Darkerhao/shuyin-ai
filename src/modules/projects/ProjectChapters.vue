@@ -123,7 +123,10 @@ defineExpose({ save })
       @submit.prevent="saveFromForm"
     >
       <div class="grid gap-2">
-        <label for="chapter-title">章节名称 *</label>
+        <label
+          for="chapter-title"
+          class="m-0"
+        >章节名称 *</label>
         <Input
           id="chapter-title"
           v-model="form.title"
@@ -133,7 +136,10 @@ defineExpose({ save })
         />
       </div>
       <div class="grid gap-2">
-        <label for="chapter-content">章节正文 *</label>
+        <label
+          for="chapter-content"
+          class="m-0"
+        >章节正文 *</label>
         <Textarea
           id="chapter-content"
           v-model="form.content"

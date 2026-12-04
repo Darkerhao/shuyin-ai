@@ -133,7 +133,10 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
         </Button>
       </div>
       <div class="space-y-2">
-        <label for="narration-title">配音标题</label>
+        <label
+          for="narration-title"
+          class="m-0"
+        >配音标题</label>
         <Input
           id="narration-title"
           v-model="form.title"
@@ -144,7 +147,10 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
       </div>
       <div class="space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <label for="narration-text">正式讲稿</label>
+          <label
+            for="narration-text"
+            class="m-0"
+          >正式讲稿</label>
           <Button
             v-if="generatedScript?.trim() && generatedScript !== form.text"
             id="use-generated-script"
@@ -232,7 +238,7 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
       </div>
       <p
         v-if="latest?.status === 'failed' || latest?.status === 'cancelled'"
-        class="rounded-lg border p-3 text-sm"
+        :class="latest.status === 'failed' ? 'error' : 'notice'"
         role="status"
       >
         {{ latest.error || '本次配音未完成，讲稿已保留，可以重新生成。' }}

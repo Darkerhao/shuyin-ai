@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useOperation } from '../../composables/useOperation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
+import { requestConfirmation } from '../../composables/useConfirmation'
 import { readDraft, saveDraft } from '../../services/drafts'
 import { getChapter, getProject, isDesktop, listAssets, mediaSource, openAsset, openProjectDirectory } from '../../services/projects'
 import { listProviders } from '../../services/ai'
@@ -270,6 +271,10 @@ const regenerate = () => run(async () => {
   if (!selected.value) return
   if (!providerId.value) throw new Error('请选择已启用的文本模型生成分镜。')
   if (configDirty.value) throw new Error('请先保存运行环境配置。')
+  if (scenes.value.length && !legacyPlan.value) {
+    const accepted = await requestConfirmation(`将保存当前字幕并清空已有 ${scenes.value.length} 镜分镜重新生成，手工分镜调整不会保留；原音频和历史任务不受影响。确认继续？`, 'video-regenerate-storyboard')
+    if (!accepted) return
+  }
   await persistPlan([])
   selected.value.preview = null
   await startSavedWork(() => api.continueJob(selected.value!.id, false, providerId.value))
@@ -835,6 +840,7 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
                   保存校对
                 </Button>
                 <Button
+                  id="video-regenerate-storyboard"
                   :disabled="busy || running || !providerId"
                   @click="regenerate"
                 >
@@ -1089,7 +1095,6 @@ onBeforeUnmount(() => { disposed = true; if (timer) globalThis.clearInterval(tim
 .video-heading p { margin: 4px 0 0; font-size: 14px; line-height: 20px; }
 .video-environment-badge { padding: 2px 10px; border: 1px solid var(--video-border); border-radius: 999px; background: var(--video-surface); color: var(--video-accent); font: 400 12px/16px var(--font-mono); }
 .video-page :deep(.project-navigation) { margin: 0; }
-.video-page :deep(.project-navigation a:not(.is-current) .app-icon) { display: none; }
 .video-inputs, .video-job, .video-proofread, .video-refinement, .video-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 24px; min-width: 0; }
 .video-inputs { gap: 20px; }
 .video-setup { padding: 0; }

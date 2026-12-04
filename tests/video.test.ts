@@ -2,13 +2,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import VideoPage from '../src/modules/video/VideoPage.vue'
+import AppConfirmation from '../src/components/AppConfirmation.vue'
 import * as api from '../src/services/video'
 import * as projects from '../src/services/projects'
 import * as ai from '../src/services/ai'
 import { loadWaveform } from '../src/services/audioWaveform'
 import { emptyProject } from '../src/types/project'
 import { emptyProvider } from '../src/types/ai'
-import { chooseSelect, mockResizeObserver, openSelect } from './ui'
+import { answerConfirmation, chooseSelect, mockResizeObserver, openSelect } from './ui'
 import { videoThemes, themeObjects, themeActions, type VideoJob } from '../src/types/video'
 import VideoSceneRevision from '../src/modules/video/VideoSceneRevision.vue'
 import VideoSubtitleEditor from '../src/modules/video/VideoSubtitleEditor.vue'
@@ -39,7 +40,7 @@ afterEach(() => { mounted.splice(0).forEach(w => w.unmount()); document.body.inn
 async function render(onStoryboardUpdate?: () => void, openSetup = true) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/projects/:id/video', component: VideoPage, props: true }, { path: '/:pathMatch(.*)*', component: { template: '<p>其他页面</p>' } }] })
   await router.push('/projects/p1/video?audio=a1'); await router.isReady()
-  const wrapper = mount({ template: '<router-view />' }, { attachTo: document.body, global: { plugins: [router], mixins: [{ updated() { if (this.$options.name === 'UiSelect' && this.$el.parentElement?.closest('.video-scenes')) onStoryboardUpdate?.() } }] } }); mounted.push(wrapper)
+  const wrapper = mount({ components: { AppConfirmation }, template: '<AppConfirmation /><router-view />' }, { attachTo: document.body, global: { plugins: [router], mixins: [{ updated() { if (this.$options.name === 'UiSelect' && this.$el.parentElement?.closest('.video-scenes')) onStoryboardUpdate?.() } }] } }); mounted.push(wrapper)
   await flushPromises()
   if (openSetup && wrapper.get('.video-setup-trigger').attributes('aria-expanded') === 'false') {
     await wrapper.get('.video-setup-trigger').trigger('click')
@@ -597,6 +598,7 @@ it.each(['继续准备字幕与分镜', '保存字幕并重新生成分镜'])('u
   expect(wrapper.get('#video-provider').text()).toContain('新文本模型')
   vi.mocked(api.continueJob).mockResolvedValue({ ...failedJob, providerId: 'm2', status: 'running', error: '', runId: 2, plan: { ...failedJob.plan, scenes: action === '继续准备字幕与分镜' ? failedJob.plan.scenes : [] } })
   await wrapper.findAll('button').find(button => button.text() === action)!.trigger('click')
+  if (action === '保存字幕并重新生成分镜') await answerConfirmation(true)
   await flushPromises()
   expect(api.continueJob).toHaveBeenCalledExactlyOnceWith('j1', false, 'm2')
   expect(api.startJob).not.toHaveBeenCalled()
@@ -619,4 +621,19 @@ it('blocks both storyboard retry actions when no enabled text model is available
   }
   expect(api.continueJob).not.toHaveBeenCalled()
   expect(api.savePlan).not.toHaveBeenCalled()
+})
+
+it('asks for confirmation before regenerating existing storyboard scenes and preserves edits when cancelled', async () => {
+  const wrapper = await render()
+  await wrapper.get('[aria-label="第1镜标题"]').setValue('手工精修后的标题')
+  await wrapper.get('#video-regenerate-storyboard').trigger('click')
+  await answerConfirmation(false)
+  expect(api.savePlan).not.toHaveBeenCalled()
+  expect(api.continueJob).not.toHaveBeenCalled()
+  expect((wrapper.get('[aria-label="第1镜标题"]').element as HTMLInputElement).value).toBe('手工精修后的标题')
+  vi.mocked(api.continueJob).mockResolvedValue({ ...job, status: 'running', stage: 'storyboard', runId: 2, plan: { ...job.plan, scenes: [] } })
+  await wrapper.get('#video-regenerate-storyboard').trigger('click')
+  await answerConfirmation(true)
+  expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', expect.stringContaining('原声字幕'), [])
+  expect(api.continueJob).toHaveBeenCalledExactlyOnceWith('j1', false, 'm1')
 })

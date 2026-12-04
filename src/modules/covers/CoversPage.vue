@@ -477,8 +477,8 @@ onMounted(async () => {
         variant="outline"
         as-child
       >
-        <RouterLink :to="{ path: `/projects/${id}/publishing`, query: chapterQuery(chapterId) }">
-          发布准备<AppIcon name="arrow" />
+        <RouterLink :to="{ path: `/projects/${id}/video`, query: chapterQuery(chapterId) }">
+          视频制作<AppIcon name="arrow" />
         </RouterLink>
       </Button>
     </div>
@@ -1113,7 +1113,7 @@ onMounted(async () => {
                 <div class="ai-heading">
                   <h3>
                     <i
-                      class="status-dot animate-pulse"
+                      class="status-dot"
                       aria-hidden="true"
                     />AI 封面生成
                   </h3>
@@ -1622,7 +1622,7 @@ onMounted(async () => {
           class="save-status"
           :class="{ 'is-dirty': dirty }"
         ><i
-          class="status-dot animate-pulse"
+          class="status-dot"
           aria-hidden="true"
         />{{ operation || (dirty ? autosave.status.value || '有未保存修改' : '编辑配置已保存') }}</span>
         <div class="actions wrap">
@@ -1646,6 +1646,13 @@ onMounted(async () => {
             @click="save(true)"
           >
             <AppIcon name="download" />导出 {{ exportIndexes.length }} 张封面
+          </Button><Button
+            variant="outline"
+            as-child
+          >
+            <RouterLink :to="{ path: `/projects/${id}/video`, query: chapterQuery(chapterId) }">
+              下一步：制作视频<AppIcon name="arrow" />
+            </RouterLink>
           </Button>
         </div>
       </div>
@@ -1663,17 +1670,17 @@ onMounted(async () => {
 .covers-page .page-heading > div { width: 100%; }
 .covers-page :deep(.project-navigation) { margin: 0 0 24px; }
 .covers-page :deep(.project-navigation .is-current) { color: var(--cover-accent); border-color: color-mix(in srgb, var(--cover-accent) 40%, transparent); background: color-mix(in srgb, var(--cover-accent) 15%, transparent); box-shadow: 0 0 15px #f59e0b40; }
-.covers-page :deep(.project-navigation .is-current .step-state) { background: var(--cover-accent); }
-.covers-page :deep([data-slot='button']) { font-family: var(--font-mono); }
-.covers-page :deep([data-slot='select-trigger']) { height: 38px; padding: 10px 14px; font: 400 12px/16px var(--font-mono); border-radius: 12px; }
+.covers-page :deep(.project-navigation .is-current .step-state[data-tone='neutral']) { background: var(--cover-accent); }
+.covers-page :deep([data-slot='button']) { font-family: var(--font-sans); }
+.covers-page :deep([data-slot='select-trigger']) { height: 38px; padding: 10px 14px; font: 400 12px/16px var(--font-sans); border-radius: 12px; }
 .covers-page :deep([data-slot='select-value']) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.covers-page :deep([data-slot='input']) { height: 38px; padding: 10px 16px; font: 400 12px/16px var(--font-mono); border-radius: 12px; }
-.covers-page label { margin: 0 0 6px; font: 400 12px/16px var(--font-mono); }
+.covers-page :deep([data-slot='input']) { height: 38px; padding: 10px 16px; font: 400 13px/18px var(--font-sans); border-radius: 12px; }
+.covers-page label { margin: 0 0 6px; font: 500 12px/18px var(--font-sans); }
 .cover-size-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; margin: 0 0 24px; }
 .cover-size-description { min-width: 0; }
 .cover-size-description :deep([data-slot='select-trigger']) { color: var(--cover-accent); font-weight: 700; }
 .cover-size-description :deep(.app-icon) { color: var(--cover-accent); }
-.cover-size-description .muted { margin: 6px 0 0; font: 400 11px/16.5px var(--font-mono); }
+.cover-size-description .muted { margin: 6px 0 0; font: 400 12px/18px var(--font-sans); }
 .cover-size-bar .actions { flex-shrink: 0; gap: 12px; margin: 0; }
 .cover-size-bar .actions button { padding: 10px 16px; }
 .cover-size-bar .actions button:last-child { border-color: color-mix(in srgb, var(--cover-accent) 50%, transparent); color: var(--cover-accent); }
@@ -1687,14 +1694,14 @@ onMounted(async () => {
 .editor-save-status { font: 400 10px/15px var(--font-mono); color: var(--primary); background: color-mix(in srgb, var(--primary) 15%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); padding: 2px 8px; border-radius: 4px; }
 .editor-save-status[data-dirty='true'] { color: var(--cover-accent); background: color-mix(in srgb, var(--cover-accent) 15%, transparent); border-color: color-mix(in srgb, var(--cover-accent) 40%, transparent); }
 .cover-controls :deep([data-slot='tabs-list']) { display: flex; width: 100%; height: 44px; min-height: 44px; padding: 4px; margin: 0 0 20px; border: 1px solid color-mix(in srgb, var(--secondary) 80%, transparent); border-radius: 12px; gap: 0; background: color-mix(in srgb, var(--terminal) 80%, transparent); backdrop-filter: none; }
-.cover-controls :deep([data-slot='tabs-trigger']) { height: 34px; min-height: 34px; padding: 8px 0; border: 1px solid transparent; border-radius: 8px; font: 500 12px/16px var(--font-mono); }
+.cover-controls :deep([data-slot='tabs-trigger']) { height: 34px; min-height: 34px; padding: 8px 0; border: 1px solid transparent; border-radius: 8px; font: 500 13px/18px var(--font-sans); }
 .cover-controls :deep([data-slot='tabs-trigger'][data-state='active']) { color: var(--cover-accent); background: var(--secondary); border-color: color-mix(in srgb, var(--cover-accent) 40%, transparent); box-shadow: 0 1px 2px #0000000d; font-weight: 700; }
 .cover-controls :deep([data-slot='tabs-content'][data-state='active']) { display: block; }
-.cover-controls :deep(textarea) { min-height: 0; padding: 12px; font: 400 12px/16px var(--font-sans); border-radius: 12px; }
+.cover-controls :deep(textarea) { min-height: 0; padding: 12px; font: 400 13px/1.65 var(--font-sans); border-radius: 12px; }
 .cover-controls :deep(#cover-title) { color: var(--heading); font-size: 14px; line-height: 20px; font-weight: 700; }
 .cover-controls :deep([data-slot='tabs-content'][data-state='active']:not(.background-panel)) > label { margin-top: 16px; }
 .cover-controls :deep([data-slot='tabs-content'][data-state='active']:not(.background-panel)) > label:first-child { margin-top: 0; }
-.cover-controls .muted { font: 400 11px/18px var(--font-mono); }
+.cover-controls .muted { font: 400 12px/18px var(--font-sans); }
 .cover-controls .form-grid, .cover-colors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
 .cover-controls .form-grid > *, .cover-colors > * { min-width: 0; }
 .cover-controls .form-grid label, .cover-colors label { margin-top: 16px; }
@@ -1724,7 +1731,7 @@ onMounted(async () => {
 .ai-background form { margin-top: 14px; }
 .ai-generation-modes [aria-pressed='true'] { border-color: var(--cover-accent); color: var(--cover-accent); background: color-mix(in srgb, var(--cover-accent) 12%, var(--card)); }
 .ai-background fieldset > * + * { margin-top: 14px; }
-.ai-background label { font: 400 11px/16.5px var(--font-mono); margin: 0 0 6px; }
+.ai-background label { font: 500 12px/18px var(--font-sans); margin: 0 0 6px; }
 .ai-model-field :deep([data-slot='select-trigger']) { height: 34px; padding: 8px 12px; }
 .ai-model-field :deep([data-slot='select-trigger'] > .app-icon) { color: var(--cover-accent); }
 .ai-model-field :deep([data-slot='select-value']) { font-weight: 500; }
@@ -1732,8 +1739,8 @@ onMounted(async () => {
 .ai-description-field .studio-field-heading { height: 16.5px; margin-bottom: 6px; }
 .ai-description-field label { margin: 0; color: var(--text-secondary); }
 .ai-description-field button { font: 400 10px/15px var(--font-mono); }
-.ai-description-field :deep(textarea) { display: block; padding: 12px; font: 400 12px/19.5px var(--font-mono); border-color: color-mix(in srgb, var(--input-border) 80%, transparent); }
-.ai-usage { font: 400 10px/16.25px var(--font-mono); color: var(--muted-foreground); margin: 0; }
+.ai-description-field :deep(textarea) { display: block; padding: 12px; font: 400 13px/1.7 var(--font-sans); border-color: color-mix(in srgb, var(--input-border) 80%, transparent); }
+.ai-usage { font: 400 12px/1.7 var(--font-sans); color: var(--muted-foreground); margin: 0; }
 .ai-usage strong { color: var(--cover-accent); }
 .ai-generate-actions { padding-top: 4px; }
 .ai-generate-actions > .generate-background { display: flex; width: 100%; padding: 10px 0; gap: 8px; font-weight: 700; background: var(--action-gradient); color: var(--primary-foreground); box-shadow: var(--primary-glow); }

@@ -107,7 +107,7 @@ async function start() {
 
 <template>
   <section
-    class="my-6 grid gap-4 rounded-xl border border-primary/30 bg-card p-5"
+    class="panel my-6 grid gap-4 border-primary/30 p-6"
     aria-labelledby="automation-title"
   >
     <div>
@@ -123,7 +123,10 @@ async function start() {
     </div>
     <div class="grid gap-4 sm:grid-cols-2">
       <div class="grid gap-2">
-        <label for="automation-text">文本模型</label>
+        <label
+          for="automation-text"
+          class="m-0"
+        >文本模型</label>
         <Select
           v-model="textProvider"
           :disabled="busy || active"
@@ -142,7 +145,10 @@ async function start() {
         </Select>
       </div>
       <div class="grid gap-2">
-        <label for="automation-image">图片模型</label>
+        <label
+          for="automation-image"
+          class="m-0"
+        >图片模型</label>
         <Select
           v-model="imageProvider"
           :disabled="busy || active"
@@ -161,7 +167,10 @@ async function start() {
         </Select>
       </div>
       <div class="grid gap-2">
-        <label for="automation-theme">视频主题</label>
+        <label
+          for="automation-theme"
+          class="m-0"
+        >视频主题</label>
         <Select
           v-model="theme"
           :disabled="busy || active"
@@ -183,7 +192,10 @@ async function start() {
         </p>
       </div>
       <div class="grid gap-2">
-        <label for="automation-cover-mode">封面生成方式</label>
+        <label
+          for="automation-cover-mode"
+          class="m-0"
+        >封面生成方式</label>
         <Select
           v-model="coverTextMode"
           :disabled="busy || active"
@@ -241,7 +253,10 @@ async function start() {
         v-if="account"
         class="grid min-w-0 gap-2"
       >
-        <label for="automation-account-name">官方窗口显示的账号昵称</label>
+        <label
+          for="automation-account-name"
+          class="m-0"
+        >官方窗口显示的账号昵称</label>
         <div class="flex flex-wrap items-center gap-3">
           <Input
             id="automation-account-name"
@@ -262,7 +277,10 @@ async function start() {
         </div>
       </div>
       <div class="grid min-w-0 gap-2">
-        <label for="automation-collection">加入合集</label>
+        <label
+          for="automation-collection"
+          class="m-0"
+        >加入合集</label>
         <Select
           v-model="collectionMode"
           :disabled="busy || active"
@@ -280,7 +298,10 @@ async function start() {
           </SelectContent>
         </Select>
         <template v-if="collectionName !== null">
-          <label for="automation-collection-name">合集完整名称</label>
+          <label
+            for="automation-collection-name"
+            class="mt-2 mb-0"
+          >合集完整名称</label>
           <SavedOptionInput
             id="automation-collection-name"
             v-model="collectionName"

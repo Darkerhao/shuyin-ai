@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import AppIcon from '../../components/AppIcon.vue'
 import { checkEnvironment } from '../../services/video'
 import { errorMessage } from '../../services/verification'
 import type { VideoEnvironmentItem, VideoEnvironmentReport, VideoSettings } from '../../types/video'
@@ -39,8 +40,11 @@ function apply() {
     class="environment-check"
     aria-label="视频环境检查"
   >
-    <div class="actions">
-      <label for="environment-mode">检查用途</label>
+    <div class="actions environment-controls">
+      <label
+        for="environment-mode"
+        class="m-0"
+      >检查用途</label>
       <Select
         v-model="mode"
         :disabled="disabled || checking"
@@ -100,11 +104,18 @@ function apply() {
       <li
         v-for="item in report.items"
         :key="item.id"
+        :data-status="item.status"
       >
-        <div class="actions">
-          <strong>{{ labels[item.id] }}</strong><span>{{ { ok: '可用', error: '需处理', skipped: '不需要' }[item.status] }}</span><span
+        <div class="actions environment-item-heading">
+          <strong>{{ labels[item.id] }}</strong><span
+            class="environment-status"
+            :data-status="item.status"
+          ><AppIcon
+            v-if="item.status !== 'skipped'"
+            :name="item.status === 'ok' ? 'check' : 'info'"
+          />{{ { ok: '可用', error: '需处理', skipped: '不需要' }[item.status] }}</span><span
             v-if="item.version"
-            class="muted"
+            class="muted environment-version"
           >{{ item.version }}</span>
         </div>
         <p>{{ item.detail }}</p><p
@@ -159,9 +170,18 @@ function apply() {
 
 <style scoped>
 .environment-check { display: grid; gap: .75rem; min-width: 0; }
+.environment-controls { margin-top: 0; }
 .environment-mode { width: min(100%, 280px); }
-.environment-results { display: grid; gap: .75rem; padding: 0; list-style: none; }
-.environment-results li { display: grid; gap: .5rem; padding: 1rem; border: 1px solid var(--border); border-radius: .75rem; min-width: 0; }
-.environment-results p { overflow-wrap: anywhere; }
-.environment-path { font-size: .8rem; }
+.environment-results { display: grid; gap: .75rem; padding: 0; margin: 0; list-style: none; }
+.environment-results li { display: grid; gap: .5rem; padding: 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--input-surface); min-width: 0; }
+.environment-results li[data-status='error'] { border-color: color-mix(in srgb, var(--destructive) 35%, var(--border)); border-inline-start: 3px solid var(--destructive); background: var(--error-surface); }
+.environment-results li[data-status='ok'] { border-inline-start: 3px solid var(--primary); }
+.environment-item-heading { margin-top: 0; gap: 8px; }
+.environment-status { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--secondary); color: var(--muted-foreground); font-size: 12px; font-weight: 600; line-height: 16px; }
+.environment-status .app-icon { width: 12px; height: 12px; }
+.environment-status[data-status='ok'] { border-color: color-mix(in srgb, var(--primary) 35%, transparent); background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.environment-status[data-status='error'] { border-color: color-mix(in srgb, var(--destructive) 40%, transparent); background: color-mix(in srgb, var(--destructive) 14%, transparent); color: var(--destructive); }
+.environment-version { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.environment-results p { margin: 0; overflow-wrap: anywhere; }
+.environment-path { font-family: var(--font-mono); font-size: 12px; }
 </style>
