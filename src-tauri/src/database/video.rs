@@ -48,7 +48,7 @@ fn read_image_file(path: &Path) -> Result<VideoImageSnapshot, String> {
     })
 }
 
-fn freeze_static_background(
+pub(super) fn freeze_static_background(
     c: &Connection,
     project: &str,
     chapter_id: Option<&str>,

@@ -706,7 +706,12 @@ async fn execute(
         &directory.join("transcribe.py"),
         include_bytes!("../video/transcribe.py"),
     )?;
-    let base = serde_json::json!({"action":"probe", "audioPath": audio_external, "engineRoot":engine_external, "mode":job.plan.mode});
+    // Automatic transcription runs before its generated background is available.
+    let mode = db
+        .video_automation(&job.id)?
+        .map(|run| run.input.selection.video_mode)
+        .unwrap_or_else(|| job.plan.mode.clone());
+    let base = serde_json::json!({"action":"probe", "audioPath": audio_external, "engineRoot":engine_external, "mode":mode});
     let raw = stage(
         &settings,
         &directory,

@@ -26,6 +26,10 @@ pub struct StartAutomationInput {
     pub request_key: String,
     #[serde(default = "classic_theme")]
     pub theme: String,
+    #[serde(default = "crate::video::animation_mode")]
+    pub video_mode: String,
+    #[serde(default)]
+    pub video_subtitle: crate::video::StaticSubtitle,
     #[serde(default)]
     pub cover_text_mode: CoverTextMode,
     #[serde(default)]
@@ -572,6 +576,12 @@ impl Database {
             return Err("自动任务标识或音频形式无效。".into());
         }
         crate::video::validate_new_theme(&input.theme)?;
+        if !matches!(input.video_mode.as_str(), "animation" | "static") {
+            return Err("请选择动画视频或背景图文视频。".into());
+        }
+        if input.video_mode == "static" {
+            input.video_subtitle.validate()?;
+        }
         if input.detailed_ink {
             return Err("新任务不支持逐镜水墨图片生成。".into());
         }
@@ -772,15 +782,35 @@ impl Database {
             )?;
         }
         self.with_connection(|c| {
-            let current=load(c,&run.id)?;
-            let video=verify_content(c,&current)?;
-            crate::video::validate_scenes(&video.plan.scenes,0,video.plan.cues.len())?;
-            crate::video::scene_kits::validate(&video.plan.theme, &video.plan.scenes)?;
+            let tx = c.transaction().map_err(|e| e.to_string())?;
+            let current=load(&tx,&run.id)?;
+            let mut video=verify_content(&tx,&current)?;
+            if current.input.selection.video_mode == "static" {
+                if video.status != "draft" || video.stage != "transcript_ready" {
+                    return Err("背景图文视频的字幕尚未准备完成。".into());
+                }
+                let asset_id: String = tx.query_row(
+                    "SELECT asset_id FROM ai_tasks WHERE id=?1 AND project_id=?2 AND status='succeeded'",
+                    params![current.widescreen_task_id, current.project_id], |row| row.get(0),
+                ).map_err(|_| "16:9 背景图片尚未生成成功。")?;
+                let mut config = crate::video::StaticVideoConfig {
+                    background: crate::video::StaticBackground { asset_id, sha256: String::new(), fit: "cover".into() },
+                    subtitle: current.input.selection.video_subtitle.clone(),
+                };
+                super::video::freeze_static_background(&tx, &current.project_id, current.chapter_id.as_deref(), &mut config)?;
+                video.plan.mode = "static".into();
+                video.plan.static_config = Some(config);
+                video.plan.scenes.clear();
+                video.plan.image_provider_id = None;
+                video.status = "awaiting_confirmation".into();
+                tx.execute(&format!("UPDATE video_jobs SET plan_json=?1,status='awaiting_confirmation',stage='layout_ready',editor_draft_json=NULL,updated_at={NOW} WHERE id=?2"),
+                    params![serde_json::to_string(&video.plan).map_err(|e| e.to_string())?, video.id]).map_err(|e| e.to_string())?;
+            }
             crate::video::VideoWork::Render.window(&video.plan)?;
-            if video.status != "awaiting_confirmation" { return Err("分镜尚未准备完成。".into()); }
-            let count=c.execute(&format!("UPDATE automation_runs SET render_plan_sha256=?1,stage='render',updated_at={NOW} WHERE id=?2 AND run_id=?3 AND status='running' AND stage='storyboard'"),params![plan_digest(&video.plan)?,run.id,run.run_id]).map_err(|e|e.to_string())?;
+            if video.status != "awaiting_confirmation" { return Err("视频画面尚未准备完成。".into()); }
+            let count=tx.execute(&format!("UPDATE automation_runs SET render_plan_sha256=?1,stage='render',updated_at={NOW} WHERE id=?2 AND run_id=?3 AND status='running' AND stage='storyboard'"),params![plan_digest(&video.plan)?,run.id,run.run_id]).map_err(|e|e.to_string())?;
             if count!=1 { return Err("流程已变化，未开始渲染。".into()); }
-            Ok(())
+            tx.commit().map_err(|e| e.to_string())
         })
     }
     pub fn verify_automation_video(&self, run: &AutomationRun) -> Result<(), String> {

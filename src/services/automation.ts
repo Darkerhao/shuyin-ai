@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ref } from 'vue'
 import type { CoverConfig } from '../types/cover'
 import type { AudioSourceInput } from '../types/audio'
-import type { VideoTheme } from '../types/video'
+import type { StaticVideoConfig, VideoMode, VideoTheme } from '../types/video'
 import { coverPng, decodeBackground } from './coverRenderer'
 import { readBackground } from './covers'
 
@@ -14,6 +14,8 @@ export interface AutomationInput {
   format: 'deep_dive' | 'brief'
   requestKey: string
   theme?: VideoTheme
+  videoMode?: VideoMode
+  videoSubtitle?: StaticVideoConfig['subtitle']
   coverTextMode?: CoverConfig['textMode']
   detailedInk?: boolean
   collectionName?: string | null

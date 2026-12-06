@@ -1,0 +1,69 @@
+# 自动制作背景图文视频
+
+日期：2026-12-06。当前工作区实现，未提交、未打桌面安装包或替换已安装应用。
+
+## 使用与范围
+
+在「自动制作并准备发布 → 视频制作方式」选择「背景图文视频」，然后按原流程确认模型、账号、合集并启动。默认仍为动画视频；背景图文方式隐藏动画主题控件，未完成任务显示并锁定本次保存的方式。
+
+整书和章节都沿用创作方案 → 原声音频 → 字幕识别与 AI 校对 → 文案校核 → 三尺寸封面 → 视频合成 → 发布准备。背景图文不生成分镜，复用本次成功生成的 16:9 AI 图片，全程固定背景、用户预设字幕样式、原音频完整时长。没有新增生图请求或依赖。
+
+「AI 背景 + 本地排字」使用未叠字的背景图片作为视频背景；「AI 整图封面」使用含文字的整图，视频中保留这些文字。最终发布仍由用户确认。选择背景图文后，可直接设置字幕字号（48—120px）、靠下／居中、文字颜色、效果颜色、加粗及描边／投影／底板／纯文字，边调整边预览。默认72px白字黑描边靠下。自动背景尚未生成时以黑底预览字幕，最终背景仍复用本次宽屏图片。自选背景仍使用手动入口。
+
+## 实现与数据
+
+- `AutomationSetup.vue`、`services/automation.ts` 增加 `videoMode` 请求与任务回显；`AutomationTasks.vue` 在背景图文任务中显示「准备背景图文画面」「图文与成片」。
+- `automation.rs` 新建环境检查使用本次选择；背景图文在封面完成后的原 storyboard 阶段直接准备渲染，不调用分镜生成。
+- 自动字幕早于图片生成，继续复用原 `VideoWork::Transcript` 和校对逻辑。`video_commands.rs` 的音频 probe 使用自动任务选择的模式，因此背景图文不要求动画主题或 WebGL2。手动任务使用自身计划模式。
+- `database/automation.rs::prepare_automation_render` 事务内验证字幕及三尺寸封面，将同一视频任务转换为 static，绑定宽屏图片、章节范围、文件 SHA-256 和启动时冻结的字幕样式，同时保存渲染摘要与推进阶段。失败或过期代次全部回滚，不产生第二条视频任务。
+- 原 `VideoWork::Render.window` 负责两种模式的渲染校验；背景读取和实际编码沿用已有静态渲染器。摘要检测配置变化，重试保留原素材与计划。
+- 选择保存在 `automation_runs.input_json.selection.videoMode`；字幕保存在 `selection.videoSubtitle`，最终配置保存在原 `video_jobs.plan_json.staticConfig`。手动/自动入口共用 `VideoSubtitleSettings.vue`，后端共用 `StaticSubtitle::validate`；旧任务缺少设置时使用原72px白字黑描边默认值。旧自动任务缺省 animation，无 SQL 迁移、新表、权限或新增依赖。
+
+## 字幕设置补充验证（2026-12-06）
+
+| 本轮实际命令 | 结果 |
+| --- | --- |
+| `npx vitest run tests/automation.test.ts tests/automation-tasks.test.ts tests/video.test.ts` | 93项通过，包含手动字幕控件提取后的回归 |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked database::automation_tests` | 55项通过 |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked video` | 83项通过，1项原有进程取消测试忽略 |
+| `npm run lint` | 通过 |
+| `npm run build` | 类型检查及构建通过，主包超过500kB提示保留 |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml --check` | 通过 |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` | 通过 |
+| `git diff --check` | 通过 |
+
+新增验收覆盖整书/章节启动携带96px、居中、暖黄、蓝色底板、加粗配置，任务恢复锁定、旧配置缺省、无效字号阻止保存来源和启动、切换模式保留选择、后端拒绝非法颜色/效果/位置、成片计划采用完整配置、渲染重试保持配置。原手动字幕编辑和预览失效测试同时通过。
+
+ego-browser在1352px视口操作实际Vue组件的隔离Tauri夹具，已检查自定义字幕预览、提交请求、重新挂载后配置回显和全控件锁定、深浅主题，页面无错误或横向溢出。浏览器中使用颜色输入事件设置效果颜色；证据在 `output/automation-subtitle-20261206/`。本轮没有修改编码器，也没有重复实际视频编码；下方62项编码回归来自前一轮背景图文接入验证。真实模型和安装包全流程仍未执行。
+
+## 背景图文接入时的实际验证
+
+| 命令 | 结果 |
+| --- | --- |
+| `npx vitest run tests/automation.test.ts tests/automation-tasks.test.ts` | 38 项通过 |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked database::automation_tests` | 55 项通过 |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked video` | 83 项通过，1 项原有进程取消测试忽略（需 SHUYIN_TEST_NODE） |
+| `npm run lint` | 通过；首轮发现新增模板的换行格式警告，经定向 eslint --fix 后重跑通过 |
+| `npm run build` | TypeScript 与生产构建通过，存在主包大于 500kB 的构建提示 |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml --check` | 通过 |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` | 通过 |
+| 下方真实视频测试命令 | 62 项通过，0 跳过 |
+| `git diff --check` | 通过 |
+
+真实视频测试使用本机现有引擎和 FFmpeg：
+
+```powershell
+$env:SHUYIN_TEST_FRAMETELL = 'D:/MyWork/project/JIAZI-PROJECT/whiteboard-teacher-video/engine'
+$env:SHUYIN_TEST_FFMPEG = 'D:/MyWork/software/ffmpeg/current/bin/ffmpeg.exe'
+& D:/MyWork/software/shuyin-video-node/v24.22.2/node.exe --test tests/video-render.test.mjs tests/video-audio.test.mjs tests/video-static.test.mjs
+```
+
+测试覆盖整书/章节与两种封面模式、背景复用、字幕及音频引用保持、无分镜、陈旧运行回滚、暂停恢复、失败重试、配置变更拒绝沿用摘要和旧输入兼容。视频回归实际编码静态短片和试片，验证固定背景、字幕间隙、原声音轨和样式；音轨为测试素材，不是真实长篇旁白。
+
+使用 ego-browser 操作真实 Vue 组件的隔离 Tauri 夹具：切换背景图文、主题隐藏、启动请求包含 `videoMode: static`、任务恢复后回显并锁定、深浅主题、1352px 视口无横向溢出，未记录页面错误。首次导航等待超时后在同一页面继续并完成验收。证据位于 `output/automation-static-20261206/`（不入 Git）。
+
+## 验收边界与下一步
+
+入口、数据保存与兼容、整书/章节自动编排、共用渲染路径已覆盖。没有执行付费 AI 调用、真实 Notebook 音频制作、真实抖音账号上传或完整安装包端到端验收，不能视为现有桌面安装版已经更新。下一步在新桌面构建中使用实际书籍或章节运行一次完整自动制作，核对字幕、背景中的文字与最终发布材料。
+
+版本影响：新增用户可用功能，使用 `feat` / minor；版本交由现有发布流程处理。
