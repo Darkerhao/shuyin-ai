@@ -44,7 +44,7 @@ export interface VideoSubtitleReview {
 export type VideoMode = 'animation' | 'static'
 export interface StaticVideoConfig {
   background: { assetId: string; sha256: string; fit: 'cover' | 'contain' }
-  subtitle: { fontSize: number; position: 'bottom' | 'center' }
+  subtitle: { fontSize: number; position: 'bottom' | 'center'; textColor?: string; effectColor?: string; style?: 'outline' | 'shadow' | 'box' | 'plain'; bold?: boolean }
 }
 export const emptyStaticConfig = (): StaticVideoConfig => ({ background: { assetId: '', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' } })
 export const videoModeLabel = (plan: VideoPlan) => plan.mode === 'static' ? '静态图文' : videoThemeLabel(plan.theme)

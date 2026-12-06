@@ -686,9 +686,19 @@ pub(crate) mod tests {
             .unwrap();
         let mut config = job.plan.static_config.clone().unwrap();
         config.subtitle.font_size = 100;
-        db.edit_video_plan_with_static(&job.id, active.plan.cues.clone(), vec![], Some(config))
-            .unwrap();
+        config.subtitle.text_color = "#ffd166".into();
+        config.subtitle.effect_color = "#123456".into();
+        config.subtitle.style = "box".into();
+        config.subtitle.bold = true;
+        db.edit_video_plan_with_static(
+            &job.id,
+            active.plan.cues.clone(),
+            vec![],
+            Some(config.clone()),
+        )
+        .unwrap();
         let saved = db.video_job(&job.id).unwrap();
+        assert_eq!(saved.plan.static_config.as_ref(), Some(&config));
         assert_eq!(saved.stage, "layout_ready");
         assert_eq!(
             saved

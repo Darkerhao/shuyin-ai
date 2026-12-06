@@ -15,6 +15,17 @@ const { busy, error, message, run } = useOperation()
 const images = computed(() => props.assets.filter(asset => ['image', 'cover'].includes(asset.assetType) && asset.existsStatus === 'available'))
 const imageUrl = ref('')
 const previewText = computed(() => props.text ?? '在这里预览字幕的大小与位置')
+const subtitle = computed(() => ({ textColor: '#ffffff', effectColor: '#000000', style: 'outline' as const, bold: false, ...props.modelValue.subtitle }))
+const subtitleStyles = { outline: '描边', shadow: '投影', box: '底板', plain: '纯文字' } as const
+const colors = [{ name: '白色', value: '#ffffff' }, { name: '暖黄', value: '#ffd166' }, { name: '天蓝', value: '#7dd3fc' }, { name: '薄荷绿', value: '#86efac' }, { name: '柔粉', value: '#f9a8d4' }, { name: '黑色', value: '#000000' }]
+const captionStyle = computed(() => ({
+  fontSize: `${subtitle.value.fontSize / 19.2}cqw`,
+  color: subtitle.value.textColor,
+  fontWeight: subtitle.value.bold ? 700 : 400,
+  WebkitTextStroke: subtitle.value.style === 'outline' ? `.26cqw ${subtitle.value.effectColor}` : '0 transparent',
+  textShadow: subtitle.value.style === 'shadow' ? `.15625cqw .15625cqw .41667cqw ${subtitle.value.effectColor}` : 'none',
+  backgroundColor: subtitle.value.style === 'box' ? `${subtitle.value.effectColor}b8` : 'transparent',
+}))
 watch(busy, value => emit('working', value), { flush: 'sync' })
 function updateBackground(value: Partial<StaticVideoConfig['background']>) {
   emit('update:modelValue', { ...props.modelValue, background: { ...props.modelValue.background, ...value } })
@@ -127,9 +138,12 @@ onBeforeUnmount(() => emit('working', false))
       <div
         class="static-caption"
         :class="{ centered: modelValue.subtitle.position === 'center' }"
-        :style="{ fontSize: `${modelValue.subtitle.fontSize / 19.2}cqw` }"
       >
-        {{ previewText }}
+        <span
+          class="static-caption-text"
+          :class="{ 'with-box': subtitle.style === 'box' }"
+          :style="captionStyle"
+        >{{ previewText }}</span>
       </div>
     </div>
     <p class="muted">
@@ -181,6 +195,79 @@ onBeforeUnmount(() => emit('working', false))
           </SelectContent>
         </Select>
       </div>
+      <div>
+        <label :for="`${prefix}-subtitle-style`">字幕样式</label>
+        <Select
+          :model-value="subtitle.style"
+          :disabled="disabled || busy"
+          @update:model-value="updateSubtitle({ style: $event as NonNullable<StaticVideoConfig['subtitle']['style']> })"
+        >
+          <SelectTrigger :id="`${prefix}-subtitle-style`">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem
+              v-for="(label, value) in subtitleStyles"
+              :key="value"
+              :value="value"
+            >
+              {{ label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
+    <div class="static-controls subtitle-appearance">
+      <div>
+        <label :for="`${prefix}-text-color`">文字颜色</label>
+        <div class="subtitle-color-control">
+          <input
+            :id="`${prefix}-text-color`"
+            type="color"
+            :value="subtitle.textColor"
+            :disabled="disabled || busy"
+            @input="updateSubtitle({ textColor: ($event.target as HTMLInputElement).value })"
+          >
+          <span class="subtitle-color-value">{{ subtitle.textColor.toUpperCase() }}</span>
+          <div class="subtitle-swatches">
+            <button
+              v-for="color in colors"
+              :key="color.value"
+              type="button"
+              :aria-label="`字幕文字：${color.name}`"
+              :aria-pressed="subtitle.textColor.toLowerCase() === color.value"
+              :title="color.name"
+              :disabled="disabled || busy"
+              @click="updateSubtitle({ textColor: color.value })"
+            >
+              <span :style="{ backgroundColor: color.value }" />
+            </button>
+          </div>
+        </div>
+      </div>
+      <div v-if="subtitle.style !== 'plain'">
+        <label :for="`${prefix}-effect-color`">{{ subtitleStyles[subtitle.style] }}颜色</label>
+        <div class="subtitle-color-control">
+          <input
+            :id="`${prefix}-effect-color`"
+            type="color"
+            :value="subtitle.effectColor"
+            :disabled="disabled || busy"
+            @input="updateSubtitle({ effectColor: ($event.target as HTMLInputElement).value })"
+          >
+          <span class="subtitle-color-value">{{ subtitle.effectColor.toUpperCase() }}</span>
+        </div>
+      </div>
+      <Button
+        :id="`${prefix}-bold`"
+        type="button"
+        variant="outline"
+        :aria-pressed="subtitle.bold"
+        :disabled="disabled || busy"
+        @click="updateSubtitle({ bold: !subtitle.bold })"
+      >
+        {{ subtitle.bold ? '已加粗' : '加粗字幕' }}
+      </Button>
     </div>
     <p
       v-if="!Number.isInteger(modelValue.subtitle.fontSize) || modelValue.subtitle.fontSize < 48 || modelValue.subtitle.fontSize > 120"
@@ -200,9 +287,21 @@ onBeforeUnmount(() => emit('working', false))
 .static-preview { container-type: inline-size; position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; border-radius: 12px; }
 .static-preview img { width: 100%; height: 100%; }
 .static-placeholder { position: absolute; inset: 20% 0 auto; color: #aaa; text-align: center; }
-.static-caption { position: absolute; left: 8%; width: 84%; bottom: 10%; text-align: center; color: #fff; font-family: 'LXGW WenKai', 'Microsoft YaHei', sans-serif; font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-text-stroke: .26cqw #000; paint-order: stroke fill; }
+.static-caption { position: absolute; left: 8%; width: 84%; bottom: 10%; text-align: center; font-family: 'LXGW WenKai', 'Microsoft YaHei', sans-serif; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; }
+.static-caption-text { display: inline-block; max-width: 100%; line-height: 1.35; paint-order: stroke fill; vertical-align: bottom; }
+.static-caption-text.with-box { padding: .625cqw 1.25cqw; border-radius: .625cqw; }
 .static-caption.centered { bottom: auto; top: 50%; transform: translateY(-50%); }
 .static-size-inputs { display: flex; gap: 12px; align-items: center; }
 .static-size-inputs input[type='range'] { flex: 1; min-width: 100px; }
 .static-size-inputs input[type='number'] { width: 88px; }
+.subtitle-color-control { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-height: 44px; }
+.subtitle-color-control input[type='color'] { width: 44px; height: 44px; padding: 4px; cursor: pointer; border: 1px solid var(--border); border-radius: 8px; background: transparent; }
+.subtitle-color-value { font-size: 12px; color: var(--muted-foreground); }
+.subtitle-swatches { display: flex; flex-wrap: wrap; gap: 2px; }
+.subtitle-swatches button { display: grid; place-items: center; width: 32px; height: 36px; border: 1px solid transparent; border-radius: 8px; background: transparent; cursor: pointer; }
+.subtitle-swatches button span { width: 18px; height: 18px; border: 1px solid var(--border); border-radius: 50%; }
+.subtitle-swatches button[aria-pressed='true'] { border-color: var(--primary); background: var(--accent); }
+.subtitle-swatches button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.subtitle-appearance > div:first-child { flex: 2; }
+.subtitle-appearance :disabled { cursor: not-allowed; opacity: .5; }
 </style>
