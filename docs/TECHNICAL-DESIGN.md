@@ -6,6 +6,8 @@
 
 ## 静态图文视频（2026-12-06）
 
+`staticConfig.subtitle` 增加 `textColor`、`effectColor`、`style`（outline/shadow/box/plain）、`bold`。读取旧配置分别缺省为 `#ffffff`、`#000000`、outline、false；Rust 和渲染入口校验六位 HEX 颜色和有效样式。浏览器预览及 Canvas 导出应用同一配置，底板预留内边距，加粗参与真实字宽测量，两行检查不缩字；字幕配置变化沿用整个计划的试片失效机制。
+
 `VideoPlan.mode` 缺省 `animation`，静态配置保存在同一计划的 `staticConfig`。复用视频运行锁、代次、字幕服务和素材事务；静态准备跳过自动模型调用，`layout_ready` 等待确认，主动校对使用 `VideoWork::Proofread`。`static-video.mjs` 使用现有浏览器和霞鹜文楷把固定背景／字幕生成图片，经 FFmpeg 按绝对 24fps 边界合成，复用 `muxVideoAudio`。背景摘要变化拒绝保存和渲染；试片和成片均检查全部字幕能否按指定字号排入两行。静态环境不要求主题文件或 WebGL2。详见[设计](STATIC-SUBTITLE-VIDEO-DESIGN.md)和[验证](STATIC-SUBTITLE-VIDEO-VERIFICATION.md)。
 
 ## 一键生成正式讲稿与长稿配音（2026-11-30）

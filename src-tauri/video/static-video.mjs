@@ -8,11 +8,14 @@ const width = 1920, height = 1080, fps = 24;
 
 export function staticTimeline(plan, range) {
   const config = plan.staticConfig;
+  const subtitle = { textColor: '#ffffff', effectColor: '#000000', style: 'outline', bold: false, ...config?.subtitle };
   if (plan.mode !== 'static' || plan.scenes?.length || plan.imageProviderId || !config
     || !['cover', 'contain'].includes(config.background?.fit)
     || !config.background.assetId || !/^[a-f0-9]{64}$/.test(config.background.sha256)
     || !Number.isInteger(config.subtitle?.fontSize) || config.subtitle.fontSize < 48 || config.subtitle.fontSize > 120
-    || !['bottom', 'center'].includes(config.subtitle.position)) throw new Error('静态图文配置无效，请重新保存背景与字幕设置。');
+    || !['bottom', 'center'].includes(config.subtitle.position)
+    || !['outline', 'shadow', 'box', 'plain'].includes(subtitle.style) || typeof subtitle.bold !== 'boolean'
+    || ![subtitle.textColor, subtitle.effectColor].every(color => typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color))) throw new Error('静态图文配置无效，请重新保存背景与字幕设置。');
   if (!Number.isFinite(plan.duration) || plan.duration <= 0 || !Array.isArray(plan.cues) || !plan.cues.length || plan.cues.length > 10000) throw new Error('静态视频缺少有效的音频时长或字幕。');
   let end = 0;
   for (const [index, cue] of plan.cues.entries()) {
@@ -102,7 +105,8 @@ export async function renderStaticVideo({ plan, range, background, engine, direc
   try {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
     await page.goto(pathToFileURL(path.join(work, 'index.html')).href);
-    const fontSpec = `${plan.staticConfig.subtitle.fontSize}px "LXGW WenKai"`;
+    const subtitle = { textColor: '#ffffff', effectColor: '#000000', style: 'outline', bold: false, ...plan.staticConfig.subtitle };
+    const fontSpec = `${subtitle.bold ? '700' : '400'} ${subtitle.fontSize}px "LXGW WenKai"`;
     const loaded = await page.evaluate(async ({ fontSpec, sample }) => (await document.fonts.load(fontSpec, sample)).length > 0,
       { fontSpec, sample: [...new Set(plan.cues.flatMap(cue => [...cue.text]))].join('') });
     if (!loaded) throw new Error('静态视频中文字体未加载，未使用系统替代字体导出。');
@@ -122,27 +126,40 @@ export async function renderStaticVideo({ plan, range, background, engine, direc
       return canvas.toDataURL('image/png');
     }));
     // Measure every cue, even for previews, so a later overflow cannot hide behind a short trial.
-    const layouts = await page.evaluate(({ cues, fontSpec, wrap }) => {
+    const layouts = await page.evaluate(({ cues, fontSpec, wrap, box }) => {
       const ctx = document.querySelector('canvas').getContext('2d'); ctx.font = fontSpec;
       const wrapText = (0, eval)(`(${wrap})`);
-      return cues.map(cue => wrapText(cue.text, text => ctx.measureText(text).width, 1920 * 0.84 - 10));
-    }, { cues: plan.cues, fontSpec, wrap: wrapStaticSubtitle.toString() });
+      return cues.map(cue => wrapText(cue.text, text => ctx.measureText(text).width, 1920 * 0.84 - (box ? 48 : 10)));
+    }, { cues: plan.cues, fontSpec, wrap: wrapStaticSubtitle.toString(), box: subtitle.style === 'box' });
     const overflow = layouts.findIndex(lines => lines.length > 2);
     if (overflow !== -1) throw new Error(`第 ${overflow + 1} 条字幕超出两行，请减小字号或人工校对字幕。`);
     const files = [...new Set(timeline.segments.map(segment => segment.file).filter(file => file !== 'blank.png'))];
     report('preparing_subtitles', { completed: 0, total: files.length, unit: 'cues' });
     for (const [index, file] of files.entries()) {
       const cue = Number(/^cue-(\d+)\.png$/.exec(file)[1]);
-      writePng(file, await page.evaluate(({ lines, fontSpec, size, position }) => {
+      writePng(file, await page.evaluate(({ lines, fontSpec, subtitle }) => {
+        const { fontSize: size, position, style, textColor, effectColor } = subtitle;
         const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.font = fontSpec; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 5; ctx.lineJoin = 'round';
-        const lineHeight = size * 1.35, blockHeight = lineHeight * lines.length;
+        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
+        const padding = style === 'box' ? 12 : 0;
+        const lineHeight = size * 1.35, blockHeight = lineHeight * lines.length + padding * 2;
         const top = position === 'center' ? (1080 - blockHeight) / 2 : 1080 * 0.9 - blockHeight;
-        lines.forEach((text, line) => { const y = top + (line + 0.5) * lineHeight; ctx.strokeText(text, 960, y); ctx.fillText(text, 960, y); });
+        if (style === 'box') {
+          const boxWidth = Math.max(...lines.map(text => ctx.measureText(text).width)) + 48;
+          ctx.fillStyle = `${effectColor}b8`; ctx.beginPath();
+          ctx.roundRect(960 - boxWidth / 2, top, boxWidth, blockHeight, 12); ctx.fill();
+        }
+        ctx.fillStyle = textColor; ctx.strokeStyle = effectColor; ctx.lineWidth = 5; ctx.lineJoin = 'round';
+        if (style === 'shadow') { ctx.shadowColor = effectColor; ctx.shadowBlur = 8; ctx.shadowOffsetX = 3; ctx.shadowOffsetY = 3; }
+        lines.forEach((text, line) => {
+          const y = top + padding + (line + 0.5) * lineHeight;
+          if (style === 'outline') ctx.strokeText(text, 960, y);
+          ctx.fillText(text, 960, y);
+        });
         return canvas.toDataURL('image/png');
-      }, { lines: layouts[cue], fontSpec, size: plan.staticConfig.subtitle.fontSize, position: plan.staticConfig.subtitle.position }));
+      }, { lines: layouts[cue], fontSpec, subtitle }));
       report('preparing_subtitles', { completed: index + 1, total: files.length, unit: 'cues' });
     }
   } finally { await browser.close(); }

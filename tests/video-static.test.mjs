@@ -56,6 +56,15 @@ test('subtitle wrapping keeps all characters and punctuation without shrinking t
   }
 });
 
+test('subtitle appearance rejects malformed colors, unsupported styles and non-boolean weight', () => {
+  for (const change of [{ textColor: '#fff' }, { effectColor: 'red' }, { textColor: null }, { style: 'glow' }, { bold: 'true' }]) {
+    assert.throws(() => staticTimeline({ ...plan, staticConfig: { ...plan.staticConfig, subtitle: { ...plan.staticConfig.subtitle, ...change } } }), /配置无效/);
+  }
+  for (const style of ['outline', 'shadow', 'box', 'plain']) {
+    assert.equal(staticTimeline({ ...plan, staticConfig: { ...plan.staticConfig, subtitle: { ...plan.staticConfig.subtitle, style, textColor: '#FFD166', effectColor: '#123456', bold: true } } }).frames, 144);
+  }
+});
+
 const engine = process.env.SHUYIN_TEST_FRAMETELL;
 const ffmpeg = process.env.SHUYIN_TEST_FFMPEG;
 test('real static render preserves fixed background, cue gaps, preview timing and original audio', { skip: !engine || !ffmpeg, timeout: 180000 }, async t => {
@@ -98,6 +107,18 @@ test('real static render preserves fixed background, cue gaps, preview timing an
   const first = top.subarray(0, 120);
   for (let offset = 120; offset < top.length; offset += 120) assert.deepEqual(top.subarray(offset, offset + 120), first, 'Background does not move between frames.');
   assert.equal(createHash('sha256').update(fs.readFileSync(audio)).digest('hex'), sourceHash);
+  const styleHashes = new Set();
+  for (const style of ['outline', 'shadow', 'box', 'plain']) {
+    const styled = render(`样式-${style}`, { start: 0.5, end: 1.5 }, { ...inputPlan, staticConfig: { ...inputPlan.staticConfig,
+      subtitle: { fontSize: 96, position: 'center', textColor: '#ffd166', effectColor: '#123456', style, bold: true },
+    } });
+    const pixels = command(['-v', 'error', '-i', path.join(styled.output, 'video.mp4'), '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], ffmpeg, null).stdout;
+    let yellow = 0;
+    for (let i = 0; i < pixels.length; i += 3) if (pixels[i] > 230 && pixels[i + 1] > 175 && pixels[i + 1] < 235 && pixels[i + 2] < 140) yellow++;
+    assert(yellow > 500, `${style} must encode the selected yellow text`);
+    styleHashes.add(createHash('sha256').update(pixels).digest('hex'));
+  }
+  assert.equal(styleHashes.size, 4, 'All four subtitle effects produce different encoded frames.');
   const overflow = path.join(directory, '超出两行'); fs.mkdirSync(overflow);
   const overflowPlan = { ...inputPlan, staticConfig: { ...inputPlan.staticConfig, subtitle: { fontSize: 120, position: 'center' } }, cues: [inputPlan.cues[0], { ...inputPlan.cues[1], text: '大'.repeat(32) }] };
   fs.writeFileSync(path.join(overflow, 'input.json'), JSON.stringify({ action: 'preview', window: { start: 0, end: 1 }, signature: 'overflow', engineRoot: engine, audioPath: audio, plan: overflowPlan, background: { path: image, sha256 } }));

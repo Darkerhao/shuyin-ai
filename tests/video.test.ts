@@ -114,6 +114,50 @@ it('previews static video from a subtitle timestamp and invalidates preview when
   expect(api.previewJob).toHaveBeenCalledWith('j1', 0, 30, 0)
   expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [], expect.objectContaining({ subtitle: { fontSize: 100, position: 'bottom' } }))
 })
+it('edits subtitle appearance, invalidates the old preview and saves colors and style for rendering', async () => {
+  await staticAssets()
+  const current = staticJob()
+  current.preview = { start: 0, end: 8, scenes: [], signature: 'old-style' }
+  vi.mocked(api.listJobs).mockResolvedValue([current])
+  vi.mocked(api.previewSource).mockResolvedValue('http://asset.localhost/preview.mp4')
+  vi.mocked(api.previewJob).mockResolvedValue({ ...current, status: 'running', stage: 'previewing', runId: 2 })
+  const wrapper = await render()
+  expect(wrapper.get('#edit-static-text-color').element).toHaveProperty('value', '#ffffff')
+  expect(wrapper.get('#edit-static-subtitle-style').text()).toContain('描边')
+  expect(wrapper.find('video[aria-label="原声试片（非正式成片）"]').exists()).toBe(true)
+  await wrapper.get('#edit-static-text-color').setValue('#ffd166'); await flushPromises()
+  expect(wrapper.find('video[aria-label="原声试片（非正式成片）"]').exists()).toBe(false)
+  await chooseSelect(wrapper, '#edit-static-subtitle-style', '底板')
+  await wrapper.get('#edit-static-effect-color').setValue('#123456')
+  await wrapper.get('#edit-static-bold').trigger('click')
+  const caption = wrapper.get('#edit-static-text-color').element.closest('.static-settings')!.querySelector('.static-caption-text') as HTMLElement
+  expect(caption.style.color).toBe('rgb(255, 209, 102)')
+  expect(caption.style.fontWeight).toBe('700')
+  expect(caption.style.backgroundColor).toContain('18, 52, 86')
+  await wrapper.get('[data-test="preview-video"]').trigger('click'); await flushPromises()
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [], expect.objectContaining({ subtitle: {
+    fontSize: 72, position: 'bottom', textColor: '#ffd166', effectColor: '#123456', style: 'box', bold: true,
+  } }))
+})
+it('restores saved subtitle appearance and switches effects without losing colors', async () => {
+  await staticAssets()
+  const current = staticJob()
+  vi.mocked(api.listJobs).mockResolvedValue([current])
+  vi.mocked(drafts.readDraft).mockResolvedValue({ basedOn: '1', updatedAt: '', content: { staticConfig: {
+    ...current.plan.staticConfig!, subtitle: { fontSize: 96, position: 'center', textColor: '#7dd3fc', effectColor: '#112233', style: 'shadow', bold: true },
+  } } })
+  const wrapper = await render()
+  expect(wrapper.get('#edit-static-text-color').element).toHaveProperty('value', '#7dd3fc')
+  expect(wrapper.get('#edit-static-subtitle-style').text()).toContain('投影')
+  expect(wrapper.get('#edit-static-bold').attributes('aria-pressed')).toBe('true')
+  await chooseSelect(wrapper, '#edit-static-subtitle-style', '纯文字')
+  expect(wrapper.find('#edit-static-effect-color').exists()).toBe(false)
+  await chooseSelect(wrapper, '#edit-static-subtitle-style', '描边')
+  expect(wrapper.get('#edit-static-effect-color').element).toHaveProperty('value', '#112233')
+  const editor = wrapper.findAll('.static-settings').find(settings => settings.find('#edit-static-text-color').exists())!
+  await editor.get('button[aria-label="字幕文字：柔粉"]').trigger('click')
+  expect(wrapper.get('#edit-static-text-color').element).toHaveProperty('value', '#f9a8d4')
+})
 it('only starts static AI proofreading on explicit request and preserves the static layout', async () => {
   await staticAssets()
   const current = { ...staticJob(), providerId: 'm1' }

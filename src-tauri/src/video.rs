@@ -262,6 +262,24 @@ pub struct StaticBackground {
 pub struct StaticSubtitle {
     pub font_size: u32,
     pub position: String,
+    #[serde(default = "subtitle_text_color")]
+    pub text_color: String,
+    #[serde(default = "subtitle_effect_color")]
+    pub effect_color: String,
+    #[serde(default = "subtitle_style")]
+    pub style: String,
+    #[serde(default)]
+    pub bold: bool,
+}
+
+fn subtitle_text_color() -> String {
+    "#ffffff".into()
+}
+fn subtitle_effect_color() -> String {
+    "#000000".into()
+}
+fn subtitle_style() -> String {
+    "outline".into()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -278,8 +296,22 @@ impl StaticVideoConfig {
             || !matches!(self.background.fit.as_str(), "cover" | "contain")
             || !(48..=120).contains(&self.subtitle.font_size)
             || !matches!(self.subtitle.position.as_str(), "bottom" | "center")
+            || !matches!(
+                self.subtitle.style.as_str(),
+                "outline" | "shadow" | "box" | "plain"
+            )
+            || [&self.subtitle.text_color, &self.subtitle.effect_color]
+                .iter()
+                .any(|color| {
+                    color.len() != 7
+                        || !color.starts_with('#')
+                        || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+                })
         {
-            return Err("请选择背景图、有效的适配方式、48—120px 字号和字幕位置。".into());
+            return Err(
+                "请选择背景图、有效的适配方式、48—120px 字号、字幕位置、样式和六位十六进制颜色。"
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -661,6 +693,38 @@ mod tests {
         assert_eq!(storyboard_batch_end(&cues, 0), 21);
         assert_eq!(storyboard_batch_end(&cues, 21), 45);
         assert_eq!(storyboard_batch_end(&cues, 45), 50);
+    }
+
+    #[test]
+    fn static_subtitle_appearance_defaults_roundtrips_and_validates() {
+        let legacy = serde_json::json!({"background":{"assetId":"image","fit":"cover"},"subtitle":{"fontSize":72,"position":"bottom"}});
+        let mut config: StaticVideoConfig = serde_json::from_value(legacy).unwrap();
+        assert_eq!(config.subtitle.text_color, "#ffffff");
+        assert_eq!(config.subtitle.effect_color, "#000000");
+        assert_eq!(config.subtitle.style, "outline");
+        assert!(!config.subtitle.bold);
+        for style in ["outline", "shadow", "box", "plain"] {
+            config.subtitle.style = style.into();
+            config.subtitle.text_color = "#FFD166".into();
+            config.subtitle.effect_color = "#123456".into();
+            config.subtitle.bold = true;
+            assert!(config.validate().is_ok());
+            assert_eq!(
+                serde_json::from_value::<StaticVideoConfig>(serde_json::to_value(&config).unwrap())
+                    .unwrap(),
+                config
+            );
+        }
+        for color in ["#fff", "red", "#gggggg", "#12345678", "＃123456"] {
+            config.subtitle.text_color = color.into();
+            assert!(config.validate().is_err());
+        }
+        config.subtitle.text_color = "#ffffff".into();
+        config.subtitle.effect_color = "#fff".into();
+        assert!(config.validate().is_err());
+        config.subtitle.effect_color = "#000000".into();
+        config.subtitle.style = "glow".into();
+        assert!(config.validate().is_err());
     }
 
     #[test]
