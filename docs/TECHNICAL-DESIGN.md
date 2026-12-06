@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 一键生成跳过正式讲稿（2026-12-06，当前规则）
+
+全量生成切换到 `publishing-v14`，`PublishingDraft` 不再接受 `narrationScript`，保存的新备选版本该字段为空，全量流式预览不展示讲稿。按项生成继续使用 `publishing-revision-v12`，选中讲稿时仍按原规则生成、预览并确认采用。当前稿和历史版本不被新备选覆盖，不改变讲稿编辑与配音数据模型。此规则替代下文旧版全量生成讲稿契约。
+
 ## 静态图文视频（2026-12-06）
 
 `VideoPlan.mode` 缺省 `animation`，静态配置保存在同一计划的 `staticConfig`。复用视频运行锁、代次、字幕服务和素材事务；静态准备跳过自动模型调用，`layout_ready` 等待确认，主动校对使用 `VideoWork::Proofread`。`static-video.mjs` 使用现有浏览器和霞鹜文楷把固定背景／字幕生成图片，经 FFmpeg 按绝对 24fps 边界合成，复用 `muxVideoAudio`。背景摘要变化拒绝保存和渲染；试片和成片均检查全部字幕能否按指定字号排入两行。静态环境不要求主题文件或 WebGL2。详见[设计](STATIC-SUBTITLE-VIDEO-DESIGN.md)和[验证](STATIC-SUBTITLE-VIDEO-VERIFICATION.md)。

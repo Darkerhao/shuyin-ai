@@ -25,7 +25,7 @@ vi.mock('../src/services/audioWaveform', () => ({ loadWaveform: vi.fn().mockReso
 vi.mock('../src/services/projects', () => ({ isDesktop: vi.fn(), getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), saveProject: vi.fn(), listAssets: vi.fn(), chooseAudio: vi.fn(), chooseSourceDocument: vi.fn(), linkAsset: vi.fn(), openAsset: vi.fn(), mediaSource: vi.fn() }))
 const provider: ModelProvider = { ...emptyProvider(), id: 'm1', name: '本机模型', modelName: 'model', isDefault: true, credentialStatus: 'available' }
 const initial: WritingVersion = { id: 'v1', projectId: 'p1', kind: 'publishing', versionNo: 1, content: { ...emptyPublishing(), title: '原有标题', description: '原有内容', audioPrompt: '原有提示词' }, sourceType: 'ai', modelName: 'model', promptVersion: 'publishing-v1', isConfirmed: true, createdAt: '2026-10-23T00:00:00Z' }
-const generated: WritingVersion = { ...initial, id: 'v2', versionNo: 2, content: { ...initial.content, title: '新标题', description: '新内容', narrationScript: '这是可以直接朗读的正式讲稿。'.repeat(600), tags: '#读书 #生死疲劳 #文学', audioPrompt: '新提示词', coverTitle: '换了几辈子，还是放不下', coverSubtitle: '《生死疲劳》：轮回里的执念', coverPromptLandscape: '横版 4:3，田野横向延伸\n中央留白，无文字。', coverPromptPortrait: '竖版 3:4，田垄引向远方\n中央留白，无文字。' }, isConfirmed: false }
+const generated: WritingVersion = { ...initial, id: 'v2', versionNo: 2, content: { ...initial.content, title: '新标题', description: '新内容', narrationScript: '', tags: '#读书 #生死疲劳 #文学', audioPrompt: '新提示词', coverTitle: '换了几辈子，还是放不下', coverSubtitle: '《生死疲劳》：轮回里的执念', coverPromptLandscape: '横版 4:3，田野横向延伸\n中央留白，无文字。', coverPromptPortrait: '竖版 3:4，田垄引向远方\n中央留白，无文字。' }, isConfirmed: false }
 function automaticRun(): AutomationRun {
   return { id: 'automatic1', projectId: 'p1', input: { workflowVersion: 2, title: '测试书', author: '作者', selection: { projectId: 'p1', source: { kind: 'asset', assetId: 'doc1' }, textProviderId: 'm1', imageProviderId: 'image1', format: 'deep_dive', requestKey: 'one' } }, status: 'running', stage: 'writing', runId: 1, error: '', audioJobId: null, videoJobId: null, writingTaskId: null, durationTaskId: null, contentCheckWarnings: [], contentCheckTaskId: null, writingVersionId: null, finalWritingVersionId: null, actualDurationSeconds: null, widescreenTaskId: null, widescreenCoverId: null, landscapeTaskId: null, portraitTaskId: null, landscapeCoverId: null, portraitCoverId: null, publishTaskId: null, createdAt: '', updatedAt: '' }
 }
@@ -221,6 +221,22 @@ describe('publishing workflow', () => {
     expect(wrapper.get('#result-tags').element).toHaveProperty('value', content.tags)
     expect(wrapper.get('#result-title').element).toHaveProperty('value', initial.content.title)
     expect(wrapper.get('#result-description').element).toHaveProperty('value', initial.content.description)
+    expect(wrapper.get('#result-audioPrompt').element).toHaveProperty('value', initial.content.audioPrompt)
+  })
+  it('still generates narration through an explicitly selected and adopted revision', async () => {
+    const content = { ...initial.content, narrationScript: '这是可以直接朗读的正式讲稿。'.repeat(600) }
+    vi.mocked(api.executeGeneration).mockResolvedValue({ taskId: 't1', fields: ['narrationScript'], before: initial.content, content })
+    const { wrapper } = await render()
+    await button(wrapper, '按项调整').trigger('click')
+    await wrapper.get('#revision-title').trigger('click')
+    await wrapper.get('#revision-narrationScript').trigger('click')
+    await button(wrapper, '生成预览').trigger('click'); await flushPromises()
+    expect(api.startGeneration).toHaveBeenLastCalledWith(expect.objectContaining({ revision: { basedOn: initial.id, fields: ['narrationScript'], instruction: '' } }))
+    expect(wrapper.get('#revision-after-narrationScript').element).toHaveProperty('value', content.narrationScript)
+    expect(wrapper.get('#result-narrationScript').element).toHaveProperty('value', '')
+    vi.mocked(api.applyGeneration).mockResolvedValue({ ...initial, id: 'v2', versionNo: 2, content })
+    await button(wrapper, '采用并保存新版本').trigger('click'); await flushPromises()
+    expect(wrapper.get('#result-narrationScript').element).toHaveProperty('value', content.narrationScript)
     expect(wrapper.get('#result-audioPrompt').element).toHaveProperty('value', initial.content.audioPrompt)
   })
   it('shows live candidate text before completion without editing or saving the current draft', async () => {
@@ -540,7 +556,7 @@ describe('publishing workflow', () => {
     expect(api.listVersions).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('请在桌面应用')
   })
-  it('generates a full narration script with publishing tags and cover fields in one task', async () => {
+  it('generates publishing tags and cover fields without a narration script', async () => {
     vi.mocked(api.listVersions).mockResolvedValue([])
     const { wrapper } = await render()
     expect(wrapper.findAll('textarea')).toHaveLength(10)
@@ -584,8 +600,10 @@ describe('publishing workflow', () => {
     vi.mocked(api.executeGeneration).mockReturnValue(new Promise(resolve => { complete = resolve }))
     const { wrapper } = await render(); await button(wrapper, '生成备选').trigger('click'); await flushPromises()
     await wrapper.get('#result-description').setValue('生成中手动编辑')
+    await wrapper.get('#result-narrationScript').setValue('保留我的正式讲稿')
     await wrapper.get('#result-coverSubtitle').setValue('生成中的副标题修改')
     complete(generated); await flushPromises()
+    expect(wrapper.get('#result-narrationScript').element).toHaveProperty('value', '保留我的正式讲稿')
     expect((wrapper.get('#result-description').element as HTMLTextAreaElement).value).toBe('生成中手动编辑')
     const history = await openSelect(wrapper, '#writing-version')
     expect(history.text()).toContain('v2')
