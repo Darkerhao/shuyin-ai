@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 自动制作背景图文视频（2026-12-06，当前规则）
+
+`StartAutomationInput.videoMode` 默认 `animation`，新建门禁与音频 probe 按选择检查运行环境。自动字幕阶段继续复用 `VideoWork::Transcript` 与 AI 校对；此时宽屏图片尚未生成，保留原字幕准备计划。三尺寸封面完成后，在 `prepare_automation_render` 事务内将同一视频计划转换为 `static`，绑定已成功宽屏图片的 ID、范围和 SHA-256，清空分镜，应用启动时冻结的 `videoSubtitle`，并同时冻结渲染摘要与推进阶段。`VideoSubtitleSettings.vue` 由手动与自动入口共用，字幕预览与控件只有一套实现；`StaticSubtitle::validate` 同时供启动校验和完整视频配置校验使用。实际编码复用现有静态渲染器。陈旧运行代次回滚全部修改；渲染失败仅重试原计划。动画仍走原分镜流程，`VideoWork::Render.window` 统一执行模式及分镜校验。详见 [实现与验证](AUTOMATION-STATIC-VIDEO.md)。
+
 ## 一键生成跳过正式讲稿（2026-12-06，当前规则）
 
 全量生成切换到 `publishing-v14`，`PublishingDraft` 不再接受 `narrationScript`，保存的新备选版本该字段为空，全量流式预览不展示讲稿。按项生成继续使用 `publishing-revision-v12`，选中讲稿时仍按原规则生成、预览并确认采用。当前稿和历史版本不被新备选覆盖，不改变讲稿编辑与配音数据模型。此规则替代下文旧版全量生成讲稿契约。

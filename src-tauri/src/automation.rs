@@ -72,10 +72,11 @@ pub async fn start_automation(
         .map_err(|e| e.message)?;
     }
     let settings = database.video_settings()?;
+    let video_mode = input.video_mode.clone();
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = handle.state::<Database>();
-        let report = crate::video::environment::inspect(&database, settings, true, "animation")?;
+        let report = crate::video::environment::inspect(&database, settings, true, &video_mode)?;
         report.require_ready()?;
         database.save_video_settings(&report.settings)
     })
@@ -499,6 +500,10 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
         }
         "storyboard" => {
             database.verify_automation_content(run)?;
+            if run.input.selection.video_mode == "static" {
+                database.prepare_automation_render(run)?;
+                return Ok(());
+            }
             let job = database.video_job(run.video_job_id.as_deref().ok_or("缺少视频任务。")?)?;
             match job.status.as_str() {
                 "draft" => {

@@ -97,7 +97,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         ><span
           class="automation-status-dot"
           aria-hidden="true"
-        />{{ run.status === 'awaiting_publish' ? '等待最终发布' : `${run.status === 'running' ? '' : run.status === 'paused' ? '已暂停 · ' : '需要处理 · '}${stages[run.stage] ?? run.stage}` }}</span>
+        />{{ run.status === 'awaiting_publish' ? '等待最终发布' : `${run.status === 'running' ? '' : run.status === 'paused' ? '已暂停 · ' : '需要处理 · '}${run.stage === 'storyboard' && run.input.selection.videoMode === 'static' ? '准备背景图文画面' : stages[run.stage] ?? run.stage}` }}</span>
       </div>
       <ol
         v-if="phaseIndex(run) >= 0"
@@ -111,7 +111,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
           :aria-current="index === phaseIndex(run) ? 'step' : undefined"
         >
           <span class="phase-marker"><AppIcon :name="index < phaseIndex(run) ? 'check' : phase.icon" /></span>
-          <span>{{ phase.label }}<small>{{ index < phaseIndex(run) ? '已完成' : index === phaseIndex(run) ? run.status === 'running' ? '进行中' : run.status === 'paused' ? '已暂停' : '待确认' : '待开始' }}</small></span>
+          <span>{{ index === 4 && run.input.selection.videoMode === 'static' ? '图文与成片' : phase.label }}<small>{{ index < phaseIndex(run) ? '已完成' : index === phaseIndex(run) ? run.status === 'running' ? '进行中' : run.status === 'paused' ? '已暂停' : '待确认' : '待开始' }}</small></span>
         </li>
       </ol>
       <div class="automation-summary">

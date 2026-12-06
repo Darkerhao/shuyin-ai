@@ -272,6 +272,36 @@ pub struct StaticSubtitle {
     pub bold: bool,
 }
 
+impl Default for StaticSubtitle {
+    fn default() -> Self {
+        Self {
+            font_size: 72,
+            position: "bottom".into(),
+            text_color: subtitle_text_color(),
+            effect_color: subtitle_effect_color(),
+            style: subtitle_style(),
+            bold: false,
+        }
+    }
+}
+
+impl StaticSubtitle {
+    pub fn validate(&self) -> Result<(), String> {
+        if !(48..=120).contains(&self.font_size)
+            || !matches!(self.position.as_str(), "bottom" | "center")
+            || !matches!(self.style.as_str(), "outline" | "shadow" | "box" | "plain")
+            || [&self.text_color, &self.effect_color].iter().any(|color| {
+                color.len() != 7
+                    || !color.starts_with('#')
+                    || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+            })
+        {
+            return Err("请选择48—120px 字号、有效的字幕位置、样式和六位十六进制颜色。".into());
+        }
+        Ok(())
+    }
+}
+
 fn subtitle_text_color() -> String {
     "#ffffff".into()
 }
@@ -294,26 +324,10 @@ impl StaticVideoConfig {
         if self.background.asset_id.trim().is_empty()
             || self.background.asset_id.len() > 128
             || !matches!(self.background.fit.as_str(), "cover" | "contain")
-            || !(48..=120).contains(&self.subtitle.font_size)
-            || !matches!(self.subtitle.position.as_str(), "bottom" | "center")
-            || !matches!(
-                self.subtitle.style.as_str(),
-                "outline" | "shadow" | "box" | "plain"
-            )
-            || [&self.subtitle.text_color, &self.subtitle.effect_color]
-                .iter()
-                .any(|color| {
-                    color.len() != 7
-                        || !color.starts_with('#')
-                        || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-                })
         {
-            return Err(
-                "请选择背景图、有效的适配方式、48—120px 字号、字幕位置、样式和六位十六进制颜色。"
-                    .into(),
-            );
+            return Err("请选择背景图和有效的适配方式。".into());
         }
-        Ok(())
+        self.subtitle.validate()
     }
 }
 

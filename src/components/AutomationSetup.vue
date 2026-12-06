@@ -7,13 +7,14 @@ import { automationRuns, automationConsent, automationAccount, startAutomation, 
 import type { ModelProvider } from '../types/ai'
 import type { AudioSourceInput } from '../types/audio'
 import type { CoverConfig } from '../types/cover'
-import { videoThemes, videoThemeLabel } from '../types/video'
+import { emptyStaticConfig, videoThemes, videoThemeLabel, type VideoMode } from '../types/video'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import SavedOptionInput from '@/components/SavedOptionInput.vue'
 import AutomationAccountPreference from './AutomationAccountPreference.vue'
 import VideoThemePicker from './VideoThemePicker.vue'
+import VideoSubtitleSettings from './VideoSubtitleSettings.vue'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const props = defineProps<{ saveSource: () => Promise<{ projectId: string; source: AudioSourceInput }>; disabled?: boolean }>()
@@ -22,6 +23,8 @@ const providers = ref<ModelProvider[]>([])
 const textProvider = ref('')
 const imageProvider = ref('')
 const theme = ref<keyof typeof videoThemes>('classic')
+const videoMode = ref<VideoMode>('animation')
+const videoSubtitle = ref(emptyStaticConfig().subtitle)
 const coverTextMode = ref<CoverConfig['textMode']>('overlay')
 const account = ref<AutomationAccount | null>(automationAccount.value ? { ...automationAccount.value } : null)
 const accountReady = computed(() => !!account.value && !!automationAccount.value
@@ -46,6 +49,14 @@ const textModels = computed(() => providers.value.filter(provider => provider.mo
 const imageModels = computed(() => providers.value.filter(provider => provider.modelKind === 'image' && provider.isEnabled))
 const activeRun = computed(() => automationRuns.value.find(run => !['completed', 'cancelled'].includes(run.status)))
 const active = computed(() => !!activeRun.value)
+const selectedVideoMode = computed(() => activeRun.value?.input.selection.videoMode ?? (active.value ? 'animation' : videoMode.value))
+const selectedVideoSubtitle = computed(() => activeRun.value
+  ? activeRun.value.input.selection.videoSubtitle ?? emptyStaticConfig().subtitle
+  : videoSubtitle.value)
+const subtitleValid = computed(() => selectedVideoMode.value !== 'static' || (
+  Number.isInteger(selectedVideoSubtitle.value.fontSize)
+  && selectedVideoSubtitle.value.fontSize >= 48 && selectedVideoSubtitle.value.fontSize <= 120
+))
 const selectedCoverTextMode = computed(() => activeRun.value?.input.selection.coverTextMode ?? (active.value ? 'overlay' : coverTextMode.value))
 const coverImageLabel = computed(() => selectedCoverTextMode.value === 'embedded' ? 'AI 整图封面' : 'AI 背景')
 watch([activeRun, providers], ([current]) => {
@@ -94,11 +105,11 @@ async function acceptAccount() {
   finally { busy.value = false }
 }
 async function start() {
-  if (busy.value || preferenceBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !imageProvider.value || !isDesktop()) return
+  if (busy.value || preferenceBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !isDesktop()) return
   busy.value = true; error.value = ''
   try {
     const source = await props.saveSource()
-    await startAutomation({ ...source, textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, coverTextMode: coverTextMode.value, collectionName: collectionName.value?.trim() ?? null })
+    await startAutomation({ ...source, textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), coverTextMode: coverTextMode.value, collectionName: collectionName.value?.trim() ?? null })
     requestKey.value = globalThis.crypto.randomUUID()
     await refreshAutomation()
   } catch (cause) { error.value = String(cause) }
@@ -123,6 +134,37 @@ async function start() {
       </p>
     </div>
     <div class="grid gap-4 sm:grid-cols-2">
+      <div class="grid gap-2 sm:col-span-2">
+        <label
+          for="automation-video-mode"
+          class="m-0"
+        >视频制作方式</label>
+        <Select
+          v-model="videoMode"
+          :disabled="busy || active"
+        >
+          <SelectTrigger
+            id="automation-video-mode"
+            aria-describedby="automation-video-mode-hint"
+          >
+            <SelectValue>{{ selectedVideoMode === 'static' ? '背景图文视频' : '动画视频' }}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="animation">
+              动画视频
+            </SelectItem>
+            <SelectItem value="static">
+              背景图文视频
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <p
+          id="automation-video-mode-hint"
+          class="text-xs text-muted-foreground"
+        >
+          {{ selectedVideoMode === 'static' ? '复用本次 AI 生成的 16:9 封面图片作为固定背景，配合原声和下方设置的字幕，不生成分镜。选择 AI 整图封面时，背景会保留图片内的文字。' : '根据实际音频字幕生成分镜，按所选主题制作动画视频。' }}
+        </p>
+      </div>
       <div class="grid gap-2">
         <label
           for="automation-text"
@@ -167,7 +209,10 @@ async function start() {
           </SelectContent>
         </Select>
       </div>
-      <div class="grid gap-2">
+      <div
+        v-if="selectedVideoMode === 'animation'"
+        class="grid gap-2"
+      >
         <label
           for="automation-theme"
           class="m-0"
@@ -210,6 +255,21 @@ async function start() {
           {{ selectedCoverTextMode === 'embedded' ? '按校核后的主标题、副标题和品牌文字生成完整封面，自动采用并导出，不再叠字。AI 中文可能有误，发布前请检查三张封面。' : 'AI 生成无字背景，再由本地排版叠加标题、副标题和品牌文字。' }}
         </p>
       </div>
+    </div>
+    <div
+      v-if="selectedVideoMode === 'static'"
+      class="grid gap-3"
+    >
+      <h3 class="text-sm font-semibold">
+        字幕设置
+      </h3>
+      <VideoSubtitleSettings
+        :model-value="selectedVideoSubtitle"
+        :disabled="busy || active"
+        prefix="automation-subtitle"
+        placeholder="背景将在自动制作中生成，此处预览字幕样式"
+        @update:model-value="videoSubtitle = $event"
+      />
     </div>
     <div class="flex flex-wrap gap-2 text-xs text-muted-foreground">
       <span class="rounded-full border border-border bg-input-surface px-2.5 py-1">按实际音频完整时长制作</span>
@@ -370,7 +430,7 @@ async function start() {
     </p>
     <Button
       class="justify-self-start"
-      :disabled="busy || preferenceBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !imageProvider || !isDesktop()"
+      :disabled="busy || preferenceBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !subtitleValid || !imageProvider || !isDesktop()"
       @click="start"
     >
       {{ busy ? '正在准备…' : '自动制作并准备发布' }}

@@ -10,7 +10,7 @@ import { newCover } from '../src/types/cover'
 import { listProviders } from '../src/services/ai'
 import { videoThemes } from '../src/types/video'
 import { douyinCollectionOptions, saveDouyinCollectionOptions } from '../src/services/publishing'
-import { mockResizeObserver, openSelect } from './ui'
+import { mockResizeObserver, openSelect, chooseSelect } from './ui'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('../src/services/projects', () => ({ isDesktop: () => true }))
@@ -80,6 +80,88 @@ describe('automatic cover execution outside the cover page', () => {
 })
 
 describe('automatic workflow setup', () => {
+  it.each([
+    { kind: 'asset' as const, assetId: 'source1' },
+    { kind: 'chapter' as const, chapterId: 'chapter1' },
+  ])('starts $kind creation as a background subtitle video', async source => {
+    automationConsent.value = true
+    automationAccount.value = { id: null, name: '已确认账号', key: 'identity' }
+    vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
+    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source }) } })
+    await flushPromises()
+    expect(wrapper.get('#automation-video-mode').text()).toBe('动画视频')
+    const options = await openSelect(wrapper, '#automation-video-mode')
+    await options.findAll('[role="option"]').find(option => option.text() === '背景图文视频')!.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(wrapper.find('#automation-theme').exists()).toBe(false)
+    expect(wrapper.get('#automation-video-mode-hint').text()).toContain('16:9')
+    expect(wrapper.get('#automation-video-mode-hint').text()).toContain('图片内的文字')
+    await wrapper.get('#automation-subtitle-font-size').setValue('96')
+    await chooseSelect(wrapper, '#automation-subtitle-position', '居中')
+    await chooseSelect(wrapper, '#automation-subtitle-subtitle-style', '底板')
+    await wrapper.get('button[aria-label="字幕文字：暖黄"]').trigger('click')
+    await wrapper.get('#automation-subtitle-effect-color').setValue('#123456')
+    await wrapper.get('#automation-subtitle-bold').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.static-caption').classes()).toContain('centered')
+    expect(wrapper.get('.static-caption-text').attributes('style')).toContain('font-weight: 700')
+    await wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!.trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ source, videoMode: 'static', videoSubtitle: { fontSize: 96, position: 'center', textColor: '#ffd166', effectColor: '#123456', style: 'box', bold: true } }) })
+    wrapper.unmount()
+  })
+
+  it.each([undefined, { fontSize: 96, position: 'center' as const, textColor: '#ffd166', effectColor: '#123456', style: 'box' as const, bold: true }])('restores frozen subtitle settings with old defaults: %j', async videoSubtitle => {
+    const saved = run({ status: 'paused' })
+    saved.input.selection.videoMode = 'static'
+    saved.input.selection.videoSubtitle = videoSubtitle
+    automationRuns.value = [saved]
+    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } })
+    await flushPromises()
+    expect(wrapper.get('#automation-subtitle-font-size').element).toHaveProperty('value', String(videoSubtitle?.fontSize ?? 72))
+    expect(wrapper.get('#automation-subtitle-text-color').element).toHaveProperty('value', videoSubtitle?.textColor ?? '#ffffff')
+    expect(wrapper.get('#automation-subtitle-position').text()).toBe(videoSubtitle ? '居中' : '靠下')
+    expect(wrapper.get('#automation-subtitle-subtitle-style').text()).toBe(videoSubtitle ? '底板' : '描边')
+    expect(wrapper.get('#automation-subtitle-bold').attributes('aria-pressed')).toBe(String(videoSubtitle?.bold ?? false))
+    for (const control of wrapper.get('.static-settings').findAll('input,button')) expect(control.attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('blocks invalid subtitle sizes before saving the source and retains settings when switching modes', async () => {
+    automationConsent.value = true
+    automationAccount.value = { id: null, name: '已确认账号', key: 'identity' }
+    const saveSource = vi.fn()
+    const wrapper = mount(AutomationSetup, { props: { saveSource } })
+    await flushPromises()
+    await chooseSelect(wrapper, '#automation-video-mode', '背景图文视频')
+    const start = () => wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!
+    for (const size of ['', '47', '121', '72.5']) {
+      await wrapper.get('#automation-subtitle-font-size').setValue(size)
+      expect(start().attributes('disabled')).toBeDefined()
+      await start().trigger('click')
+    }
+    expect(saveSource).not.toHaveBeenCalled()
+    await wrapper.get('#automation-subtitle-font-size').setValue('100')
+    expect(start().attributes('disabled')).toBeUndefined()
+    await chooseSelect(wrapper, '#automation-video-mode', '动画视频')
+    expect(wrapper.find('#automation-subtitle-font-size').exists()).toBe(false)
+    await chooseSelect(wrapper, '#automation-video-mode', '背景图文视频')
+    expect(wrapper.get('#automation-subtitle-font-size').element).toHaveProperty('value', '100')
+    wrapper.unmount()
+  })
+
+  it.each(['static', undefined] as const)('restores and locks video mode %s', async videoMode => {
+    const saved = run({ status: 'paused' })
+    saved.input.selection.videoMode = videoMode
+    automationRuns.value = [saved]
+    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } })
+    await flushPromises()
+    expect(wrapper.get('#automation-video-mode').text()).toBe(videoMode === 'static' ? '背景图文视频' : '动画视频')
+    expect(wrapper.get('#automation-video-mode').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('#automation-theme').exists()).toBe(videoMode !== 'static')
+    wrapper.unmount()
+  })
+
   it.each([
     { kind: 'asset' as const, assetId: 'source1' },
     { kind: 'chapter' as const, chapterId: 'chapter1' },

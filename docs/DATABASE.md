@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 自动制作背景图文视频（2026-12-06，当前规则）
+
+无 SQL 迁移、新表或新增列。新增 `automation_runs.input_json.selection.videoMode`（animation/static，旧数据缺省 animation）。宽屏图片完成后，使用事务更新原 `video_jobs.plan_json.mode/staticConfig` 和自动任务的渲染摘要及阶段，不新增第二条视频任务。字幕设置另存于 `selection.videoSubtitle`，缺省为72px、bottom、白字黑描边、不加粗；启动校验后冻结，生成视频时复制到 `plan_json.staticConfig.subtitle`，恢复与重试保持原配置。背景摘要和字幕样式随原计划保留。详见 [自动背景图文视频](AUTOMATION-STATIC-VIDEO.md)。
+
 ## 静态图文视频（2026-12-06，仍为 v26）
 
 字幕颜色、效果颜色、样式及加粗同样保存在 `plan_json.staticConfig.subtitle` 与现有草稿 JSON，无表结构变更。缺少新字段的旧任务使用原白字黑描边外观，备份恢复保留新增设置。

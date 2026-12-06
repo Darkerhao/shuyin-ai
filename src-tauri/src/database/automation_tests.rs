@@ -39,6 +39,8 @@ fn setup() -> (tempfile::TempDir, Database, StartAutomationInput) {
             format: "deep_dive".into(),
             request_key: "start-one".into(),
             theme: "classic".into(),
+            video_mode: crate::video::animation_mode(),
+            video_subtitle: crate::video::StaticSubtitle::default(),
             cover_text_mode: covers::CoverTextMode::Overlay,
             detailed_ink: false,
             collection_name: None,
@@ -51,6 +53,62 @@ fn account() -> Account {
         name: "测试账号".into(),
         key: "window-account-identity".into(),
     }
+}
+
+#[test]
+fn automation_video_mode_defaults_validates_and_survives_restart() {
+    let (directory, database, mut input) = setup();
+    let mut legacy = serde_json::to_value(&input).unwrap();
+    legacy.as_object_mut().unwrap().remove("videoMode");
+    legacy.as_object_mut().unwrap().remove("videoSubtitle");
+    assert_eq!(
+        serde_json::from_value::<StartAutomationInput>(legacy.clone())
+            .unwrap()
+            .video_subtitle,
+        crate::video::StaticSubtitle::default()
+    );
+    assert_eq!(
+        serde_json::from_value::<StartAutomationInput>(legacy)
+            .unwrap()
+            .video_mode,
+        "animation"
+    );
+    input.video_mode = "unknown".into();
+    assert!(database
+        .create_automation(input.clone(), account())
+        .is_err());
+    input.video_mode = "static".into();
+    for invalid in [
+        serde_json::json!({"fontSize":47}),
+        serde_json::json!({"fontSize":121}),
+        serde_json::json!({"position":"top"}),
+        serde_json::json!({"style":"glow"}),
+        serde_json::json!({"textColor":"red"}),
+        serde_json::json!({"effectColor":"#xyzxyz"}),
+    ] {
+        let mut subtitle = serde_json::to_value(crate::video::StaticSubtitle::default()).unwrap();
+        subtitle
+            .as_object_mut()
+            .unwrap()
+            .extend(invalid.as_object().unwrap().clone());
+        input.video_subtitle = serde_json::from_value(subtitle).unwrap();
+        assert!(database
+            .create_automation(input.clone(), account())
+            .is_err());
+    }
+    input.video_subtitle = serde_json::from_value(serde_json::json!({"fontSize":96,"position":"center","textColor":"#ffd166","effectColor":"#123456","style":"box","bold":true})).unwrap();
+    let expected_subtitle = input.video_subtitle.clone();
+    let run = database
+        .create_automation(input.clone(), account())
+        .unwrap();
+    input.video_mode = "animation".into();
+    assert!(database.create_automation(input, account()).is_err());
+    drop(database);
+    let database = Database::open(directory.path().join("data.sqlite3"));
+    database.recover_automation().unwrap();
+    let restored = database.control_automation(&run.id, "resume").unwrap();
+    assert_eq!(restored.input.selection.video_mode, "static");
+    assert_eq!(restored.input.selection.video_subtitle, expected_subtitle);
 }
 
 #[test]
@@ -1805,7 +1863,20 @@ fn transcript_fixture_with_theme(
     detailed_ink: bool,
     cover_text_mode: covers::CoverTextMode,
 ) -> (tempfile::TempDir, Database, AutomationRun) {
+    transcript_fixture_with_mode(chapter, detailed_ink, cover_text_mode, "animation")
+}
+
+fn transcript_fixture_with_mode(
+    chapter: bool,
+    detailed_ink: bool,
+    cover_text_mode: covers::CoverTextMode,
+    video_mode: &str,
+) -> (tempfile::TempDir, Database, AutomationRun) {
     let (directory, database, mut input) = setup();
+    input.video_mode = video_mode.into();
+    if video_mode == "static" {
+        input.video_subtitle = serde_json::from_value(serde_json::json!({"fontSize":96,"position":"center","textColor":"#ffd166","effectColor":"#123456","style":"box","bold":true})).unwrap();
+    }
     input.cover_text_mode = cover_text_mode;
     if chapter {
         let chapter = database
@@ -2221,15 +2292,20 @@ fn automatic_schedule_renews_only_before_hand_off_and_preserves_same_task() {
 fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
     use super::automation::COVER_STEPS;
     use covers::CoverTextMode::{Embedded, Overlay};
-    for (chapter, detailed_ink, mode) in [
-        (false, false, Overlay),
-        (true, false, Overlay),
-        (false, true, Overlay),
-        (true, true, Overlay),
-        (false, false, Embedded),
-        (true, false, Embedded),
+    for (chapter, detailed_ink, mode, video_mode) in [
+        (false, false, Overlay, "animation"),
+        (true, false, Overlay, "animation"),
+        (false, true, Overlay, "animation"),
+        (true, true, Overlay, "animation"),
+        (false, false, Embedded, "animation"),
+        (true, false, Embedded, "animation"),
+        (false, false, Overlay, "static"),
+        (true, false, Overlay, "static"),
+        (false, false, Embedded, "static"),
+        (true, false, Embedded, "static"),
     ] {
-        let (_dir, db, run) = transcript_fixture_with_theme(chapter, detailed_ink, mode.clone());
+        let (_dir, db, run) =
+            transcript_fixture_with_mode(chapter, detailed_ink, mode.clone(), video_mode);
         let check = db.create_content_check_task(&run).unwrap();
         db.prepare_content_check_task(&check).unwrap();
         let warnings = if chapter {
@@ -2362,6 +2438,62 @@ fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
             })
             .unwrap();
         assert_eq!(images, 3);
+        if video_mode == "static" {
+            let before = db.video_job(run.video_job_id.as_ref().unwrap()).unwrap();
+            // A stale worker must not convert the plan or advance the task.
+            let mut stale = run.clone();
+            stale.run_id -= 1;
+            assert!(db.prepare_automation_render(&stale).is_err());
+            assert!(!db.video_job(&before.id).unwrap().plan.is_static());
+            db.prepare_automation_render(&run).unwrap();
+            let job = db.video_job(&before.id).unwrap();
+            assert!(job.plan.is_static());
+            assert_eq!(job.plan.cues, before.plan.cues);
+            assert_eq!(job.audio_asset_id, before.audio_asset_id);
+            assert!(job.plan.scenes.is_empty());
+            assert_eq!(job.status, "awaiting_confirmation");
+            assert_eq!(job.stage, "layout_ready");
+            let config = job.plan.static_config.as_ref().unwrap();
+            let (_, _, background, _) = db
+                .automation_ai_result(run.widescreen_task_id.as_ref().unwrap())
+                .unwrap();
+            assert_eq!(Some(&config.background.asset_id), background.as_ref());
+            assert!(!config.background.sha256.is_empty());
+            assert_eq!(config.subtitle, run.input.selection.video_subtitle);
+            assert_eq!(config.subtitle.font_size, 96);
+            assert!(db.static_video_background(&job).unwrap().is_some());
+            db.verify_automation_video(&run).unwrap();
+            db.recover_automation().unwrap();
+            let resumed = db.control_automation(&run.id, "resume").unwrap();
+            assert_eq!(resumed.stage, "render");
+            assert_eq!(resumed.input.selection.video_mode, "static");
+            db.verify_automation_video(&resumed).unwrap();
+            let rendering = db
+                .claim_bound_video_job(
+                    &job.id,
+                    crate::video::VideoWork::Render,
+                    None,
+                    Some(&resumed),
+                )
+                .unwrap();
+            db.end_video_job(&rendering.id, rendering.run_id, "failed", "编码中断")
+                .unwrap();
+            db.set_automation_status(&resumed, "waiting_user", "编码中断")
+                .unwrap();
+            let waiting = db.automation_run(&run.id).unwrap();
+            db.retry_automation_generation(&waiting, true).unwrap();
+            assert_eq!(
+                db.video_job(&job.id).unwrap().plan.static_config.as_ref(),
+                Some(config)
+            );
+            db.verify_automation_video(&waiting).unwrap();
+            db.with_connection(|c| {
+                c.execute("UPDATE video_jobs SET plan_json=json_set(plan_json,'$.staticConfig.subtitle.fontSize',90) WHERE id=?1", [&job.id]).map_err(|e| e.to_string())?;
+                Ok(())
+            }).unwrap();
+            assert!(db.verify_automation_video(&waiting).is_err());
+            continue;
+        }
         let job = db
             .claim_bound_video_job(
                 run.video_job_id.as_ref().unwrap(),
