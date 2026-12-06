@@ -248,9 +248,57 @@ pub struct Beat {
     pub label: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StaticBackground {
+    pub asset_id: String,
+    #[serde(default)]
+    pub sha256: String,
+    pub fit: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StaticSubtitle {
+    pub font_size: u32,
+    pub position: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StaticVideoConfig {
+    pub background: StaticBackground,
+    pub subtitle: StaticSubtitle,
+}
+
+impl StaticVideoConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.background.asset_id.trim().is_empty()
+            || self.background.asset_id.len() > 128
+            || !matches!(self.background.fit.as_str(), "cover" | "contain")
+            || !(48..=120).contains(&self.subtitle.font_size)
+            || !matches!(self.subtitle.position.as_str(), "bottom" | "center")
+        {
+            return Err("请选择背景图、有效的适配方式、48—120px 字号和字幕位置。".into());
+        }
+        Ok(())
+    }
+}
+
+pub fn animation_mode() -> String {
+    "animation".into()
+}
+fn is_animation(mode: &str) -> bool {
+    mode == "animation"
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VideoPlan {
+    #[serde(default = "animation_mode", skip_serializing_if = "is_animation")]
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_config: Option<StaticVideoConfig>,
     pub title: String,
     pub audio_sha256: String,
     pub duration: f64,
@@ -267,6 +315,8 @@ pub struct VideoPlan {
 impl Default for VideoPlan {
     fn default() -> Self {
         Self {
+            mode: animation_mode(),
+            static_config: None,
             title: String::new(),
             audio_sha256: String::new(),
             duration: 0.0,
@@ -275,6 +325,28 @@ impl Default for VideoPlan {
             theme: classic_theme(),
             image_provider_id: None,
             subtitle_review: None,
+        }
+    }
+}
+
+impl VideoPlan {
+    pub fn is_static(&self) -> bool {
+        self.mode == "static"
+    }
+
+    pub fn validate_mode(&self) -> Result<(), String> {
+        match self.mode.as_str() {
+            "static" => {
+                if !self.scenes.is_empty() || self.image_provider_id.is_some() {
+                    return Err("静态图文不使用分镜或画作模型。".into());
+                }
+                self.static_config
+                    .as_ref()
+                    .ok_or("静态图文缺少背景与字幕设置。")?
+                    .validate()
+            }
+            "animation" if self.static_config.is_none() => Ok(()),
+            _ => Err("视频制作方式或对应设置无效。".into()),
         }
     }
 }
@@ -312,7 +384,10 @@ pub fn validate_new_theme(theme: &str) -> Result<(), String> {
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PreviewRequest {
+    #[serde(default)]
     pub first_scene: usize,
+    #[serde(default)]
+    pub first_cue: Option<usize>,
     pub seconds: u32,
 }
 
@@ -326,6 +401,7 @@ pub struct PreviewWindow {
 pub enum VideoWork {
     Prepare,
     Transcript,
+    Proofread,
     Render,
     Preview(PreviewRequest),
 }
@@ -335,17 +411,42 @@ impl VideoWork {
         match self {
             Self::Prepare => "preparing",
             Self::Transcript => "transcribing",
+            Self::Proofread => "proofreading",
             Self::Render => "rendering",
             Self::Preview(_) => "previewing",
         }
     }
 
     pub fn window(self, plan: &VideoPlan) -> Result<Option<PreviewWindow>, String> {
+        plan.validate_mode()?;
+        if matches!(self, Self::Proofread) {
+            if !plan.is_static() {
+                return Err("动画视频请使用原字幕与分镜准备流程。".into());
+            }
+            validate_cues(&plan.cues, plan.duration)?;
+            return Ok(None);
+        }
         if matches!(self, Self::Prepare | Self::Transcript) {
             return Ok(None);
         }
-        validate_theme(&plan.theme)?;
         validate_cues(&plan.cues, plan.duration)?;
+        if plan.is_static() {
+            if let Self::Preview(request) = self {
+                if !matches!(request.seconds, 30 | 60) {
+                    return Err("试片请选择30秒或60秒。".into());
+                }
+                let start = match request.first_cue {
+                    Some(index) => plan.cues.get(index).ok_or("试片起始字幕不存在。")?.start,
+                    None => 0.0,
+                };
+                return Ok(Some(PreviewWindow {
+                    start,
+                    end: (start + f64::from(request.seconds)).min(plan.duration),
+                }));
+            }
+            return Ok(None);
+        }
+        validate_theme(&plan.theme)?;
         validate_scenes(&plan.scenes, 0, plan.cues.len())?;
         scene_kits::validate(&plan.theme, &plan.scenes)?;
         if plan.image_provider_id.is_some()
@@ -563,6 +664,48 @@ mod tests {
     }
 
     #[test]
+    fn static_preview_uses_cue_time_or_full_audio_start_without_scenes() {
+        let mut plan: VideoPlan = serde_json::from_value(serde_json::json!({
+            "mode":"static", "title":"静态", "audioSha256":"hash", "duration":80,
+            "cues":[{"start":1.25,"end":10,"text":"开场"},{"start":70.125,"end":75,"text":"尾声"}], "scenes":[],
+            "staticConfig":{"background":{"assetId":"image","sha256":"hash","fit":"cover"},"subtitle":{"fontSize":120,"position":"center"}}
+        })).unwrap();
+        let start = VideoWork::Preview(PreviewRequest {
+            first_scene: 0,
+            first_cue: None,
+            seconds: 30,
+        })
+        .window(&plan)
+        .unwrap()
+        .unwrap();
+        assert_eq!((start.start, start.end), (0.0, 30.0));
+        let tail = VideoWork::Preview(PreviewRequest {
+            first_scene: 0,
+            first_cue: Some(1),
+            seconds: 60,
+        })
+        .window(&plan)
+        .unwrap()
+        .unwrap();
+        assert_eq!((tail.start, tail.end), (70.125, 80.0));
+        assert!(VideoWork::Proofread.window(&plan).is_ok());
+        assert!(VideoWork::Preview(PreviewRequest {
+            first_scene: 0,
+            first_cue: Some(2),
+            seconds: 30
+        })
+        .window(&plan)
+        .is_err());
+        plan.static_config.as_mut().unwrap().subtitle.font_size = 121;
+        assert!(VideoWork::Render.window(&plan).is_err());
+        assert_eq!(VideoPlan::default().mode, "animation");
+        assert!(serde_json::to_value(VideoPlan::default())
+            .unwrap()
+            .get("mode")
+            .is_none());
+    }
+
+    #[test]
     fn preview_window_uses_saved_scene_boundaries_and_never_changes_the_source_plan() {
         let plan: VideoPlan = serde_json::from_value(serde_json::json!({
             "title":"原声", "audioSha256":"unchanged", "duration":90,
@@ -575,12 +718,14 @@ mod tests {
         })).unwrap();
         let original = serde_json::to_string(&plan).unwrap();
         let work = VideoWork::Preview(PreviewRequest {
+            first_cue: None,
             first_scene: 1,
             seconds: 30,
         });
         let window = work.window(&plan).unwrap().unwrap();
         assert_eq!((window.start, window.end), (35.125, 65.125));
         let tail = VideoWork::Preview(PreviewRequest {
+            first_cue: None,
             first_scene: 2,
             seconds: 30,
         })
@@ -590,10 +735,12 @@ mod tests {
         assert_eq!((tail.start, tail.end), (75.0, 90.0));
         for request in [
             PreviewRequest {
+                first_cue: None,
                 first_scene: 3,
                 seconds: 30,
             },
             PreviewRequest {
+                first_cue: None,
                 first_scene: 0,
                 seconds: 90,
             },
@@ -602,6 +749,7 @@ mod tests {
         }
         assert_eq!(serde_json::to_string(&plan).unwrap(), original);
         assert!(VideoWork::Preview(PreviewRequest {
+            first_cue: None,
             first_scene: 0,
             seconds: 30
         })

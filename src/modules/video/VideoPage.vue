@@ -9,11 +9,12 @@ import OperationFeedback from '../../components/OperationFeedback.vue'
 import VideoThemePicker from '../../components/VideoThemePicker.vue'
 import VideoJobProgress from './VideoJobProgress.vue'
 import VideoSceneEditor from './VideoSceneEditor.vue'
+import VideoStaticSettings from './VideoStaticSettings.vue'
 import VideoSubtitleEditor from './VideoSubtitleEditor.vue'
 import { revealInScroller } from '../../lib/scroll'
 import VideoEnvironmentCheck from './VideoEnvironmentCheck.vue'
 import VideoSceneRevision from './VideoSceneRevision.vue'
-import { initialPosition, subtitleClock, type VideoEditorDraft } from './subtitles'
+import { initialPosition, subtitleClock, subtitleRows, type VideoEditorDraft } from './subtitles'
 import { inspectStoryboard } from './storyboard'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -23,12 +24,12 @@ import { useOperation } from '../../composables/useOperation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
 import { requestConfirmation } from '../../composables/useConfirmation'
 import { readDraft, saveDraft } from '../../services/drafts'
-import { getChapter, getProject, isDesktop, listAssets, mediaSource, openAsset, openProjectDirectory } from '../../services/projects'
+import { getChapter, getProject, isDesktop, linkAsset, listAssets, mediaSource, openAsset, openProjectDirectory } from '../../services/projects'
 import { listProviders } from '../../services/ai'
 import * as api from '../../services/video'
 import type { Asset } from '../../types/project'
 import type { ModelProvider } from '../../types/ai'
-import { visualCatalog, videoStatuses, videoThemes, videoThemeLabel, type VideoCue, type VideoJob, type VideoScene, type VideoSceneRevisionInput, type VideoSettings } from '../../types/video'
+import { visualCatalog, emptyStaticConfig, videoStatusLabel, videoModeLabel, videoThemes, type VideoMode, type VideoCue, type VideoJob, type VideoScene, type VideoSceneRevisionInput, type VideoSettings } from '../../types/video'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
@@ -49,6 +50,9 @@ const selectedId = ref('')
 const audioId = ref('')
 const providerId = ref('')
 const subtitleId = ref('auto')
+const mode = ref<VideoMode>('animation')
+const newStaticConfig = ref(emptyStaticConfig())
+const staticConfig = ref(emptyStaticConfig())
 const theme = ref<keyof typeof videoThemes>('classic')
 const config = ref<VideoSettings>({ engineRoot: '', nodePath: '', pythonPath: '', modelPath: '' })
 const savedConfig = ref('')
@@ -80,34 +84,39 @@ const mediaError = ref('')
 const progressError = ref('')
 const jobPanel = ref<globalThis.HTMLElement>()
 const selected = computed(() => jobs.value.find(job => job.id === selectedId.value))
-const selectedTheme = computed(() => videoThemeLabel(selected.value?.plan.theme))
+const staticMode = computed(() => selected.value?.plan.mode === 'static')
+const selectedTheme = computed(() => selected.value ? videoModeLabel(selected.value.plan) : '')
+const currentCues = computed(() => subtitleRows(subtitleText.value))
+const staticConfigValid = (value: ReturnType<typeof emptyStaticConfig>) => !!value.background.assetId && Number.isInteger(value.subtitle.fontSize) && value.subtitle.fontSize >= 48 && value.subtitle.fontSize <= 120
+const previewStarts = computed(() => staticMode.value ? [{ value: '-1', label: '从视频开头开始' }, ...currentCues.value.map((cue, index) => ({ value: String(index), label: `第 ${index + 1} 句 · ${cue.text}` }))] : scenes.value.map((scene, index) => ({ value: String(index), label: `第 ${index + 1} 镜 · ${scene.title}` })))
 const running = computed(() => jobs.value.some(job => job.status === 'running'))
 const audios = computed(() => assets.value.filter(a => a.assetType === 'audio' && a.existsStatus === 'available'))
 const subtitles = computed(() => assets.value.filter(a => a.assetType === 'subtitle' && /\.srt$/i.test(a.originalName) && a.existsStatus === 'available'))
 const editable = computed(() => selected.value && editorJobId.value === selected.value.id && !['running', 'succeeded'].includes(selected.value.status))
 const legacyPlan = computed(() => scenes.value.some(scene => !scene.beats?.length && !scene.image && !scene.painting))
 const paintingsReady = computed(() => !selected.value?.plan.imageProviderId || (scenes.value.length > 0 && scenes.value.every((scene, i) => !!scene.painting && !!scene.image && scene.painting.description === selected.value?.plan.scenes[i]?.painting?.description)))
-const completePlan = computed(() => scenes.value.length > 0 && !legacyPlan.value && scenes.value.at(-1)!.last + 1 === selected.value?.plan.cues.length)
+const completePlan = computed(() => staticMode.value ? currentCues.value.length > 0 && staticConfigValid(staticConfig.value) : scenes.value.length > 0 && !legacyPlan.value && scenes.value.at(-1)!.last + 1 === selected.value?.plan.cues.length)
 const paintingsOnly = computed(() => !!selected.value?.plan.imageProviderId && completePlan.value && scenes.value.every(scene => !!scene.painting))
-const storyboardNotes = computed(() => selected.value ? inspectStoryboard({ ...selected.value.plan, scenes: scenes.value }) : [])
+const storyboardNotes = computed(() => selected.value && !staticMode.value ? inspectStoryboard({ ...selected.value.plan, scenes: scenes.value }) : [])
 const sceneSnapshot = computed(() => JSON.stringify(scenes.value))
-const editorValue = () => JSON.stringify([subtitleText.value, sceneSnapshot.value])
-const jobLabel = (job: VideoJob) => `${videoStatuses[job.status]} · ${videoThemeLabel(job.plan.theme)} · ${job.createdAt ? new Date(job.createdAt).toLocaleString() : job.id}`
+const editorValue = () => JSON.stringify([subtitleText.value, sceneSnapshot.value, ...(staticMode.value ? [staticConfig.value] : [])])
+const jobLabel = (job: VideoJob) => `${videoStatusLabel(job)} · ${videoModeLabel(job.plan)} · ${job.createdAt ? new Date(job.createdAt).toLocaleString() : job.id}`
 const dirty = computed(() => loaded.value && !!editable.value && savedEditor.value !== editorValue())
-const draftContent = computed<VideoEditorDraft>(() => ({ subtitles: subtitleText.value, scenes: sceneSnapshot.value, position: position.value }))
+const draftContent = computed<VideoEditorDraft>(() => ({ subtitles: subtitleText.value, scenes: sceneSnapshot.value, position: position.value, ...(staticMode.value ? { staticConfig: staticConfig.value } : {}) }))
 const autosave = useEditorDraft(() => selectedId.value, 'video', draftContent, () => String(selected.value?.runId), dirty, draftReady, canPrepareLeave, true)
 const configDirty = computed(() => loaded.value && savedConfig.value !== JSON.stringify(config.value))
 const createBlockReason = computed(() => {
   if (running.value) return '当前有视频任务正在运行，完成后即可新建任务。'
   if (!audioId.value) return '请先选择本书可用音频。'
-  if (!providerId.value) return '请先选择已启用的文本模型。'
+  if (mode.value === 'animation' && !providerId.value) return '请先选择已启用的文本模型。'
+  if (mode.value === 'static' && !staticConfigValid(newStaticConfig.value)) return '请选择背景图，并填写 48—120 之间的整数字幕字号。'
   if (!config.value.engineRoot || !config.value.nodePath) return '请先展开下方运行环境，填写 Frametell 引擎目录与 Node 程序并保存。'
   return ''
 })
 const renderBlockReason = computed(() => {
   if (running.value) return '当前任务正在运行，完成后即可继续。'
   if (!paintingsReady.value) return '水墨画作尚未全部完成，请先在上方继续准备画作。'
-  if (!completePlan.value) return '当前分镜尚未完整覆盖全部字幕，请先继续准备或重新生成分镜。'
+  if (!completePlan.value) return staticMode.value ? '请准备有效字幕、背景图和 48—120 之间的整数字幕字号。' : '当前分镜尚未完整覆盖全部字幕，请先继续准备或重新生成分镜。'
   return ''
 })
 const previewKey = computed(() => selected.value?.preview && !dirty.value ? `${props.id}:${selected.value.id}:${selected.value.runId}:${selected.value.preview.signature}` : '')
@@ -143,11 +152,13 @@ async function adopt(job: VideoJob | undefined, restoreDraft = true) {
   if (disposed || selectedId.value !== job.id || projectId !== props.id) return
   subtitleText.value = text
   scenes.value = JSON.parse(JSON.stringify(job.plan.scenes))
+  staticConfig.value = job.plan.staticConfig ? JSON.parse(JSON.stringify(job.plan.staticConfig)) : emptyStaticConfig()
   savedEditor.value = editorValue()
   if (draft && draft.basedOn === String(job.runId)) {
     subtitleText.value = typeof draft.content.subtitles === 'string' ? draft.content.subtitles : text
     if (typeof draft.content.scenes === 'string') scenes.value = JSON.parse(draft.content.scenes)
     position.value = draft.content.position ?? initialPosition()
+    if (job.plan.mode === 'static' && draft.content.staticConfig) staticConfig.value = draft.content.staticConfig
     autosave.status.value = typeof draft.content.scenes === 'string' ? '已恢复上次暂存的编辑位置和内容' : '已恢复上次暂存的编辑位置'
   }
   editorJobId.value = job.id
@@ -184,6 +195,8 @@ const load = () => run(async () => {
   selectedId.value = history.find(j => j.id === route.query.job)?.id ?? recentDraft?.id ?? history[0]?.id ?? ''
   audioId.value = audios.value.find(a => a.id === route.query.audio)?.id ?? audios.value[0]?.id ?? ''
   restoreProvider(selected.value)
+  mode.value = selected.value?.plan.mode ?? 'animation'
+  if (selected.value?.plan.staticConfig) newStaticConfig.value = JSON.parse(JSON.stringify(selected.value.plan.staticConfig))
   const restored = await adopt(selected.value)
   loaded.value = true
   await nextTick()
@@ -213,7 +226,7 @@ async function poll() {
       const files = await listAssets(projectId, chapterId.value)
       if (disposed || projectId !== props.id) return
       assets.value = files
-      if (selected.value?.status === 'succeeded') message.value = '原声 MG 视频已保存，可直接播放或用于发布。'
+      if (selected.value?.status === 'succeeded') message.value = '视频已保存，可直接播放或用于发布。'
       else if (selected.value?.preview) message.value = '试片已就绪，未登记为正式成片。请播放检查，再确认完整视频。'
     }
   } catch (cause) { if (!disposed && projectId === props.id) progressError.value = String(cause) }
@@ -226,20 +239,33 @@ const choosePath = (key: keyof VideoSettings, directory: boolean) => run(async (
 const saveConfig = () => run(async () => { await api.saveSettings(config.value); savedConfig.value = JSON.stringify(config.value); message.value = '视频运行环境已保存，可点击“一键检查环境”验证。' })
 const begin = (sourceAudio: string, sourceSubtitle: string | null) => run(async () => {
   if (dirty.value || configDirty.value) throw new Error('请先保存或还原字幕、分镜和运行环境修改。')
-  const job = await api.startJob(props.id, sourceAudio, providerId.value, sourceSubtitle, chapterId.value, theme.value)
+  const job = await (mode.value === 'static'
+    ? api.startJob(props.id, sourceAudio, '', sourceSubtitle, chapterId.value, theme.value, newStaticConfig.value)
+    : api.startJob(props.id, sourceAudio, providerId.value, sourceSubtitle, chapterId.value, theme.value))
   put(job); await adopt(job)
   await nextTick()
   jobPanel.value?.scrollIntoView({ block: 'start' })
 })
 const create = () => begin(audioId.value, subtitleId.value === 'auto' ? null : subtitleId.value)
+const importSubtitle = () => run(async () => {
+  const path = await api.chooseSubtitle()
+  if (typeof path !== 'string') return
+  if (!/\.srt$/i.test(path)) throw new Error('请选择 SRT 格式字幕。')
+  const id = await linkAsset(props.id, path, null, chapterId.value)
+  assets.value = await listAssets(props.id, chapterId.value)
+  subtitleId.value = id
+})
 const remake = () => { const job = selected.value; if (job?.audioAssetId && job.subtitleAssetId) return begin(job.audioAssetId, job.subtitleAssetId) }
 const resume = (render: boolean) => run(async () => {
   if (!selected.value) return
-  if (!render && !providerId.value && !paintingsOnly.value) throw new Error('请选择已启用的文本模型生成分镜。')
+  if (!render && !staticMode.value && !providerId.value && !paintingsOnly.value) throw new Error('请选择已启用的文本模型生成分镜。')
   if (configDirty.value) throw new Error('请先保存运行环境配置。')
   if (render) { await persistPlan(scenes.value); selected.value.preview = null }
-  else if (dirty.value) throw new Error('字幕已修改，请使用“保存字幕并重新生成分镜”。')
-  await startSavedWork(() => api.continueJob(selected.value!.id, render, render || !providerId.value ? null : providerId.value))
+  else if (dirty.value) {
+    if (staticMode.value && currentCues.value.length) await persistPlan([])
+    else throw new Error('字幕已修改，请先保存校对。')
+  }
+  await startSavedWork(() => api.continueJob(selected.value!.id, render, render || staticMode.value || !providerId.value ? null : providerId.value))
   await nextTick()
   jobPanel.value?.scrollIntoView({ block: 'start' })
 })
@@ -248,7 +274,9 @@ const preview = () => run(async () => {
   if (configDirty.value) throw new Error('请先保存运行环境配置。')
   await persistPlan(scenes.value)
   selected.value.preview = null
-  await startSavedWork(() => api.previewJob(selected.value!.id, Number(previewFirstScene.value), Number(previewSeconds.value)))
+  await startSavedWork(() => staticMode.value
+    ? api.previewJob(selected.value!.id, 0, Number(previewSeconds.value), Number(previewFirstScene.value) >= 0 ? Number(previewFirstScene.value) : undefined)
+    : api.previewJob(selected.value!.id, Number(previewFirstScene.value), Number(previewSeconds.value)))
   await nextTick()
   jobPanel.value?.scrollIntoView({ block: 'start' })
 })
@@ -303,13 +331,27 @@ const regenerate = () => run(async () => {
   selected.value.preview = null
   await startSavedWork(() => api.continueJob(selected.value!.id, false, providerId.value))
 })
+const proofread = () => run(async () => {
+  if (!selected.value || !providerId.value) throw new Error('请先选择用于主动校对的文本模型。')
+  if (configDirty.value) throw new Error('请先保存运行环境配置。')
+  await persistPlan([])
+  selected.value.preview = null
+  await startSavedWork(() => api.continueJob(selected.value!.id, false, providerId.value, true))
+})
 const stop = () => run(async () => { if (selected.value) { await api.cancelJob(selected.value.id); message.value = '正在停止本任务的识别或渲染进程，原音频不受影响。' } })
 function restoreProvider(job: VideoJob | undefined) {
   providerId.value = job
     ? providers.value.find(provider => provider.id === job.providerId)?.id ?? ''
     : providers.value.find(provider => provider.isDefault)?.id ?? providers.value[0]?.id ?? ''
 }
-const switchJob = (id: unknown) => run(async () => { await autosave.flush(); selectedId.value = String(id); restoreProvider(selected.value); await adopt(selected.value) })
+const switchJob = (id: unknown) => run(async () => {
+  await autosave.flush()
+  selectedId.value = String(id)
+  restoreProvider(selected.value)
+  mode.value = selected.value?.plan.mode ?? 'animation'
+  if (selected.value?.plan.staticConfig) newStaticConfig.value = JSON.parse(JSON.stringify(selected.value.plan.staticConfig))
+  await adopt(selected.value)
+})
 const resetEditor = () => run(async () => {
   await autosave.flush()
   draftReady.value = false
@@ -320,7 +362,8 @@ async function persistPlan(nextScenes: VideoScene[]) {
   await autosave.flush()
   draftReady.value = false
   try {
-    await api.savePlan(selectedId.value, subtitleText.value, nextScenes)
+    if (staticMode.value) await api.savePlan(selectedId.value, subtitleText.value, [], staticConfig.value)
+    else await api.savePlan(selectedId.value, subtitleText.value, nextScenes)
     scenes.value = nextScenes
     savedEditor.value = editorValue()
   } finally { await nextTick(); draftReady.value = !!editable.value }
@@ -338,7 +381,7 @@ const saveEditor = () => run(async () => {
   jobs.value = await api.listJobs(props.id, chapterId.value)
   await adopt(selected.value, false)
   await autosave.flush()
-  message.value = '字幕和分镜校对已保存，尚未启动渲染。'
+  message.value = staticMode.value ? '字幕和画面设置已保存，尚未启动渲染。' : '字幕和分镜校对已保存，尚未启动渲染。'
 })
 const exportSrt = () => run(async () => {
   if (!selected.value || dirty.value) throw new Error('请先保存字幕校对。')
@@ -357,7 +400,7 @@ watch(() => selected.value?.videoAssetId, async id => {
   try { const url = await mediaSource(props.id, id); if (!disposed && id === selected.value?.videoAssetId) videoUrl.value = url }
   catch (cause) { mediaError.value = `视频无法预览：${String(cause)}` }
 })
-watch(selectedId, () => { previewFirstScene.value = '0' })
+watch(selectedId, () => { previewFirstScene.value = staticMode.value ? '-1' : '0' })
 watch(previewKey, async (key, _previous, onCleanup) => {
   previewUrl.value = ''; previewFrames.value = []
   const job = selected.value
@@ -410,7 +453,7 @@ onBeforeUnmount(() => {
         >{{ config.engineRoot && config.nodePath ? 'Frametell · 已配置路径' : '视频环境待配置' }}</span>
       </div>
       <p class="muted">
-        听原声、校字幕、调分镜，让这本书成为一支完整的视频。
+        选择动画或静态图文，配上原声与字幕，制作完整的视频。
       </p>
     </header>
     <ProjectNavigation
@@ -435,7 +478,7 @@ onBeforeUnmount(() => {
       v-if="!desktop"
       class="notice"
     >
-      请在 Windows 桌面应用中制作原声 MG 视频。
+      请在桌面应用中制作视频。
     </p>
     <Button
       v-else-if="!loaded"
@@ -459,15 +502,33 @@ onBeforeUnmount(() => {
           <AppIcon name="headphones" />
           <span>
             <span class="video-section-title">制作设置</span>
-            <span class="muted">{{ jobs.length ? '音频、模型与运行环境；从原声制作另一版视频。' : '选择原声与模型，开始制作第一支视频。' }}</span>
+            <span class="muted">{{ jobs.length ? '音频、制作方式与运行环境；从原声制作另一版视频。' : '选择原声与制作方式，开始制作第一支视频。' }}</span>
           </span>
           <AppIcon name="chevron" />
         </CollapsibleTrigger>
         <CollapsibleContent class="video-inputs">
           <p class="muted">
-            横屏 1920 × 1080 · 24 fps · 按实际字幕编排分镜，以所选画面风格绘制，全程使用原声音频与字幕时间轴。
+            横屏 1920 × 1080 · 24 fps · {{ mode === 'static' ? '同一张背景图配字幕，全程静止，保留完整旁白音频。' : '按实际字幕编排分镜，以所选画面风格绘制，全程使用原声音频与字幕时间轴。' }}
           </p>
           <div class="video-form-grid">
+            <div class="video-field">
+              <label for="video-mode">制作方式</label>
+              <Select
+                v-model="mode"
+                :disabled="running || busy"
+              >
+                <SelectTrigger id="video-mode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="animation">
+                    动画视频
+                  </SelectItem><SelectItem value="static">
+                    静态图文
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div class="video-field">
               <label for="video-audio">制作音频</label><Select
                 v-model="audioId"
@@ -490,7 +551,7 @@ onBeforeUnmount(() => {
               </Select>
             </div>
             <div class="video-field">
-              <label for="video-provider">字幕校对与分镜模型</label><Select
+              <label for="video-provider">{{ mode === 'static' ? 'AI 字幕校对模型（可选）' : '字幕校对与分镜模型' }}</label><Select
                 v-model="providerId"
                 :disabled="running || busy"
               >
@@ -510,7 +571,10 @@ onBeforeUnmount(() => {
                 </SelectContent>
               </Select>
             </div>
-            <div class="video-field video-theme-field">
+            <div
+              v-if="mode !== 'static'"
+              class="video-field video-theme-field"
+            >
               <label for="video-theme">新视频主题</label>
               <VideoThemePicker
                 id="video-theme"
@@ -540,10 +604,28 @@ onBeforeUnmount(() => {
                   </SelectItem>
                 </SelectContent>
               </Select><p class="muted">
-                已有 SRT 可在发布准备的素材管理中关联；使用已有字幕不需要语音模型。
+                使用已有字幕不需要语音模型；导入后会按完整音频时间轴校验。
               </p>
+              <Button
+                variant="outline"
+                :disabled="running || busy"
+                @click="importSubtitle"
+              >
+                导入 SRT 字幕
+              </Button>
             </div>
           </div>
+          <VideoStaticSettings
+            v-if="mode === 'static'"
+            v-model="newStaticConfig"
+            prefix="new-static"
+            :project-id="id"
+            :chapter-id="chapterId"
+            :assets="assets"
+            :disabled="running || busy"
+            @refresh-assets="refreshImages"
+            @working="imageWorking = $event"
+          />
           <AudioPlayer
             v-if="audioId && setupOpen"
             :project-id="id"
@@ -560,17 +642,17 @@ onBeforeUnmount(() => {
             尚无可用音频。请先在音频制作中生成或导入成品。
           </p>
           <p
-            v-if="!providers.length"
+            v-if="!providers.length && mode !== 'static'"
             class="notice"
           >
             请先在模型设置中配置可用的文本模型，用于字幕校对和生成分镜。
           </p>
           <Button
             class="video-primary-action"
-            :disabled="running || busy || !audioId || !providerId || !config.engineRoot || !config.nodePath"
+            :disabled="busy || !!createBlockReason"
             @click="create"
           >
-            <AppIcon name="bolt" />生成字幕与分镜
+            <AppIcon name="bolt" />{{ mode === 'static' ? '准备字幕' : '生成字幕与分镜' }}
           </Button>
           <p
             v-if="createBlockReason"
@@ -635,6 +717,7 @@ onBeforeUnmount(() => {
               </div>
               <VideoEnvironmentCheck
                 :settings="config"
+                :video-mode="mode"
                 :has-subtitles="subtitleId !== 'auto' || !!selected?.plan.cues.length"
                 :disabled="busy || running"
                 @working="environmentWorking = $event"
@@ -644,7 +727,7 @@ onBeforeUnmount(() => {
               <details class="video-inline-details">
                 <summary>查看引擎依赖、许可与隐私说明</summary>
                 <p class="muted">
-                  独立安装的引擎还需要 Chrome/Edge、FFmpeg 和字体。转写在本地 CPU 运行，模型建议放 D 盘，不自动下载。字幕生成后分批校对再生成分镜，仅发送字幕、书名、作者及已保存音频提示词的首尾参考，不发送音频。Frametell 为 AGPL-3.0 引擎，当前不随书引捆绑分发。
+                  独立安装的引擎还需要 Chrome/Edge、FFmpeg 和字体。转写在本地 CPU 运行，模型建议放 D 盘，不自动下载。动画模式会校对字幕并生成分镜；静态图文仅在主动 AI 校对时发送字幕、书名及首尾参考，不发送音频。Frametell 为 AGPL-3.0 引擎，当前不随书引捆绑分发。
                 </p>
               </details>
             </CollapsibleContent>
@@ -716,20 +799,21 @@ onBeforeUnmount(() => {
                 </Button>
                 <Button
                   v-if="['draft', 'failed', 'cancelled'].includes(selected.status) || (selected.status === 'awaiting_confirmation' && !paintingsReady)"
-                  :disabled="busy || running || legacyPlan || (!providerId && !paintingsOnly)"
+                  :disabled="busy || running || legacyPlan || (!staticMode && !providerId && !paintingsOnly)"
                   @click="resume(false)"
                 >
-                  {{ selected.plan.imageProviderId ? '继续准备字幕、分镜与水墨画作' : '继续准备字幕与分镜' }}
+                  {{ staticMode ? '继续准备字幕' : selected.plan.imageProviderId ? '继续准备字幕、分镜与水墨画作' : '继续准备字幕与分镜' }}
                 </Button>
                 <template v-if="selected.status === 'succeeded' && selected.audioAssetId && selected.subtitleAssetId">
                   <Button
                     variant="outline"
-                    :disabled="busy || running || !providerId"
+                    :disabled="busy || running || (mode === 'static' ? !staticConfigValid(newStaticConfig) : !providerId)"
                     @click="remake"
                   >
-                    用原字幕制作新版 · {{ videoThemes[theme] }}
+                    用原字幕制作新版 · {{ mode === 'static' ? '静态图文' : videoThemes[theme] }}
                   </Button>
                   <VideoThemePicker
+                    v-if="mode !== 'static'"
                     v-model="theme"
                     compact
                     compact-label="切换新版风格"
@@ -769,13 +853,13 @@ onBeforeUnmount(() => {
             >
               <div class="video-cinema-header">
                 <span class="video-cinema-badge"><AppIcon name="check" />正式成片 · {{ selectedTheme }}</span>
-                <span class="video-cinema-meta">1920 × 1080 · {{ selected.plan.scenes.length }} 镜</span>
+                <span class="video-cinema-meta">1920 × 1080 · {{ staticMode ? '静态背景' : `${selected.plan.scenes.length} 镜` }}</span>
               </div>
               <video
                 :src="videoUrl"
                 controls
                 preload="metadata"
-                aria-label="原声 MG 视频成片"
+                aria-label="原声视频成片"
                 @error="mediaError = '成片预览失败，请刷新任务或使用系统播放器。'"
               />
             </div>
@@ -805,7 +889,7 @@ onBeforeUnmount(() => {
                 :aria-current="activeSection === 'storyboard' ? 'location' : undefined"
                 @click="goToSection('storyboard')"
               >
-                <AppIcon name="pen" />分镜精修
+                <AppIcon name="pen" />{{ staticMode ? '画面设置' : '分镜精修' }}
               </Button>
               <Button
                 v-if="completePlan"
@@ -871,7 +955,7 @@ onBeforeUnmount(() => {
                 >
                   字幕校对
                 </h2><p class="muted">
-                  以实际原声为准，AI 校对后仍需试听人名和外语；每条字幕最多32字。“保存字幕并重新生成分镜”会先重新校对全文。原始 SRT 保留在本书素材中。
+                  {{ staticMode ? '以实际原声为准，每条字幕最多32字。可以直接手动校对；AI 校对仅在主动点击时运行，不改变时间码。' : '以实际原声为准，AI 校对后仍需试听人名和外语；每条字幕最多32字。“保存字幕并重新生成分镜”会先重新校对全文。' }} 原始 SRT 保留在本书素材中。
                 </p>
               </div>
               <p
@@ -911,6 +995,7 @@ onBeforeUnmount(() => {
               />
               <div class="actions video-editor-actions">
                 <Button
+                  v-if="!staticMode"
                   id="video-regenerate-storyboard"
                   variant="outline"
                   :disabled="busy || running || !providerId"
@@ -918,10 +1003,63 @@ onBeforeUnmount(() => {
                 >
                   {{ legacyPlan ? '保留字幕并升级手绘分镜' : '保存字幕并重新生成分镜' }}
                 </Button>
-                <span class="muted">仅修改错别字或分镜时，使用底部「保存校对」即可，无需重新生成全部分镜。</span>
+                <template v-if="staticMode">
+                  <Select
+                    v-model="providerId"
+                    :disabled="busy || running"
+                  >
+                    <SelectTrigger aria-label="主动校对字幕的文本模型">
+                      <SelectValue placeholder="选择文本模型（可选）" />
+                    </SelectTrigger><SelectContent>
+                      <SelectItem
+                        v-for="provider in providers"
+                        :key="provider.id"
+                        :value="provider.id"
+                      >
+                        {{ provider.name }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    variant="outline"
+                    :disabled="busy || running || !providerId"
+                    @click="proofread"
+                  >
+                    AI 校对字幕
+                  </Button>
+                  <span class="muted">无需 AI 校对也可以保存并生成视频。</span>
+                </template>
+                <span
+                  v-else
+                  class="muted"
+                >仅修改错别字或分镜时，使用底部「保存校对」即可，无需重新生成全部分镜。</span>
               </div>
             </section>
             <section
+              v-if="staticMode"
+              id="video-workbench-storyboard"
+              class="panel video-refinement"
+              tabindex="-1"
+              aria-label="静态画面设置"
+              @focusin="activeSection = 'storyboard'"
+            >
+              <h2 class="video-section-title">
+                画面设置
+              </h2>
+              <VideoStaticSettings
+                v-model="staticConfig"
+                prefix="edit-static"
+                :project-id="id"
+                :chapter-id="chapterId"
+                :assets="assets"
+                :disabled="busy || running"
+                :text="currentCues[playbackCue >= 0 ? playbackCue : position.index]?.text ?? currentCues[0]?.text"
+                @refresh-assets="refreshImages"
+                @working="imageWorking = $event"
+              />
+            </section>
+            <section
+              v-else
               id="video-workbench-storyboard"
               class="panel video-refinement"
               tabindex="-1"
@@ -1013,7 +1151,7 @@ onBeforeUnmount(() => {
                   试片与成片
                 </h2>
                 <p class="muted">
-                  使用当前校对和同一绘图流程。试片不是正式成片，不会登记到发布素材。
+                  使用当前保存的字幕和画面设置。试片不是正式成片，不会登记到发布素材。
                 </p>
               </div>
               <div
@@ -1022,25 +1160,25 @@ onBeforeUnmount(() => {
               >
                 <AppIcon name="video" />
                 <strong>{{ dirty ? '校对有修改，生成试片查看最新画面' : '先看一小段，再做整片' }}</strong>
-                <p>选择起始分镜，先检查原声、字幕与画面是否合拍。</p>
+                <p>{{ staticMode ? '选择开头或字幕起点，检查原声、字幕与背景。' : '选择起始分镜，先检查原声、字幕与画面是否合拍。' }}</p>
               </div>
               <div class="video-preview-controls">
                 <div class="video-field">
-                  <label for="preview-first-scene">从哪一镜开始</label>
+                  <label for="preview-first-scene">{{ staticMode ? '试片起点' : '从哪一镜开始' }}</label>
                   <Select
                     v-model="previewFirstScene"
                     :disabled="busy || running"
                   >
                     <SelectTrigger id="preview-first-scene">
-                      <SelectValue>第 {{ Number(previewFirstScene) + 1 }} 镜 · {{ scenes[Number(previewFirstScene)]?.title }}</SelectValue>
+                      <SelectValue>{{ previewStarts.find(item => item.value === previewFirstScene)?.label }}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem
-                        v-for="(scene, index) in scenes"
-                        :key="index"
-                        :value="String(index)"
+                        v-for="item in previewStarts"
+                        :key="item.value"
+                        :value="item.value"
                       >
-                        第 {{ index + 1 }} 镜 · {{ scene.title }}
+                        {{ item.label }}
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -1073,7 +1211,7 @@ onBeforeUnmount(() => {
                 </Button>
               </div>
               <p class="muted">
-                从所选分镜的原声位置截取，片尾不足时使用剩余时长；原音频、字幕和已有成片保持不变。
+                从所选起点截取，片尾不足时使用剩余时长；原音频、字幕和已有成片保持不变。
               </p>
               <template v-if="previewKey && selected.preview">
                 <div class="video-preview-stage">
@@ -1097,7 +1235,10 @@ onBeforeUnmount(() => {
                     正在读取本次试片…
                   </p>
                 </div>
-                <div class="video-thumbnails">
+                <div
+                  v-if="!staticMode"
+                  class="video-thumbnails"
+                >
                   <Button
                     v-for="frame in previewFrames"
                     :key="frame.sceneIndex"
@@ -1117,7 +1258,10 @@ onBeforeUnmount(() => {
                     <span>第 {{ frame.sceneIndex + 1 }} 镜 · {{ scenes[frame.sceneIndex]?.title }}</span>
                   </Button>
                 </div>
-                <p class="muted">
+                <p
+                  v-if="!staticMode"
+                  class="muted"
+                >
                   缩略图来自本次试片，最多展示12镜。点击可定位校对；修改后需重新生成试片。
                 </p>
               </template>
@@ -1144,7 +1288,7 @@ onBeforeUnmount(() => {
                 :class="{ 'is-dirty': dirty, 'is-saved': !dirty }"
                 role="status"
                 aria-live="polite"
-              ><i class="status-dot" />{{ autosave.error.value || autosave.status.value || (dirty ? '字幕或分镜有未保存修改' : '字幕与分镜已保存') }}<span class="shortcut-hint"> · Ctrl / ⌘ S 快速保存校对</span></span>
+              ><i class="status-dot" />{{ autosave.error.value || autosave.status.value || (dirty ? (staticMode ? '字幕或画面设置有未保存修改' : '字幕或分镜有未保存修改') : (staticMode ? '字幕与画面设置已保存' : '字幕与分镜已保存')) }}<span class="shortcut-hint"> · Ctrl / ⌘ S 快速保存校对</span></span>
               <div class="actions wrap">
                 <Button
                   v-if="autosave.error.value"
@@ -1192,7 +1336,7 @@ onBeforeUnmount(() => {
         <AppIcon name="video" />
         <h2>还没有视频任务</h2>
         <p class="muted">
-          选择本书音频和文本模型，生成字幕与分镜后，在这里查看进度和成片。
+          选择本书音频和制作方式，准备字幕后，在这里查看进度和成片。
         </p>
       </section>
     </div>

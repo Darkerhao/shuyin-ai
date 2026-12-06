@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 静态图文视频（2026-12-06，仍为 v26）
+
+无 SQL 迁移、新表或新增列。模式、背景资产 ID／摘要／适配和字幕字号／位置保存于 `video_jobs.plan_json`，暂存复用 `editor_draft_json`。静态任务的 `provider_id` 可以为空；背景引用受删除保护，运行中不可重新定位，备份恢复保留引用。旧计划缺少 mode 按动画读取；默认动画字段不额外写入。旧程序的严格 JSON 解析不保证认识静态计划，降级使用升级前备份。见[静态视频验证](STATIC-SUBTITLE-VIDEO-VERIFICATION.md)。
+
 ## 一键生成正式讲稿与长稿配音（2026-11-30）
 
 无表、列或迁移变更。正式讲稿以 narrationScript 保存在 writing_versions.content_json、既有创作草稿与任务预览中；旧JSON缺失时读取为空，不批量改写。配音稿沿用 editor_drafts 的 narration 类型，配音启动仍冻结完整文本到 ai_tasks。新版本向后读取旧数据；旧程序严格反序列化不认识新增字段，回退请使用升级前备份。

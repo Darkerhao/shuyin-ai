@@ -30,6 +30,24 @@ impl Database {
                     if !draft.content.is_object() {
                         return Err("视频草稿格式无效。".into());
                     }
+                    if let Some(config) = draft.content.get("staticConfig").filter(|v| !v.is_null())
+                    {
+                        if !job.plan.is_static() {
+                            return Err("动画任务不能暂存静态设置。".into());
+                        }
+                        let config: crate::video::StaticVideoConfig =
+                            serde_json::from_value(config.clone())
+                                .map_err(|_| "静态图文草稿格式无效。")?;
+                        if !config.background.asset_id.is_empty() {
+                            super::super::chapters::asset_scope(
+                                c,
+                                &job.project_id,
+                                &config.background.asset_id,
+                                job.chapter_id.as_deref(),
+                                true,
+                            )?;
+                        }
+                    }
                     draft.updated_at = c
                         .query_row(&format!("SELECT {NOW}"), [], |r| r.get(0))
                         .map_err(|e| e.to_string())?;
@@ -146,6 +164,8 @@ mod tests {
         let (dir, db, input) = super::super::tests::fixture();
         let second = db
             .create_video_job(StartVideoInput {
+                mode: crate::video::animation_mode(),
+                static_config: None,
                 chapter_id: None,
 
                 project_id: input.project_id.clone(),

@@ -48,6 +48,22 @@ fn read_image_file(path: &Path) -> Result<VideoImageSnapshot, String> {
     })
 }
 
+fn freeze_static_background(
+    c: &Connection,
+    project: &str,
+    chapter_id: Option<&str>,
+    config: &mut crate::video::StaticVideoConfig,
+) -> Result<(), String> {
+    config.validate()?;
+    super::chapters::asset_scope(c, project, &config.background.asset_id, chapter_id, true)?;
+    let sha256 = read_image(c, project, &config.background.asset_id)?.sha256;
+    if !config.background.sha256.is_empty() && config.background.sha256 != sha256 {
+        return Err("背景图内容已变化，请重新选择图片后保存。".into());
+    }
+    config.background.sha256 = sha256;
+    Ok(())
+}
+
 const COLUMNS: &str = "id,project_id,audio_asset_id,source_subtitle_id,provider_id,status,stage,run_id,plan_json,error,subtitle_asset_id,video_asset_id,created_at,updated_at,json_extract(editor_draft_json,'$.updatedAt'),chapter_id";
 
 #[derive(Debug, Clone, Serialize)]
@@ -75,6 +91,10 @@ pub struct VideoJob {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartVideoInput {
+    #[serde(default = "crate::video::animation_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub static_config: Option<crate::video::StaticVideoConfig>,
     pub project_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapter_id: Option<String>,
@@ -186,6 +206,30 @@ impl Database {
             Ok(snapshots)
         })
     }
+    pub fn static_video_background(
+        &self,
+        job: &VideoJob,
+    ) -> Result<Option<VideoImageSnapshot>, String> {
+        job.plan.validate_mode()?;
+        let Some(config) = &job.plan.static_config else {
+            return Ok(None);
+        };
+        self.with_connection(|c| {
+            super::chapters::asset_scope(
+                c,
+                &job.project_id,
+                &config.background.asset_id,
+                job.chapter_id.as_deref(),
+                true,
+            )?;
+            let snapshot = read_image(c, &job.project_id, &config.background.asset_id)?;
+            if snapshot.sha256 != config.background.sha256 {
+                return Err("背景图内容已变化，请重新选择并保存设置。".into());
+            }
+            Ok(Some(snapshot))
+        })
+    }
+
     pub fn video_settings(&self) -> Result<VideoSettings, String> {
         self.with_connection(|c| {
             let raw: Option<String> = c
@@ -313,8 +357,10 @@ impl Database {
                 let path = asset_path(&tx, &book.id, id, "subtitle")?;
                 if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("srt")) { return Err("原声字幕请使用 SRT 格式。".into()); }
             }
-            let provider = super::ai::provider(&tx, &input.provider_id)?;
-            if provider.input.model_kind != "text" || !provider.input.is_enabled { return Err("请选择已启用的文本模型生成分镜。".into()); }
+            if input.mode != "static" {
+                let provider = super::ai::provider(&tx, &input.provider_id)?;
+                if provider.input.model_kind != "text" || !provider.input.is_enabled { return Err("请选择已启用的文本模型生成分镜。".into()); }
+            }
             let id = projects::new_id(&tx)?;
             let theme = input.theme.as_deref().unwrap_or("classic");
             validate_theme(theme)?;
@@ -322,12 +368,17 @@ impl Database {
                 let image = super::ai::provider(&tx,id)?;
                 if theme != "ink" || image.input.model_kind != "image" || !image.input.is_enabled { return Err("水墨视频请选择已启用的图片模型。".into()); }
             }
-            let mut plan = VideoPlan { title: book.input.title, theme: theme.into(), image_provider_id: input.image_provider_id, ..Default::default() };
+            let mut plan = VideoPlan { mode: input.mode, static_config: input.static_config, title: book.input.title, theme: theme.into(), image_provider_id: input.image_provider_id, ..Default::default() };
+            plan.validate_mode()?;
+            if let Some(config) = &mut plan.static_config {
+                freeze_static_background(&tx, &book.id, input.chapter_id.as_deref(), config)?;
+            }
+            let provider_id = if plan.is_static() { None } else { Some(input.provider_id.as_str()) };
             if let Some(binding) = binding {
                 plan.audio_sha256 = tx.query_row("SELECT a.output_sha256 FROM automation_runs r JOIN audio_jobs a ON a.id=r.audio_job_id WHERE r.id=?1 AND a.asset_id=?2 AND a.status='succeeded'",params![binding.id,input.audio_asset_id],|row|row.get::<_,String>(0)).map_err(|_|"自动视频缺少对应音频的归档摘要。")?;
                 if plan.audio_sha256.is_empty() { return Err("自动视频缺少音频摘要。".into()); }
             }
-            tx.execute(&format!("INSERT INTO video_jobs(id,project_id,audio_asset_id,source_subtitle_id,provider_id,status,stage,plan_json,created_at,updated_at,chapter_id) VALUES(?1,?2,?3,?4,?5,'draft','preparing',?6,{NOW},{NOW},?7)"), params![id, book.id, input.audio_asset_id, input.subtitle_asset_id, input.provider_id, serde_json::to_string(&plan).map_err(|e| e.to_string())?,input.chapter_id]).map_err(|e| e.to_string())?;
+            tx.execute(&format!("INSERT INTO video_jobs(id,project_id,audio_asset_id,source_subtitle_id,provider_id,status,stage,plan_json,created_at,updated_at,chapter_id) VALUES(?1,?2,?3,?4,?5,'draft','preparing',?6,{NOW},{NOW},?7)"), params![id, book.id, input.audio_asset_id, input.subtitle_asset_id, provider_id, serde_json::to_string(&plan).map_err(|e| e.to_string())?,input.chapter_id]).map_err(|e| e.to_string())?;
             let job = get(&tx, &id)?;
             if let Some(binding) = binding { super::automation::bind(&tx,binding,&input.project_id,&id)?; }
             tx.commit().map_err(|e| e.to_string())?;
@@ -369,7 +420,7 @@ impl Database {
             if matches!(job.status.as_str(), "running" | "succeeded") { return Err("该视频已完成或正在执行。".into()); }
             work.window(&job.plan)?;
             if let Some(id) = provider_id {
-                if !matches!(work, VideoWork::Prepare | VideoWork::Transcript) { return Err("仅准备字幕与分镜时可更换文本模型。".into()); }
+                if !matches!(work, VideoWork::Prepare | VideoWork::Transcript | VideoWork::Proofread) { return Err("仅准备字幕与分镜时可更换文本模型。".into()); }
                 let provider = super::ai::provider(&tx, id)?;
                 if provider.input.model_kind != "text" || !provider.input.is_enabled { return Err("请选择已启用的文本模型生成分镜。".into()); }
                 if let Some(run) = &mut recovery {
@@ -436,12 +487,32 @@ impl Database {
         &self,
         id: &str,
         cues: Vec<Cue>,
+        scenes: Vec<Scene>,
+    ) -> Result<(), String> {
+        self.edit_video_plan_with_static(id, cues, scenes, None)
+    }
+
+    pub fn edit_video_plan_with_static(
+        &self,
+        id: &str,
+        cues: Vec<Cue>,
         mut scenes: Vec<Scene>,
+        static_config: Option<crate::video::StaticVideoConfig>,
     ) -> Result<(), String> {
         self.with_connection(|c| {
             let mut job = get(c, id)?;
             if matches!(job.status.as_str(), "running" | "succeeded") { return Err("执行中或已完成的视频不能改写。".into()); }
             validate_cues(&cues, job.plan.duration)?;
+            if let Some(config) = static_config {
+                if !job.plan.is_static() { return Err("动画任务不能保存静态图文设置。".into()); }
+                job.plan.static_config = Some(config);
+            }
+            if job.plan.is_static() {
+                if !scenes.is_empty() { return Err("静态图文不使用分镜。".into()); }
+                let config = job.plan.static_config.as_mut().ok_or("静态图文设置缺失。")?;
+                freeze_static_background(c, &job.project_id, job.chapter_id.as_deref(), config)?;
+            }
+            job.plan.validate_mode()?;
             if job.plan.image_provider_id.is_some() && cues != job.plan.cues {
                 scenes.clear();
             }
@@ -469,9 +540,10 @@ impl Database {
                 }
                 image.sha256.clone_from(&snapshots[&image.asset_id].sha256);
             }
-            if cues != job.plan.cues || scenes.is_empty() { job.plan.subtitle_review = None; }
+            if cues != job.plan.cues || (!job.plan.is_static() && scenes.is_empty()) { job.plan.subtitle_review = None; }
             job.plan.cues = cues; job.plan.scenes = scenes;
-            c.execute(&format!("UPDATE video_jobs SET plan_json=?1,editor_draft_json=NULL,status='awaiting_confirmation',stage='storyboard',updated_at={NOW} WHERE id=?2"), params![serde_json::to_string(&job.plan).map_err(|e| e.to_string())?, id]).map_err(|e| e.to_string())?;
+            let stage = if job.plan.is_static() { "layout_ready" } else { "storyboard" };
+            c.execute(&format!("UPDATE video_jobs SET plan_json=?1,editor_draft_json=NULL,status='awaiting_confirmation',stage=?3,updated_at={NOW} WHERE id=?2"), params![serde_json::to_string(&job.plan).map_err(|e| e.to_string())?, id, stage]).map_err(|e| e.to_string())?;
             Ok(())
         })
     }
@@ -556,6 +628,8 @@ pub(crate) mod tests {
             dir,
             db,
             StartVideoInput {
+                mode: crate::video::animation_mode(),
+                static_config: None,
                 chapter_id: None,
 
                 project_id: book.id,
@@ -566,6 +640,111 @@ pub(crate) mod tests {
                 image_provider_id: None,
             },
         )
+    }
+
+    #[test]
+    fn static_jobs_need_no_model_preserve_settings_and_protect_background() {
+        let (dir, db, mut input) = fixture();
+        let image = dir.path().join("background.png");
+        std::fs::write(&image, crate::ai::images::test_png()).unwrap();
+        let asset = db
+            .import_video_image(&input.project_id, image.to_str().unwrap(), None)
+            .unwrap();
+        input.mode = "static".into();
+        input.provider_id.clear();
+        input.static_config = Some(serde_json::from_value(serde_json::json!({"background":{"assetId":asset,"fit":"cover"},"subtitle":{"fontSize":120,"position":"center"}})).unwrap());
+        let job = db.create_video_job(input).unwrap();
+        assert!(job.provider_id.is_none());
+        assert!(job.plan.scenes.is_empty());
+        assert_eq!(
+            job.plan
+                .static_config
+                .as_ref()
+                .unwrap()
+                .background
+                .sha256
+                .len(),
+            64
+        );
+        assert!(db.unlink_asset(&asset).is_err());
+        assert_eq!(
+            db.static_video_background(&job).unwrap().unwrap().bytes,
+            crate::ai::images::test_png()
+        );
+        let mut active = db
+            .claim_video_job(&job.id, VideoWork::Prepare, None)
+            .unwrap();
+        active.plan.duration = 90.0;
+        active.plan.cues = vec![Cue {
+            start: 5.0,
+            end: 9.0,
+            text: "静态字幕".into(),
+        }];
+        db.save_video_progress(&job.id, active.run_id, &active.plan, "layout_ready")
+            .unwrap();
+        db.end_video_job(&job.id, active.run_id, "awaiting_confirmation", "")
+            .unwrap();
+        let mut config = job.plan.static_config.clone().unwrap();
+        config.subtitle.font_size = 100;
+        db.edit_video_plan_with_static(&job.id, active.plan.cues.clone(), vec![], Some(config))
+            .unwrap();
+        let saved = db.video_job(&job.id).unwrap();
+        assert_eq!(saved.stage, "layout_ready");
+        assert_eq!(
+            saved
+                .plan
+                .static_config
+                .as_ref()
+                .unwrap()
+                .subtitle
+                .font_size,
+            100
+        );
+        assert!(VideoWork::Render.window(&saved.plan).is_ok());
+        let backup = db
+            .create_full_backup(dir.path().to_str().unwrap(), false)
+            .unwrap();
+        db.restore_full_backup(&backup.manifest_path, dir.path().to_str().unwrap())
+            .unwrap();
+        std::fs::rename(&image, image.with_extension("original.png")).unwrap();
+        let recovered = db.video_job(&job.id).unwrap();
+        assert_eq!(
+            serde_json::to_value(&recovered.plan).unwrap(),
+            serde_json::to_value(&saved.plan).unwrap()
+        );
+        assert!(db.static_video_background(&recovered).unwrap().is_some());
+        let current = db
+            .video_asset_path(&job.project_id, &asset, "image")
+            .unwrap();
+        std::fs::write(current, crate::ai::images::test_jpeg()).unwrap();
+        assert!(db.static_video_background(&recovered).is_err());
+        assert!(db
+            .edit_video_plan_with_static(
+                &job.id,
+                recovered.plan.cues.clone(),
+                vec![],
+                recovered.plan.static_config.clone(),
+            )
+            .unwrap_err()
+            .contains("背景图内容已变化"));
+        assert_eq!(
+            db.video_job(&job.id).unwrap().plan.static_config,
+            recovered.plan.static_config,
+            "Saving subtitle settings must not silently adopt a changed image."
+        );
+    }
+
+    #[test]
+    fn static_config_rejects_bad_size_and_missing_assets() {
+        let (_dir, db, mut input) = fixture();
+        let mut config: crate::video::StaticVideoConfig = serde_json::from_value(serde_json::json!({"background":{"assetId":"missing","fit":"cover"},"subtitle":{"fontSize":121,"position":"bottom"}})).unwrap();
+        assert!(config.validate().is_err());
+        config.subtitle.font_size = 72;
+        config.validate().unwrap();
+        input.mode = "static".into();
+        input.provider_id.clear();
+        input.static_config = Some(config);
+        assert!(db.create_video_job(input).is_err());
     }
 
     fn alternative_models(db: &Database) {
@@ -732,6 +911,8 @@ pub(crate) mod tests {
         let (_dir, db, input) = fixture();
         alternative_models(&db);
         let second = StartVideoInput {
+            mode: crate::video::animation_mode(),
+            static_config: None,
             chapter_id: None,
 
             project_id: input.project_id.clone(),
@@ -904,6 +1085,8 @@ pub(crate) mod tests {
     fn video_job_rejects_foreign_assets_and_runs_only_once() {
         let (_dir, db, input) = fixture();
         let mut bad = StartVideoInput {
+            mode: crate::video::animation_mode(),
+            static_config: None,
             chapter_id: None,
 
             project_id: input.project_id.clone(),
@@ -915,6 +1098,8 @@ pub(crate) mod tests {
         };
         assert!(db.create_video_job(bad).is_err());
         bad = StartVideoInput {
+            mode: crate::video::animation_mode(),
+            static_config: None,
             chapter_id: None,
 
             project_id: input.project_id.clone(),
@@ -1209,6 +1394,7 @@ pub(crate) mod tests {
             .claim_video_job(
                 &job.id,
                 VideoWork::Preview(PreviewRequest {
+                    first_cue: None,
                     first_scene: 0,
                     seconds: 30,
                 }),
