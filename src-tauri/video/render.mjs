@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { assertNodeRuntime, enginePackage, videoStyle, readVideoStyle, sceneKits, videoBrowserArgs } from './runtime.mjs';
+import { renderStaticVideo } from './static-video.mjs';
 export { assertNodeRuntime } from './runtime.mjs';
 
 const catalog = JSON.parse(fs.readFileSync(new URL('./visual-catalog.json', import.meta.url), 'utf8'));
@@ -294,13 +295,24 @@ async function main(inputFile, outputFile) {
   const report = (phase, counts = {}) => {
     writeProgress(progressFile, { stage: range ? 'previewing' : 'rendering', phase, updatedAt: Date.now(), ...counts });
   };
-  const encode = async (phase, args) => {
+  const encode = async (phase, args, cwd = episode) => {
     report(phase, { completed: 0, total: duration, unit: 'seconds' });
-    await run(FFMPEG, ['-progress', 'pipe:1', '-stats_period', '1', '-nostats', ...args], episode, encodingProgress(duration, counts => report(phase, counts)));
+    await run(FFMPEG, ['-progress', 'pipe:1', '-stats_period', '1', '-nostats', ...args], cwd, encodingProgress(duration, counts => report(phase, counts)));
     report(phase, { completed: duration, total: duration, unit: 'seconds' });
   };
   report('checking_layout');
   if (Math.abs(metadata.duration - plan.duration) > 0.15) throw new Error('The audio duration changed. Create a new video task.');
+  if (plan.mode === 'static') {
+    const picture = await renderStaticVideo({ plan, range, background: input.background, engine, directory: path.dirname(inputFile), findChrome, encode, report });
+    const video = path.join(path.dirname(inputFile), 'video.mp4');
+    await muxVideoAudio(FFMPEG, { video: picture, audio: input.audioPath, output: video, duration: plan.duration, range }, report);
+    report('checking_video');
+    const output = probe(video);
+    if (output.width !== 1920 || output.height !== 1080 || Math.abs(output.duration - duration) > 0.2) throw new Error('Rendered video metadata does not match the audio.');
+    if (range) output.preview = { ...range, signature: input.signature, scenes: [] };
+    fs.writeFileSync(outputFile, JSON.stringify(output), { flag: 'wx' });
+    return;
+  }
   const styleSource = readVideoStyle(engine, plan.theme);
   const key = createHash('sha256').update(JSON.stringify({ plan, range })).update(engine).update(styleSource).update(fs.readFileSync(fileURLToPath(import.meta.url))).update(visuals).update(JSON.stringify(catalog)).digest('hex').slice(0, 24);
   const episode = input.cacheRoot ? path.join(path.resolve(input.cacheRoot), key) : path.join(path.dirname(inputFile), 'episode');

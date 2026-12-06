@@ -6,9 +6,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import AppIcon from '../../components/AppIcon.vue'
 import { checkEnvironment } from '../../services/video'
 import { errorMessage } from '../../services/verification'
-import type { VideoEnvironmentItem, VideoEnvironmentReport, VideoSettings } from '../../types/video'
+import type { VideoMode, VideoEnvironmentItem, VideoEnvironmentReport, VideoSettings } from '../../types/video'
 
-const props = defineProps<{ settings: VideoSettings; hasSubtitles: boolean; disabled: boolean }>()
+const props = defineProps<{ settings: VideoSettings; videoMode?: VideoMode; hasSubtitles: boolean; disabled: boolean }>()
 const emit = defineEmits<{ working: [value: boolean]; apply: [settings: VideoSettings]; choose: [key: keyof VideoSettings] }>()
 const mode = ref('transcription')
 const report = ref<VideoEnvironmentReport>()
@@ -19,11 +19,11 @@ const fields: Partial<Record<VideoEnvironmentItem['id'], keyof VideoSettings>> =
 const failures = computed(() => report.value?.items.filter(item => item.status === 'error').length ?? 0)
 const canApply = computed(() => report.value && Object.entries(report.value.settings).some(([key, value]) => !props.settings[key as keyof VideoSettings] && value))
 watch(() => props.hasSubtitles, value => { mode.value = value ? 'existing' : 'transcription' }, { immediate: true })
-watch([() => props.settings, mode], () => { report.value = undefined; error.value = '' }, { deep: true })
+watch([() => props.settings, () => props.videoMode, mode], () => { report.value = undefined; error.value = '' }, { deep: true })
 async function check() {
   if (checking.value || props.disabled) return
   checking.value = true; emit('working', true); error.value = ''; report.value = undefined
-  try { report.value = await checkEnvironment({ ...props.settings }, mode.value === 'transcription') }
+  try { report.value = await (props.videoMode === 'static' ? checkEnvironment({ ...props.settings }, mode.value === 'transcription', 'static') : checkEnvironment({ ...props.settings }, mode.value === 'transcription')) }
   catch (cause) { error.value = errorMessage(cause) }
   finally { checking.value = false; emit('working', false) }
 }

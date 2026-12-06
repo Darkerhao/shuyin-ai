@@ -2,24 +2,25 @@
 import { Progress } from '@/components/ui/progress'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AppIcon from '../../components/AppIcon.vue'
-import { videoStages, videoStatuses, type VideoJob } from '../../types/video'
+import { videoStages, videoStatusLabel, type VideoJob } from '../../types/video'
 
 const props = defineProps<{ job: VideoJob; syncError?: string }>()
 const now = ref(Date.now())
 let clock: ReturnType<typeof globalThis.setInterval> | undefined
 const active = computed(() => props.job.status === 'running')
-const stateLabel = computed(() => props.job.stage === 'transcript_ready' && props.job.status === 'draft' ? '字幕已就绪' : videoStatuses[props.job.status])
+const staticMode = computed(() => props.job.plan.mode === 'static')
+const stateLabel = computed(() => props.job.stage === 'transcript_ready' && props.job.status === 'draft' ? '字幕已就绪' : videoStatusLabel(props.job))
 const progress = computed(() => active.value && props.job.progress?.stage === props.job.stage ? props.job.progress : null)
 const rendering = computed(() => active.value && ['rendering', 'previewing'].includes(props.job.stage))
-const renderSteps = [
-  { phase: 'rendering_frames', label: '绘制画面', unit: 'frames' },
+const renderSteps = computed(() => [
+  ...(!staticMode.value ? [{ phase: 'rendering_frames', label: '绘制画面', unit: 'frames' }] : []),
   { phase: 'preparing_subtitles', label: '准备字幕', unit: 'cues' },
   { phase: 'rendering_subtitles', label: '合成字幕', unit: 'seconds' },
   { phase: 'muxing_audio', label: '合入原声', unit: 'seconds' },
-]
+])
 const audioPhases: Record<string, string> = { measuring_audio: '分析', normalizing_audio: '调整', checking_audio: '核对' }
-const renderStep = computed(() => progress.value?.phase === 'checking_video' ? renderSteps.length : renderSteps.findIndex(item => item.phase === (audioPhases[progress.value?.phase ?? ''] ? 'muxing_audio' : progress.value?.phase)))
-const steps = computed(() => props.job.plan.imageProviderId
+const renderStep = computed(() => progress.value?.phase === 'checking_video' ? renderSteps.value.length : renderSteps.value.findIndex(item => item.phase === (audioPhases[progress.value?.phase ?? ''] ? 'muxing_audio' : progress.value?.phase)))
+const steps = computed(() => staticMode.value ? ['原声字幕', '背景与样式', '确认字幕', '合成视频', '成片归档'] : props.job.plan.imageProviderId
   ? ['原声字幕', '细致水墨画', '确认画面', '合成原声字幕', '成片归档']
   : ['原声字幕', '动画分镜', '确认分镜', '画面渲染', '成片归档'])
 const step = computed(() => {
@@ -32,7 +33,7 @@ const painted = computed(() => props.job.plan.scenes.filter(scene => scene.paint
 const reviewed = computed(() => props.job.plan.subtitleReview?.completed ?? 0)
 const percent = computed(() => {
   const p = progress.value
-  const measured = p && rendering.value && ((audioPhases[p.phase] && p.unit === 'seconds') || renderSteps.some(item => item.phase === p.phase && (p.phase === 'rendering_frames' || item.unit === p.unit)))
+  const measured = p && rendering.value && ((audioPhases[p.phase] && p.unit === 'seconds') || renderSteps.value.some(item => item.phase === p.phase && (p.phase === 'rendering_frames' || item.unit === p.unit)))
   if (p && p.total > 0 && (props.job.stage === 'transcribing' || measured)) return Math.min(100, Math.max(0, Math.floor(p.completed / p.total * 100)))
   if (props.job.stage === 'storyboard' && props.job.plan.cues.length) return Math.min(100, Math.floor(covered.value / props.job.plan.cues.length * 100))
   if (props.job.stage === 'painting' && props.job.plan.scenes.length) return Math.floor(painted.value / props.job.plan.scenes.length * 100)
@@ -57,6 +58,17 @@ const phaseCopy: Record<string, [string, string]> = {
 }
 const copy = computed<[string, string]>(() => {
   const job = props.job
+  if (staticMode.value) {
+    if (job.status === 'awaiting_confirmation') return job.preview
+      ? ['试片已就绪，完整视频尚未生成', '检查背景、字号与原声同步；修改后重新试片，再生成完整视频。']
+      : ['字幕与画面设置已就绪', '检查字幕和背景，调整字号与位置后即可生成试片或完整视频，无需分镜。']
+    if (job.status === 'failed') return ['这一步没有完成', `停在「${videoStages[job.stage] || job.stage}」。已保存的字幕与画面设置保留，可检查原因后继续。`]
+    if (job.status === 'cancelled') return ['制作已停止', '已保存的字幕与画面设置保留，可继续准备或重新生成。']
+    if (job.stage === 'transcribing' && job.sourceSubtitleId) return ['正在读取已有字幕', '校验字幕时间码，完成后即可调整背景与字号，不调用分镜模型。']
+    if (job.stage === 'rendering' && !progress.value?.phase) return ['正在准备静态画面', '检查背景与全部字幕排版，然后合成视频和原声。']
+    if (progress.value?.phase === 'checking_layout') return ['正在检查字幕排版', '使用实际字体检查全部字幕是否能放入两行，字号不会自动缩小。']
+    if (progress.value?.phase === 'finalizing_subtitles') return ['正在整理字幕时间轴', '保存字幕后即可确认背景和字号；AI 校对由你主动选择。']
+  }
   if (job.stage === 'transcript_ready' && job.status === 'draft') return ['字幕校对已完成', '自动流程将先校核发布材料、导出三尺寸封面，再继续本任务生成分镜，无需重复识别音频。']
   if (job.status === 'awaiting_confirmation' && job.preview) return ['试片已就绪，完整视频尚未生成', '请播放片段并检查分镜；修改后重新试片，最后再确认完整视频。']
   if (job.status === 'awaiting_confirmation' && job.plan.imageProviderId) return painted.value === job.plan.scenes.length && painted.value > 0
@@ -233,7 +245,10 @@ onBeforeUnmount(() => { if (clock) globalThis.clearInterval(clock) })
         <div class="output-metric">
           <strong>{{ cueCount || '待识别' }}<small v-if="cueCount"> 条</small></strong><span>{{ progress?.cueCount ? '已识别字幕' : '已保存字幕' }}</span>
         </div>
-        <div class="output-metric">
+        <div
+          v-if="!staticMode"
+          class="output-metric"
+        >
           <strong>{{ job.plan.scenes.length || '待编排' }}<small v-if="job.plan.scenes.length"> 镜</small></strong><span>已保存分镜</span>
         </div>
       </div>

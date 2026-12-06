@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 静态图文视频（2026-12-06）
+
+`VideoPlan.mode` 缺省 `animation`，静态配置保存在同一计划的 `staticConfig`。复用视频运行锁、代次、字幕服务和素材事务；静态准备跳过自动模型调用，`layout_ready` 等待确认，主动校对使用 `VideoWork::Proofread`。`static-video.mjs` 使用现有浏览器和霞鹜文楷把固定背景／字幕生成图片，经 FFmpeg 按绝对 24fps 边界合成，复用 `muxVideoAudio`。背景摘要变化拒绝保存和渲染；试片和成片均检查全部字幕能否按指定字号排入两行。静态环境不要求主题文件或 WebGL2。详见[设计](STATIC-SUBTITLE-VIDEO-DESIGN.md)和[验证](STATIC-SUBTITLE-VIDEO-VERIFICATION.md)。
+
 ## 一键生成正式讲稿与长稿配音（2026-11-30）
 
 采用 publishing-v13 与 publishing-revision-v12，新增 narrationScript 字符串，复用 WritingContent、流式预览、版本历史和按项调整。完整生成必填且不超过30000字；旧版本缺省为空。音频制作显示正式讲稿，空配音草稿自动带入，有稿时主动确认替换。NotebookLM 仍使用 audioPrompt，后置内容校核不能改写讲稿。创作请求超时调整为15分钟，CPU配音工作时限36小时，不再以2小时音轨时长拒绝合法成品；按段220字和单段异常音轨保护保持。长文本使用紧凑的不可变字符串存储，JSON协议不变。

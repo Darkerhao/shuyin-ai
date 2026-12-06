@@ -75,7 +75,7 @@ pub async fn start_automation(
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = handle.state::<Database>();
-        let report = crate::video::environment::inspect(&database, settings, true)?;
+        let report = crate::video::environment::inspect(&database, settings, true, "animation")?;
         report.require_ready()?;
         database.save_video_settings(&report.settings)
     })
@@ -400,6 +400,8 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                         database.audio_job(run.audio_job_id.as_deref().ok_or("缺少音频任务。")?)?;
                     database.create_bound_video_job(
                         StartVideoInput {
+                            mode: crate::video::animation_mode(),
+                            static_config: None,
                             chapter_id: run.chapter_id.clone(),
                             project_id: run.project_id.clone(),
                             audio_asset_id: audio.asset_id.ok_or("音频尚未归档。")?,

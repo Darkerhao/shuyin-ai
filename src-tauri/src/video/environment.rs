@@ -41,7 +41,7 @@ impl EnvironmentReport {
         let failures: Vec<_> = self
             .items
             .iter()
-            .filter(|item| item.status != "ok")
+            .filter(|item| item.status == "error")
             .map(|item| format!("{}：{}", item.id, item.detail))
             .collect();
         if failures.is_empty() {
@@ -152,7 +152,11 @@ pub fn inspect(
     database: &Database,
     mut settings: VideoSettings,
     needs_transcription: bool,
+    mode: &str,
 ) -> Result<EnvironmentReport, String> {
+    if !matches!(mode, "animation" | "static") {
+        return Err("视频制作方式无效。".into());
+    }
     if !cfg!(target_os = "windows") {
         return Err("视频环境检查目前支持 Windows。".into());
     }
@@ -178,7 +182,7 @@ pub fn inspect(
         "runtime.mjs",
         &settings.node_path,
         include_bytes!("../../video/runtime.mjs"),
-        serde_json::json!({"engineRoot":settings.engine_root}),
+        serde_json::json!({"engineRoot":settings.engine_root,"mode":mode}),
     ) {
         Ok(items) => items,
         Err(error) => {

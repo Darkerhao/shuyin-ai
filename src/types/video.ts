@@ -41,7 +41,15 @@ export interface VideoSubtitleReview {
   promptVersion: string; completed: number
   reference: { book: string; author: string; opening: string; ending: string }
 }
-export interface VideoPlan { title: string; audioSha256: string; duration: number; cues: VideoCue[]; scenes: VideoScene[]; theme?: VideoTheme; imageProviderId?: string; subtitleReview?: VideoSubtitleReview }
+export type VideoMode = 'animation' | 'static'
+export interface StaticVideoConfig {
+  background: { assetId: string; sha256: string; fit: 'cover' | 'contain' }
+  subtitle: { fontSize: number; position: 'bottom' | 'center' }
+}
+export const emptyStaticConfig = (): StaticVideoConfig => ({ background: { assetId: '', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' } })
+export const videoModeLabel = (plan: VideoPlan) => plan.mode === 'static' ? '静态图文' : videoThemeLabel(plan.theme)
+export const videoStatusLabel = (job: VideoJob) => job.plan.mode === 'static' && job.status === 'awaiting_confirmation' ? '等待确认画面与字幕' : videoStatuses[job.status]
+export interface VideoPlan { mode?: VideoMode; staticConfig?: StaticVideoConfig; title: string; audioSha256: string; duration: number; cues: VideoCue[]; scenes: VideoScene[]; theme?: VideoTheme; imageProviderId?: string; subtitleReview?: VideoSubtitleReview }
 export interface VideoProgress {
   startedAt: number; stage: string; phase: string; completed: number; total: number
   cueCount: number; preview: VideoCue[]
@@ -59,4 +67,4 @@ export interface VideoJob {
   draftUpdatedAt?: string | null
 }
 export const videoStatuses: Record<VideoJob['status'], string> = { draft: '待开始', running: '制作中', awaiting_confirmation: '等待确认分镜', succeeded: '成片已保存', failed: '处理失败', cancelled: '已停止' }
-export const videoStages: Record<string, string> = { preparing: '检查音频与运行环境', transcribing: '识别原声字幕', proofreading: 'AI 校对原声字幕', transcript_ready: '字幕已就绪，自动流程正在准备文案和封面', storyboard: '生成分镜', painting: '逐镜绘制精细水墨画作', previewing: '渲染原声试片', rendering: '绘制画面与合入原声', validating: '校验成片并归档', complete: '制作完成' }
+export const videoStages: Record<string, string> = { layout_ready: '画面与字幕待确认', preparing: '检查音频与运行环境', transcribing: '识别原声字幕', proofreading: 'AI 校对原声字幕', transcript_ready: '字幕已就绪，自动流程正在准备文案和封面', storyboard: '生成分镜', painting: '逐镜绘制精细水墨画作', previewing: '渲染原声试片', rendering: '绘制画面与合入原声', validating: '校验成片并归档', complete: '制作完成' }

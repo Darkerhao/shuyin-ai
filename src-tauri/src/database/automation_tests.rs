@@ -844,6 +844,7 @@ fn automation_video_local_recovery_rejects_conflicts_without_changing_state() {
             "paused",
             "storyboard",
             VideoWork::Preview(crate::video::PreviewRequest {
+                first_cue: None,
                 first_scene: 0,
                 seconds: 30,
             }),
@@ -1857,6 +1858,8 @@ fn transcript_fixture_with_theme(
     let video = database
         .create_bound_video_job(
             video::StartVideoInput {
+                mode: crate::video::animation_mode(),
+                static_config: None,
                 chapter_id: run.chapter_id.clone(),
 
                 project_id: run.project_id.clone(),

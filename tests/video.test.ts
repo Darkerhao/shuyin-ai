@@ -10,13 +10,13 @@ import { loadWaveform } from '../src/services/audioWaveform'
 import { emptyProject } from '../src/types/project'
 import { emptyProvider } from '../src/types/ai'
 import { answerConfirmation, chooseSelect, mockResizeObserver, openSelect } from './ui'
-import { videoThemes, themeObjects, themeActions, type VideoJob } from '../src/types/video'
+import { emptyStaticConfig, videoThemes, themeObjects, themeActions, type VideoJob } from '../src/types/video'
 import VideoSceneRevision from '../src/modules/video/VideoSceneRevision.vue'
 import VideoSubtitleEditor from '../src/modules/video/VideoSubtitleEditor.vue'
 import * as drafts from '../src/services/drafts'
 vi.mock('../src/services/drafts', () => ({ readDraft: vi.fn(), saveDraft: vi.fn() }))
-vi.mock('../src/services/video', () => ({ originalCues: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), checkEnvironment: vi.fn(), listJobs: vi.fn(), startJob: vi.fn(), continueJob: vi.fn(), previewJob: vi.fn(), previewSource: vi.fn(), cancelJob: vi.fn(), savePlan: vi.fn(), subtitles: vi.fn(), exportSubtitles: vi.fn(), chooseRuntimePath: vi.fn(), chooseImage: vi.fn(), importImage: vi.fn(), readImage: vi.fn(), startIllustration: vi.fn(), executeIllustration: vi.fn() }))
-vi.mock('../src/services/projects', () => ({ isDesktop: () => true, getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), listAssets: vi.fn(), mediaSource: vi.fn(), openAsset: vi.fn(), openProjectDirectory: vi.fn() }))
+vi.mock('../src/services/video', () => ({ originalCues: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), checkEnvironment: vi.fn(), listJobs: vi.fn(), startJob: vi.fn(), continueJob: vi.fn(), previewJob: vi.fn(), previewSource: vi.fn(), cancelJob: vi.fn(), savePlan: vi.fn(), subtitles: vi.fn(), exportSubtitles: vi.fn(), chooseRuntimePath: vi.fn(), chooseSubtitle: vi.fn(), chooseImage: vi.fn(), importImage: vi.fn(), readImage: vi.fn(), startIllustration: vi.fn(), executeIllustration: vi.fn() }))
+vi.mock('../src/services/projects', () => ({ isDesktop: () => true, getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), linkAsset: vi.fn(), listAssets: vi.fn(), mediaSource: vi.fn(), openAsset: vi.fn(), openProjectDirectory: vi.fn() }))
 vi.mock('../src/services/ai', () => ({ listProviders: vi.fn() }))
 vi.mock('../src/services/audioWaveform', () => ({ loadWaveform: vi.fn().mockResolvedValue([.2, .6, .8, .1]) }))
 const job: VideoJob = { id: 'j1', projectId: 'p1', audioAssetId: 'a1', sourceSubtitleId: null, providerId: 'm1', status: 'awaiting_confirmation', stage: 'storyboard', runId: 1, plan: { title: '原书', audioSha256: 'hash', duration: 8, cues: [{ start: 0, end: 7, text: '原声字幕' }], scenes: [{ first: 0, last: 0, kind: 'opening', title: '观点', beats: [{ cue: 0, object: 'book', action: 'draw', label: '一本书' }] }] }, error: '', subtitleAssetId: 's1', videoAssetId: null, createdAt: '', updatedAt: '' }
@@ -48,6 +48,83 @@ async function render(onStoryboardUpdate?: () => void, openSetup = true) {
   }
   return wrapper
 }
+function staticJob(): VideoJob {
+  return { ...structuredClone(job), providerId: null, stage: 'layout_ready', plan: { ...structuredClone(job.plan), mode: 'static', scenes: [], staticConfig: { ...emptyStaticConfig(), background: { assetId: 'im1', sha256: 'a'.repeat(64), fit: 'cover' } } } }
+}
+async function staticAssets() {
+  const audio = (await projects.listAssets('p1'))[0]!
+  vi.mocked(projects.listAssets).mockResolvedValue([audio, { ...audio, id: 'im1', assetType: 'image', filePath: 'D:/背景.png', originalName: '背景.png' }, { ...audio, id: 's1', assetType: 'subtitle', filePath: 'D:/字幕.srt', originalName: '字幕.srt' }])
+  vi.mocked(api.readImage).mockResolvedValue(new ArrayBuffer(8))
+  vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:static-image' }; static revokeObjectURL() {} })
+}
+it('creates a static video from existing audio, image and SRT without any model', async () => {
+  await staticAssets()
+  vi.mocked(ai.listProviders).mockResolvedValue([])
+  vi.mocked(api.listJobs).mockResolvedValue([])
+  vi.mocked(api.startJob).mockResolvedValue({ ...staticJob(), status: 'running', stage: 'preparing' })
+  const wrapper = await render()
+  await chooseSelect(wrapper, '#video-mode', '静态图文')
+  await chooseSelect(wrapper, '#new-static-background', '背景.png')
+  await chooseSelect(wrapper, '#video-subtitle-source', '字幕.srt')
+  const button = wrapper.findAll('button').find(button => button.text() === '准备字幕')!
+  expect(button.attributes('disabled')).toBeUndefined()
+  await button.trigger('click'); await flushPromises()
+  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', '', 's1', null, 'classic', expect.objectContaining({ background: { assetId: 'im1', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' } }))
+  expect(api.continueJob).not.toHaveBeenCalled()
+  expect(wrapper.find('#video-regenerate-storyboard').exists()).toBe(false)
+})
+it('imports an SRT directly into the current creation scope and selects it', async () => {
+  await staticAssets()
+  vi.mocked(api.chooseSubtitle).mockResolvedValue('D:/字幕.srt')
+  vi.mocked(projects.linkAsset).mockResolvedValue('s1')
+  const wrapper = await render()
+  await wrapper.findAll('button').find(button => button.text() === '导入 SRT 字幕')!.trigger('click'); await flushPromises()
+  expect(projects.linkAsset).toHaveBeenCalledWith('p1', 'D:/字幕.srt', null, null)
+  expect(wrapper.get('#video-subtitle-source').text()).toContain('字幕.srt')
+  expect(api.startJob).not.toHaveBeenCalled()
+})
+it('restores static layout drafts and saves them before rendering without a storyboard', async () => {
+  await staticAssets()
+  const current = staticJob()
+  vi.mocked(ai.listProviders).mockResolvedValue([])
+  vi.mocked(api.listJobs).mockResolvedValue([current])
+  vi.mocked(drafts.readDraft).mockResolvedValue({ basedOn: '1', updatedAt: '', content: { staticConfig: { ...current.plan.staticConfig!, subtitle: { fontSize: 96, position: 'center' } } } })
+  vi.mocked(api.continueJob).mockResolvedValue({ ...current, status: 'running', stage: 'rendering', runId: 2 })
+  const wrapper = await render()
+  expect(wrapper.text()).toContain('等待确认画面与字幕')
+  expect(wrapper.find('.video-scenes').exists()).toBe(false)
+  expect((wrapper.get('#edit-static-font-size').element as HTMLInputElement).value).toBe('96')
+  await wrapper.get('[data-test="render-video"]').trigger('click'); await flushPromises()
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.stringContaining('原声字幕'), [], expect.objectContaining({ subtitle: { fontSize: 96, position: 'center' } }))
+  expect(api.continueJob).toHaveBeenCalledWith('j1', true, null)
+})
+it('previews static video from a subtitle timestamp and invalidates preview when its font changes', async () => {
+  await staticAssets()
+  const current = staticJob()
+  current.preview = { start: 0, end: 8, scenes: [], signature: 'static-preview' }
+  vi.mocked(api.listJobs).mockResolvedValue([current])
+  vi.mocked(api.previewSource).mockResolvedValue('http://asset.localhost/preview.mp4')
+  vi.mocked(api.previewJob).mockResolvedValue({ ...current, status: 'running', stage: 'previewing', runId: 2 })
+  const wrapper = await render()
+  expect(wrapper.find('video[aria-label="原声试片（非正式成片）"]').exists()).toBe(true)
+  await wrapper.get('#edit-static-font-size').setValue('100'); await flushPromises()
+  expect(wrapper.find('video[aria-label="原声试片（非正式成片）"]').exists()).toBe(false)
+  await chooseSelect(wrapper, '#preview-first-scene', '第 1 句 · 原声字幕')
+  await wrapper.get('[data-test="preview-video"]').trigger('click'); await flushPromises()
+  expect(api.previewJob).toHaveBeenCalledWith('j1', 0, 30, 0)
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [], expect.objectContaining({ subtitle: { fontSize: 100, position: 'bottom' } }))
+})
+it('only starts static AI proofreading on explicit request and preserves the static layout', async () => {
+  await staticAssets()
+  const current = { ...staticJob(), providerId: 'm1' }
+  vi.mocked(api.listJobs).mockResolvedValue([current])
+  vi.mocked(api.continueJob).mockResolvedValue({ ...current, status: 'running', stage: 'proofreading', runId: 2 })
+  const wrapper = await render()
+  expect(api.continueJob).not.toHaveBeenCalled()
+  await wrapper.findAll('button').find(button => button.text() === 'AI 校对字幕')!.trigger('click'); await flushPromises()
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [], current.plan.staticConfig)
+  expect(api.continueJob).toHaveBeenCalledWith('j1', false, 'm1', true)
+})
 it('keeps existing tasks foremost and preserves setup choices and editor changes when collapsing settings', async () => {
   const wrapper = await render(undefined, false)
   expect(wrapper.get('.video-setup-trigger').attributes('aria-expanded')).toBe('false')

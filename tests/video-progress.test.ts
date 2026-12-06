@@ -19,6 +19,14 @@ function render(value = job) {
 }
 afterEach(() => { mounted.splice(0).forEach(w => w.unmount()); vi.useRealTimers() })
 
+it('describes a static task without implying that storyboards are required', () => {
+  const wrapper = render({ ...job, status: 'awaiting_confirmation', stage: 'layout_ready', plan: { ...job.plan, mode: 'static', cues: [{ start: 0, end: 4, text: '真实字幕' }] } })
+  expect(wrapper.text()).toContain('等待确认画面与字幕')
+  expect(wrapper.text()).toContain('字幕与画面设置已就绪')
+  expect(wrapper.text()).not.toContain('动画分镜')
+  expect(wrapper.text()).not.toContain('已保存分镜')
+})
+
 it('reports preview frames without marking final rendering or archiving as completed', async () => {
   const wrapper = render({ ...job, stage: 'previewing', progress: { ...progress, stage: 'previewing', phase: 'rendering_frames', completed: 360, total: 720 } })
   expect(wrapper.text()).toContain('试片')

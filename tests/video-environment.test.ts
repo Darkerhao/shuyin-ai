@@ -37,6 +37,14 @@ it('requires Python checks for new transcription and invalidates the report afte
   await chooseSelect(page, '#environment-mode', '使用已有 SRT / 已保存字幕')
   expect(page.find('.environment-results').exists()).toBe(false)
 })
+it('checks static dependencies independently and invalidates the report when switching video mode', async () => {
+  const page = render()
+  await page.setProps({ videoMode: 'static' })
+  await page.findAll('button').find(b => b.text() === '一键检查环境')!.trigger('click'); await flushPromises()
+  expect(checkEnvironment).toHaveBeenCalledWith(settings, false, 'static')
+  await page.setProps({ videoMode: 'animation' })
+  expect(page.find('.environment-results').exists()).toBe(false)
+})
 it('keeps settings unchanged when the check fails and releases the busy state for retry', async () => {
   vi.mocked(checkEnvironment).mockRejectedValue(new Error('无法启动 Node'))
   const page = render()

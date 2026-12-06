@@ -195,7 +195,7 @@ impl Database {
                 },
                 "working",
             ),
-            Some("awaiting_confirmation") => stage("video", "待确认分镜", "attention"),
+            Some("awaiting_confirmation") => stage("video", "待确认视频", "attention"),
             _ if video_available => stage("video", "成片可用", "ready"),
             Some("failed" | "cancelled") => stage("video", "需要继续制作", "attention"),
             _ => stage("video", "未开始", "neutral"),

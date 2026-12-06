@@ -49,7 +49,7 @@ export function enginePackage(engine) {
   return pkg;
 }
 
-export async function inspectRuntime(engine, directory) {
+export async function inspectRuntime(engine, directory, mode = 'animation') {
   const items = [];
   const record = async (id, action) => {
     try { items.push({ id, status: 'ok', ...await action() }); }
@@ -63,12 +63,12 @@ export async function inspectRuntime(engine, directory) {
   let bins;
   await record('engine', async () => {
     const pkg = enginePackage(engine);
-    for (const file of ['boot.js', 'runtime/engine.js', 'tools/render.mjs', 'tools/project.mjs', 'template/index.html']) {
+    for (const file of mode === 'static' ? ['tools/bins.mjs', 'tools/project.mjs'] : ['boot.js', 'runtime/engine.js', 'tools/render.mjs', 'tools/project.mjs', 'template/index.html']) {
       if (!fs.statSync(path.join(engine, file)).isFile()) throw new Error(`引擎文件缺失：${file}`);
     }
-    for (const theme of Object.keys(themes)) readVideoStyle(engine, theme);
+    if (mode !== 'static') for (const theme of Object.keys(themes)) readVideoStyle(engine, theme);
     bins = await import(pathToFileURL(path.join(engine, 'tools/bins.mjs')));
-    return { version: pkg.version, path: engine, detail: `引擎版本、必要文件与 ${Object.keys(themes).length} 种视频风格可读取。` };
+    return { version: pkg.version, path: engine, detail: mode === 'static' ? '静态合成所需工具可读取，无需动画主题。' : `引擎版本、必要文件与 ${Object.keys(themes).length} 种视频风格可读取。` };
   });
   await record('ffmpeg', () => {
     if (!bins) throw new Error('请先修复引擎目录，再检查引擎使用的 FFmpeg。');
@@ -85,29 +85,31 @@ export async function inspectRuntime(engine, directory) {
     if (!executablePath || !fs.existsSync(executablePath)) throw new Error('未找到可用 Chrome/Edge，请安装浏览器或修正 CHROME_PATH。');
     const { chromium } = createRequire(path.join(engine, 'package.json'))('playwright-core');
     browser = await chromium.launch({ executablePath, headless: true, timeout: 10000 });
-    const page = await browser.newPage();
-    const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
-    await page.close();
-    if (!webgl) throw new Error('浏览器无法启动 WebGL2，三维视频主题不可用。请检查浏览器硬件加速与显卡驱动。');
-    return { version: browser.version(), path: executablePath, detail: '已通过引擎的 Playwright 启动浏览器和 WebGL2。' };
+    if (mode !== 'static') {
+      const page = await browser.newPage();
+      const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
+      await page.close();
+      if (!webgl) throw new Error('浏览器无法启动 WebGL2，三维视频主题不可用。请检查浏览器硬件加速与显卡驱动。');
+    }
+    return { version: browser.version(), path: executablePath, detail: mode === 'static' ? '静态排版浏览器已启动，无需 WebGL2。' : '已通过引擎的 Playwright 启动浏览器和 WebGL2。' };
   });
   try {
     await record('fonts', async () => {
       if (!browser) throw new Error('浏览器未就绪，修复后才能验证字体加载。');
       const { engineModulesDir } = await import(pathToFileURL(path.join(engine, 'tools/project.mjs')));
       const modules = engineModulesDir();
-      const styles = ['lxgw-wenkai-webfont/lxgwwenkai-regular.css', 'lxgw-wenkai-webfont/lxgwwenkai-bold.css', '@fontsource/jetbrains-mono/400.css', '@fontsource/jetbrains-mono/600.css', '@fontsource/caveat/500.css', '@fontsource/caveat/700.css', '@fontsource/fredoka/500.css', '@fontsource/fredoka/600.css'];
+      const styles = mode === 'static' ? ['lxgw-wenkai-webfont/lxgwwenkai-regular.css'] : ['lxgw-wenkai-webfont/lxgwwenkai-regular.css', 'lxgw-wenkai-webfont/lxgwwenkai-bold.css', '@fontsource/jetbrains-mono/400.css', '@fontsource/jetbrains-mono/600.css', '@fontsource/caveat/500.css', '@fontsource/caveat/700.css', '@fontsource/fredoka/500.css', '@fontsource/fredoka/600.css'];
       for (const style of styles) if (!fs.existsSync(path.join(modules, style))) throw new Error(`字体样式缺失：${style}；请重新安装引擎依赖。`);
       const file = path.join(directory, 'fonts.html');
       fs.writeFileSync(file, '<meta charset="utf-8">' + styles.map(s => `<link rel="stylesheet" href="${pathToFileURL(path.join(modules, s)).href}">`).join(''), { flag: 'wx' });
       const page = await browser.newPage();
       await page.goto(pathToFileURL(file).href, { timeout: 10000 });
-      const loaded = await page.evaluate(async () => {
-        const samples = [['400 20px "LXGW WenKai"', '中文书籍'], ['700 20px "LXGW WenKai"', '中文书籍'], ['400 20px "JetBrains Mono"', '123'], ['600 20px "JetBrains Mono"', '123'], ['500 20px "Caveat"', 'Book'], ['700 20px "Caveat"', 'Book'], ['500 20px "Fredoka"', '123'], ['600 20px "Fredoka"', '123']];
+      const loaded = await page.evaluate(async staticMode => {
+        const samples = staticMode ? [['400 20px "LXGW WenKai"', '中文书籍']] : [['400 20px "LXGW WenKai"', '中文书籍'], ['700 20px "LXGW WenKai"', '中文书籍'], ['400 20px "JetBrains Mono"', '123'], ['600 20px "JetBrains Mono"', '123'], ['500 20px "Caveat"', 'Book'], ['700 20px "Caveat"', 'Book'], ['500 20px "Fredoka"', '123'], ['600 20px "Fredoka"', '123']];
         return Promise.all(samples.map(async ([font, text]) => (await document.fonts.load(font, text)).length > 0));
-      });
+      }, mode === 'static');
       if (!loaded.every(Boolean)) throw new Error('引擎字体未完整加载，请重新安装字体依赖。');
-      return { version: '', path: modules, detail: '霞鹜文楷、Caveat、JetBrains Mono、Fredoka 已在浏览器加载。' };
+      return { version: '', path: modules, detail: mode === 'static' ? '静态字幕使用的霞鹜文楷已在浏览器加载。' : '霞鹜文楷、Caveat、JetBrains Mono、Fredoka 已在浏览器加载。' };
     });
   } finally { await browser?.close(); }
   return items;
@@ -123,7 +125,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
     }
     const input = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-    const result = await inspectRuntime(input.engineRoot, path.dirname(process.argv[3]));
+    const result = await inspectRuntime(input.engineRoot, path.dirname(process.argv[3]), input.mode);
     fs.writeFileSync(process.argv[3], JSON.stringify(result), { flag: 'wx' });
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

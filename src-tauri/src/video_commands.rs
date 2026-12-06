@@ -52,6 +52,7 @@ fn preview_signature(plan: &video::VideoPlan) -> Result<String, String> {
     let mut hash = Sha256::new();
     hash.update(serde_json::to_vec(plan).map_err(|e| e.to_string())?);
     hash.update(include_bytes!("../video/render.mjs"));
+    hash.update(include_bytes!("../video/static-video.mjs"));
     hash.update(include_bytes!("../video/illustrations.js"));
     hash.update(include_bytes!("../video/ink-painting.js"));
     hash.update(include_bytes!("../video/visual-catalog.json"));
@@ -66,6 +67,9 @@ fn preview_signature(plan: &video::VideoPlan) -> Result<String, String> {
 }
 
 fn needs_text_model(plan: &video::VideoPlan) -> bool {
+    if plan.is_static() {
+        return false;
+    }
     plan.cues.is_empty()
         || plan.scenes.last().map_or(0, |scene| scene.last + 1) < plan.cues.len()
         || (plan.image_provider_id.is_some()
@@ -94,6 +98,7 @@ fn cached_preview(database: &Database, job: &VideoJob) -> Option<VideoPreview> {
     if database
         .video_image_snapshots(&job.project_id, &job.plan.scenes, job.chapter_id.as_deref())
         .is_err()
+        || database.static_video_background(job).is_err()
         || preview.signature != preview_signature(&job.plan).ok()?
         || !preview.start.is_finite()
         || !preview.end.is_finite()
@@ -229,12 +234,14 @@ pub async fn check_video_environment(
     app: AppHandle,
     settings: VideoSettings,
     needs_transcription: bool,
+    mode: Option<String>,
 ) -> Result<video::environment::EnvironmentReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
         video::environment::inspect(
             app.state::<Database>().inner(),
             settings,
             needs_transcription,
+            mode.as_deref().unwrap_or("animation"),
         )
     })
     .await
@@ -291,8 +298,16 @@ pub fn continue_video_job(
     id: String,
     render: bool,
     provider_id: Option<String>,
+    proofread: Option<bool>,
 ) -> Result<VideoJob, String> {
-    continue_bound_video_job(app, id, render, provider_id, None)
+    continue_video_work(
+        app,
+        id,
+        render,
+        provider_id,
+        None,
+        proofread.unwrap_or(false),
+    )
 }
 
 pub(crate) fn continue_bound_video_job(
@@ -301,6 +316,17 @@ pub(crate) fn continue_bound_video_job(
     render: bool,
     provider_id: Option<String>,
     automation: Option<&crate::database::automation::AutomationRun>,
+) -> Result<VideoJob, String> {
+    continue_video_work(app, id, render, provider_id, automation, false)
+}
+
+fn continue_video_work(
+    app: AppHandle,
+    id: String,
+    render: bool,
+    provider_id: Option<String>,
+    automation: Option<&crate::database::automation::AutomationRun>,
+    proofread: bool,
 ) -> Result<VideoJob, String> {
     if !cfg!(target_os = "windows") {
         return Err("MG 视频首版暂仅支持 Windows。".into());
@@ -311,6 +337,9 @@ pub(crate) fn continue_bound_video_job(
         return Err("已有视频任务正在执行或停止中。".into());
     }
     let database = app.state::<Database>();
+    if proofread && (render || provider_id.is_none()) {
+        return Err("AI 校对请选择文本模型，不能与渲染同时执行。".into());
+    }
     if !render && provider_id.is_none() && needs_text_model(&database.video_job(&id)?.plan) {
         return Err("请选择已启用的文本模型生成分镜。".into());
     }
@@ -319,7 +348,9 @@ pub(crate) fn continue_bound_video_job(
     } else {
         None
     };
-    let work = if render {
+    let work = if proofread {
+        VideoWork::Proofread
+    } else if render {
         VideoWork::Render
     } else if automation
         .or(owner.as_ref())
@@ -381,10 +412,15 @@ pub fn save_video_plan(
     id: String,
     subtitles: String,
     scenes: Vec<Scene>,
+    static_config: Option<video::StaticVideoConfig>,
 ) -> Result<(), String> {
     let job = database.video_job(&id)?;
     let cues = video::parse_srt(&subtitles, job.plan.duration)?;
-    database.edit_video_plan(&id, cues, scenes)
+    if static_config.is_some() {
+        database.edit_video_plan_with_static(&id, cues, scenes, static_config)
+    } else {
+        database.edit_video_plan(&id, cues, scenes)
+    }
 }
 
 #[tauri::command]
@@ -635,6 +671,10 @@ async fn execute(
         include_bytes!("../video/render.mjs"),
     )?;
     process::write_new(
+        &directory.join("static-video.mjs"),
+        include_bytes!("../video/static-video.mjs"),
+    )?;
+    process::write_new(
         &directory.join("runtime.mjs"),
         include_bytes!("../video/runtime.mjs"),
     )?;
@@ -666,7 +706,7 @@ async fn execute(
         &directory.join("transcribe.py"),
         include_bytes!("../video/transcribe.py"),
     )?;
-    let base = serde_json::json!({"action":"probe", "audioPath": audio_external, "engineRoot":engine_external});
+    let base = serde_json::json!({"action":"probe", "audioPath": audio_external, "engineRoot":engine_external, "mode":job.plan.mode});
     let raw = stage(
         &settings,
         &directory,
@@ -688,7 +728,10 @@ async fn execute(
     if (probe.duration - job.plan.duration).abs() > 0.15 {
         return Err("音频时长与任务不一致。".into());
     }
-    if !matches!(work, VideoWork::Prepare | VideoWork::Transcript) {
+    if !matches!(
+        work,
+        VideoWork::Prepare | VideoWork::Transcript | VideoWork::Proofread
+    ) {
         let window = work.window(&job.plan)?;
         let snapshots =
             db.video_image_snapshots(&job.project_id, &job.plan.scenes, job.chapter_id.as_deref())?;
@@ -700,8 +743,20 @@ async fn execute(
             }
             images.insert(id, serde_json::json!({"path":process::external_path(&path), "sha256":snapshot.sha256, "extension":snapshot.extension}));
         }
+        let background = if let Some(snapshot) = db.static_video_background(&job)? {
+            let path = directory.join(format!(
+                "background-{}.{}",
+                snapshot.sha256, snapshot.extension
+            ));
+            process::write_new(&path, &snapshot.bytes)?;
+            Some(
+                serde_json::json!({"path":process::external_path(&path), "sha256":snapshot.sha256, "extension":snapshot.extension}),
+            )
+        } else {
+            None
+        };
         db.save_video_progress(&job.id, job.run_id, &job.plan, work.stage())?;
-        let input = serde_json::json!({"action":if window.is_some() {"preview"} else {"render"}, "window":window, "signature":preview_signature(&job.plan)?, "audioPath":audio_external, "engineRoot":engine_external, "cacheRoot":process::external_path(&root.join("cache")), "plan":job.plan, "images":images});
+        let input = serde_json::json!({"action":if window.is_some() {"preview"} else {"render"}, "window":window, "signature":preview_signature(&job.plan)?, "audioPath":audio_external, "engineRoot":engine_external, "cacheRoot":process::external_path(&root.join("cache")), "plan":job.plan, "images":images, "background":background});
         stage(
             &settings,
             &directory,
@@ -719,6 +774,7 @@ async fn execute(
             return Err("渲染期间源音频发生变化，未登记成片。".into());
         }
         db.video_image_snapshots(&job.project_id, &job.plan.scenes, job.chapter_id.as_deref())?;
+        db.static_video_background(&job)?;
         if let Some(window) = window {
             let metadata = crate::media::inspect(&directory.join("video.mp4"))?;
             if !metadata.has_audio
@@ -792,6 +848,13 @@ async fn execute(
     }
     let subtitle = directory.join("transcript.srt");
     process::write_new(&subtitle, video::to_srt(&job.plan.cues).as_bytes())?;
+    if job.plan.is_static() && !matches!(work, VideoWork::Proofread) {
+        db.static_video_background(&job)?;
+        db.register_video_subtitle(&job.id, job.run_id, &subtitle)?;
+        db.save_video_progress(&job.id, job.run_id, &job.plan, "layout_ready")?;
+        db.end_video_job(&job.id, job.run_id, "awaiting_confirmation", "")?;
+        return Ok(());
+    }
     if job.plan.subtitle_review.is_none() && job.plan.scenes.is_empty() {
         job.plan.subtitle_review = Some(subtitles::SubtitleReview::new(
             db.video_subtitle_reference(&job.id)?,
@@ -803,7 +866,8 @@ async fn execute(
     if first > 0 {
         video::validate_scenes(&job.plan.scenes, 0, first)?;
     }
-    let text_required = subtitles::pending(&job.plan) || first < job.plan.cues.len();
+    let text_required =
+        subtitles::pending(&job.plan) || (!job.plan.is_static() && first < job.plan.cues.len());
     let config = text_required
         .then(|| -> Result<crate::database::ai::ProviderConfig, String> {
             let provider_id = job
@@ -837,6 +901,11 @@ async fn execute(
             &format!("{}:{}", job.id, job.run_id),
             crate::completion::Completion::Subtitles,
         );
+    }
+    if job.plan.is_static() {
+        db.save_video_progress(&job.id, job.run_id, &job.plan, "layout_ready")?;
+        db.end_video_job(&job.id, job.run_id, "awaiting_confirmation", "")?;
+        return Ok(());
     }
     if matches!(work, VideoWork::Transcript) {
         db.finish_video_transcript(&job.id, job.run_id)?;
@@ -947,6 +1016,8 @@ mod tests {
         plan.scenes.clear();
         plan.cues.clear();
         assert!(needs_text_model(&plan));
+        plan.mode = "static".into();
+        assert!(!needs_text_model(&plan));
     }
 
     struct ReviewProvider {
