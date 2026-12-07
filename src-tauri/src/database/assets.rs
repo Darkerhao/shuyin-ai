@@ -155,6 +155,37 @@ pub(super) fn register_existing(
 }
 
 impl Database {
+    pub fn link_music_asset(
+        &self,
+        project_id: &str,
+        path: &str,
+        chapter_id: Option<&str>,
+    ) -> Result<String, String> {
+        self.with_connection(|connection| {
+            super::chapters::require_scope(connection, project_id, chapter_id)?;
+            let path = std::fs::canonicalize(path).map_err(|e| format!("素材文件不可用：{e}"))?;
+            if asset_type(&path)? != "audio" {
+                return Err("背景音乐请选择音频文件。".into());
+            }
+            inspect(&path)?;
+            let existing: Option<(String, Option<String>)> = connection
+                .query_row(
+                    "SELECT id,chapter_id FROM assets WHERE project_id=?1 AND file_path=?2 AND asset_type='audio'",
+                    params![project_id, path.to_string_lossy().as_ref()],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some((id, scope)) = existing {
+                if scope.as_deref() != chapter_id {
+                    return Err("该音乐已关联到本书的其他创作范围，请切换到对应整书或章节使用。".into());
+                }
+                return Ok(id);
+            }
+            register_existing(connection, project_id, &path, Some("audio"), None, chapter_id)
+        })
+    }
+
     pub fn media_asset_path(
         &self,
         project_id: &str,

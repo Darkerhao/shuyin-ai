@@ -4,6 +4,8 @@
 
 ## 使用与验收
 
+2026-12-07 选曲修复：已关联的当前范围音频改为直接可见的单选列表，显示曲名、关联数量及当前选中项，不再藏在默认“不使用背景音乐”的下拉框中。再次从本地文件窗口选择同一文件时复用原素材 ID，保持当前音量；新文件才新增关联。不可用音频保留曲名并禁用选择，提示到素材管理重新定位。自动制作、手动新建和编辑共用此交互。
+
 1. 手动制作：在制作设置中选择音乐、调整音量；已有待确认任务也能调整。原曲播放器用于选曲，保存后生成试片检查实际混音。已完成任务通过制作新版使用新设置，保留旧成片。
 2. 自动制作：保存书籍后，在启动区域设置音乐；与制作方式一起冻结，未完成期间锁定。整书和章节沿用各自素材范围。
 3. 配乐设置随计划、草稿保存，恢复后保留。更改音乐或音量会使原试片失效；选择“不使用背景音乐”明确清除设置。旧任务缺少字段时继续仅使用旁白。
@@ -14,6 +16,7 @@
 ## 实现与数据
 
 - `VideoMusicSettings.vue` 共用于手动新建／编辑及自动制作，包含选曲、关联本地文件、音量、原曲试听与错误反馈。
+- 本地选曲调用 `link_music_asset`，后端规范化真实路径、检查音频类型和文件可读状态，在数据库连接锁内查找当前书籍的同路径音频并复用。已有素材仍须属于当前整书／章节范围；不同书籍可以分别关联同一文件，同一本书不同创作范围不自动移动或共享素材。普通素材登记、重新定位和重复文件校验保持原规则。
 - `VideoPlan.backgroundMusic`、`StartAutomationInput.backgroundMusic` 保存 `{ assetId, sha256, volume }`。素材 ID 经后端解析为本地文件；创建／保存时校验范围、类型、音量和摘要。音乐改变或缺失时明确失败，不静默跳过。
 - 原 `video_jobs.plan_json`、`editor_draft_json` 和 `automation_runs.input_json` 保存新字段。无 SQL 迁移、新表或新列；备份沿用现有素材和 JSON。新版本读取旧数据，旧程序不保证认识新增字段，降级使用升级前备份。
 - 计划和草稿引用的音乐不能取消关联；运行中的视频和未结束自动任务禁止重新定位正在使用的音乐。渲染前后复核文件摘要，历史试片读取也校验音乐。
@@ -22,6 +25,17 @@
 - 功能级别为兼容用户能力增强 `feat` / minor，版本由发布流水线判断，本轮未手动升版、提交或发布。
 
 ## 实际验证
+
+### 选曲修复验证（2026-12-07）
+
+- `npx vitest run tests/video-music.test.ts`：修改前 2 项失败，分别复现曲名未直接显示、重复选文件没有选中结果。
+- `npx vitest run tests/video-music.test.ts tests/video.test.ts tests/automation.test.ts`：修复后 97 项通过，覆盖直接选曲、重复选择、保持音量、取消文件选择、不可用项、任务锁定、手动保存及自动任务冻结。
+- `. ./.tools/env.ps1` 后执行 `cargo test --manifest-path src-tauri/Cargo.toml --locked music_selection`：2 项通过；`cargo test --manifest-path src-tauri/Cargo.toml --locked database::m1_tests`：16 项通过。真实临时文件／SQLite 覆盖已有音乐、新音乐、同一路径不同写法、重开数据库、重复行数量、源文件内容及类型／范围／缺失校验，也覆盖普通素材原有重复文件规则。
+- `npm run lint`、`npm run build`、`npm run check:rust`：通过。构建保留既有大于 500 kB 的主包提示，npm 提示本机旧配置键。
+- `ego-browser nodejs -e "await import('file:///D:/MyWork/project/JIAZI-PROJECT/shuyin-ai/output/music-reuse-check/browser-03.mjs')"`：实际组件配合隔离 IPC，直接选择已关联项、键盘将音量调到 13%、再次选择同一文件并保留音量、不可用项禁用均通过。后续脚本检查桌面和 390px 布局并截图；证据位于 `output/music-reuse-check/`。
+- 无数据库迁移、新依赖或渲染逻辑变更。本次为 `fix` / patch；尚未提交、打包或替换桌面安装版，浏览器模拟文件选择不代替真实桌面文件窗口验收。
+
+### 首次实现验证（历史记录）
 
 从仓库根目录执行：
 

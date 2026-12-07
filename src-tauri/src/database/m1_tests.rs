@@ -374,6 +374,101 @@ fn missing_relocate_duplicate_and_delete_never_touch_source() {
     })
     .unwrap();
 }
+
+#[test]
+fn music_selection_reuses_existing_audio_and_preserves_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("data.sqlite3");
+    let db = Database::open(db_path.clone());
+    let project = db.save_project(None, input("音乐项目")).unwrap();
+    let path = dir.path().join("古琴.wav");
+    fs::write(&path, b"original music").unwrap();
+    let id = db
+        .link_asset(&project.id, path.to_str().unwrap(), None, None)
+        .unwrap();
+    for selected in [path.clone(), dir.path().join(".").join("古琴.wav")] {
+        assert_eq!(
+            db.link_music_asset(&project.id, selected.to_str().unwrap(), None)
+                .unwrap(),
+            id
+        );
+    }
+    drop(db);
+    let db = Database::open(db_path);
+    assert_eq!(
+        db.link_music_asset(&project.id, path.to_str().unwrap(), None)
+            .unwrap(),
+        id
+    );
+    assert_eq!(db.list_assets(&project.id, None).unwrap().len(), 1);
+    assert_eq!(fs::read(&path).unwrap(), b"original music");
+    let new_path = dir.path().join("新曲.mp3");
+    fs::write(&new_path, b"new music").unwrap();
+    let new_id = db
+        .link_music_asset(&project.id, new_path.to_str().unwrap(), None)
+        .unwrap();
+    assert_eq!(
+        db.link_music_asset(&project.id, new_path.to_str().unwrap(), None)
+            .unwrap(),
+        new_id
+    );
+    assert_eq!(db.list_assets(&project.id, None).unwrap().len(), 2);
+}
+
+#[test]
+fn music_selection_checks_type_file_and_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("data.sqlite3"));
+    let project = db.save_project(None, input("音乐范围")).unwrap();
+    let chapter = db
+        .save_chapter(
+            &project.id,
+            None,
+            chapters::ChapterInput {
+                title: "第一章".into(),
+                content: "正文".into(),
+            },
+        )
+        .unwrap();
+    let music = dir.path().join("古琴.wav");
+    fs::write(&music, b"music").unwrap();
+    let id = db
+        .link_music_asset(&project.id, music.to_str().unwrap(), Some(&chapter.id))
+        .unwrap();
+    assert_eq!(
+        db.link_music_asset(&project.id, music.to_str().unwrap(), Some(&chapter.id))
+            .unwrap(),
+        id
+    );
+    assert!(db
+        .link_music_asset(&project.id, music.to_str().unwrap(), None)
+        .unwrap_err()
+        .contains("其他创作范围"));
+    let other = db.save_project(None, input("另一本书")).unwrap();
+    let other_id = db
+        .link_music_asset(&other.id, music.to_str().unwrap(), None)
+        .unwrap();
+    assert_ne!(id, other_id);
+    assert!(db
+        .link_music_asset(&other.id, music.to_str().unwrap(), Some(&chapter.id))
+        .is_err());
+    let image = dir.path().join("图片.png");
+    fs::write(&image, b"image").unwrap();
+    assert!(db
+        .link_music_asset(&project.id, image.to_str().unwrap(), None)
+        .unwrap_err()
+        .contains("音频文件"));
+    fs::remove_file(&music).unwrap();
+    assert!(db
+        .link_music_asset(&project.id, music.to_str().unwrap(), Some(&chapter.id))
+        .is_err());
+    assert_eq!(
+        db.list_assets(&project.id, Some(&chapter.id))
+            .unwrap()
+            .len(),
+        1
+    );
+}
 #[test]
 fn workspace_changes_only_affect_new_projects_and_relocation_only_changes_reference() {
     let dir = tempfile::tempdir().unwrap();

@@ -69,7 +69,7 @@ it('selecting no music removes the setting before saving and hides its player', 
   current.plan.backgroundMusic = { assetId: 'a1', sha256: 'a'.repeat(64), volume: 0.12 }
   vi.mocked(api.listJobs).mockResolvedValue([current])
   const wrapper = await render()
-  await chooseSelect(wrapper, '#edit-music', '不使用背景音乐')
+  await wrapper.get('#edit-music input[value="none"]').setValue(true)
   expect(wrapper.find('#edit-music-volume').exists()).toBe(false)
   await wrapper.get('[data-test="preview-video"]').trigger('click'); await flushPromises()
   expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), current.plan.scenes, undefined, null)
