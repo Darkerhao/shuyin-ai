@@ -35,6 +35,8 @@ pub struct StartAutomationInput {
     #[serde(default)]
     pub cover_text_mode: CoverTextMode,
     #[serde(default)]
+    pub cover_template_id: Option<String>,
+    #[serde(default)]
     pub detailed_ink: bool,
     #[serde(default)]
     pub collection_name: Option<String>,
@@ -578,6 +580,12 @@ impl Database {
             return Err("自动任务标识或音频形式无效。".into());
         }
         crate::video::validate_new_theme(&input.theme)?;
+        if let Some(template) = &input.cover_template_id {
+            if input.cover_text_mode != CoverTextMode::Overlay {
+                return Err("封面排版样式仅适用于 AI 背景 + 本地排字。".into());
+            }
+            super::covers::template_style(template)?;
+        }
         if !matches!(input.video_mode.as_str(), "animation" | "static") {
             return Err("请选择动画视频或背景图文视频。".into());
         }
@@ -883,7 +891,7 @@ impl Database {
             return Err("文案类型无效。".into());
         };
         let design = cover_design.ok_or("缺少封面排版配置。")?;
-        Ok(CoverConfig {
+        let mut config = CoverConfig {
             text_mode: run.input.selection.cover_text_mode.clone(),
             schema_version: 1,
             template_id: "spotlight".into(),
@@ -907,7 +915,11 @@ impl Database {
             background_y: 0.5,
             background_zoom: 1.0,
             background_prompt,
-        })
+        };
+        if let Some(template) = &run.input.selection.cover_template_id {
+            config.apply_template(template)?;
+        }
+        Ok(config)
     }
 }
 

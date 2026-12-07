@@ -43,6 +43,7 @@ fn setup() -> (tempfile::TempDir, Database, StartAutomationInput) {
             video_mode: crate::video::animation_mode(),
             video_subtitle: crate::video::StaticSubtitle::default(),
             cover_text_mode: covers::CoverTextMode::Overlay,
+            cover_template_id: None,
             detailed_ink: false,
             collection_name: None,
         },
@@ -197,6 +198,40 @@ fn automation_cover_mode_defaults_for_old_runs_and_survives_restart() {
     assert_eq!(
         resumed.input.selection.cover_text_mode,
         CoverTextMode::Embedded
+    );
+}
+
+#[test]
+fn automation_cover_template_validates_and_survives_restart() {
+    let (directory, database, mut input) = setup();
+    let mut legacy = serde_json::to_value(&input).unwrap();
+    legacy.as_object_mut().unwrap().remove("coverTemplateId");
+    assert!(serde_json::from_value::<StartAutomationInput>(legacy)
+        .unwrap()
+        .cover_template_id
+        .is_none());
+    input.cover_template_id = Some("unknown".into());
+    assert!(database
+        .create_automation(input.clone(), account())
+        .is_err());
+    input.cover_template_id = Some("spotlight".into());
+    input.cover_text_mode = covers::CoverTextMode::Embedded;
+    assert!(database
+        .create_automation(input.clone(), account())
+        .is_err());
+    input.cover_text_mode = covers::CoverTextMode::Overlay;
+    let run = database
+        .create_automation(input.clone(), account())
+        .unwrap();
+    input.cover_template_id = Some("classic".into());
+    assert!(database.create_automation(input, account()).is_err());
+    drop(database);
+    let database = Database::open(directory.path().join("data.sqlite3"));
+    database.recover_automation().unwrap();
+    let restored = database.control_automation(&run.id, "resume").unwrap();
+    assert_eq!(
+        restored.input.selection.cover_template_id.as_deref(),
+        Some("spotlight")
     );
 }
 
@@ -2361,6 +2396,18 @@ fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
     ] {
         let (_dir, db, run) =
             transcript_fixture_with_mode(chapter, detailed_ink, mode.clone(), video_mode);
+        let template = (mode == Overlay && video_mode == "static").then_some(if chapter {
+            "classic"
+        } else {
+            "spotlight"
+        });
+        if let Some(template) = template {
+            db.with_connection(|c| {
+                c.execute("UPDATE automation_runs SET input_json=json_set(input_json,'$.selection.coverTemplateId',?1) WHERE id=?2", rusqlite::params![template, run.id]).map_err(|e| e.to_string())?;
+                Ok(())
+            }).unwrap();
+        }
+        let run = db.automation_run(&run.id).unwrap();
         let check = db.create_content_check_task(&run).unwrap();
         db.prepare_content_check_task(&check).unwrap();
         let warnings = if chapter {
@@ -2445,6 +2492,16 @@ fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
             assert_eq!(config.title, "校核后的标题");
             assert_eq!(config.subtitle, "校核后的副标题");
             assert_eq!((config.width, config.height), (step.width, step.height));
+            if let Some(template) = template {
+                assert_eq!(config.template_id, template);
+                assert_eq!(config.title_size, if chapter { 136 } else { 152 });
+                assert_eq!(
+                    config.text_color,
+                    if chapter { "#24362f" } else { "#ffe45c" }
+                );
+                assert_eq!(config.font_family, if chapter { "serif" } else { "sans" });
+                assert_eq!(config.align, if chapter { "left" } else { "center" });
+            }
             assert!(db
                 .save_bound_cover_version(
                     &run.project_id,

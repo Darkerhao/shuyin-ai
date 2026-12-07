@@ -92,6 +92,17 @@ fn one() -> f64 {
 }
 
 impl CoverConfig {
+    pub(super) fn apply_template(&mut self, id: &str) -> Result<(), String> {
+        let style = template_style(id)?;
+        let mut config = serde_json::to_value(&*self).map_err(|e| e.to_string())?;
+        for (key, value) in style.as_object().ok_or("封面样式目录无效。")? {
+            config[key] = value.clone();
+        }
+        config["templateId"] = id.into();
+        *self = serde_json::from_value(config).map_err(|e| e.to_string())?;
+        self.validate()
+    }
+
     fn validate(&self) -> Result<(), String> {
         if self.text_mode == CoverTextMode::Embedded && self.background_asset_id.is_none() {
             return Err("完整封面需要选择图片。".into());
@@ -140,6 +151,17 @@ impl CoverConfig {
         }
         Ok(())
     }
+}
+
+pub(super) fn template_style(id: &str) -> Result<serde_json::Value, String> {
+    let templates: serde_json::Value =
+        serde_json::from_str(include_str!("../../../src/types/coverTemplates.json"))
+            .map_err(|e| e.to_string())?;
+    templates
+        .get(id)
+        .and_then(|template| template.get("style"))
+        .cloned()
+        .ok_or_else(|| "请选择有效的封面排版样式。".into())
 }
 
 #[derive(Debug, Serialize)]

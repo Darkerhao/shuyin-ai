@@ -6,7 +6,7 @@ import { douyinCollectionOptions, saveDouyinCollectionOptions } from '../service
 import { automationRuns, automationConsent, automationAccount, startAutomation, refreshAutomation, prepareAccount, confirmAccount, type AutomationAccount } from '../services/automation'
 import type { ModelProvider } from '../types/ai'
 import type { AudioSourceInput } from '../types/audio'
-import type { CoverConfig } from '../types/cover'
+import { coverTemplates, type CoverConfig } from '../types/cover'
 import { emptyStaticConfig, videoThemes, videoThemeLabel, type BackgroundMusic, type VideoMode } from '../types/video'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -36,6 +36,8 @@ async function refreshMusicAssets() {
 }
 const videoSubtitle = ref(emptyStaticConfig().subtitle)
 const coverTextMode = ref<CoverConfig['textMode']>('overlay')
+const coverTemplateId = ref<CoverConfig['templateId'] | 'ai'>('ai')
+const selectedCoverTemplate = computed(() => activeRun.value ? activeRun.value.input.selection.coverTemplateId ?? 'ai' : coverTemplateId.value)
 const account = ref<AutomationAccount | null>(automationAccount.value ? { ...automationAccount.value } : null)
 const accountReady = computed(() => !!account.value && !!automationAccount.value
   && account.value.id === automationAccount.value.id && account.value.key === automationAccount.value.key
@@ -121,7 +123,7 @@ async function start() {
   busy.value = true; error.value = ''
   try {
     const source = await props.saveSource()
-    await startAutomation({ ...source, ...(backgroundMusic.value ? { backgroundMusic: { ...backgroundMusic.value } } : {}), textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), coverTextMode: coverTextMode.value, collectionName: collectionName.value?.trim() ?? null })
+    await startAutomation({ ...source, ...(backgroundMusic.value ? { backgroundMusic: { ...backgroundMusic.value } } : {}), textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), coverTextMode: coverTextMode.value, coverTemplateId: coverTextMode.value === 'overlay' && coverTemplateId.value !== 'ai' ? coverTemplateId.value : null, collectionName: collectionName.value?.trim() ?? null })
     requestKey.value = globalThis.crypto.randomUUID()
     await refreshAutomation()
   } catch (cause) { error.value = String(cause) }
@@ -266,6 +268,63 @@ async function start() {
         >
           {{ selectedCoverTextMode === 'embedded' ? '按校核后的主标题、副标题和品牌文字生成完整封面，自动采用并导出，不再叠字。AI 中文可能有误，发布前请检查三张封面。' : 'AI 生成无字背景，再由本地排版叠加标题、副标题和品牌文字。' }}
         </p>
+      </div>
+      <div
+        v-if="selectedCoverTextMode === 'overlay'"
+        class="grid gap-2 sm:col-span-2"
+      >
+        <label
+          for="automation-cover-template"
+          class="m-0"
+        >封面排版样式</label>
+        <Select
+          v-model="coverTemplateId"
+          :disabled="busy || active"
+        >
+          <SelectTrigger
+            id="automation-cover-template"
+            aria-describedby="automation-cover-template-hint"
+          >
+            <SelectValue>{{ selectedCoverTemplate === 'ai' ? 'AI 推荐排版' : coverTemplates[selectedCoverTemplate].label }}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ai">
+              AI 推荐排版
+            </SelectItem>
+            <SelectItem
+              v-for="(item, id) in coverTemplates"
+              :key="id"
+              :value="id"
+            >
+              {{ item.label }} · {{ item.description }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <p
+          id="automation-cover-template-hint"
+          class="text-xs text-muted-foreground"
+        >
+          {{ selectedCoverTemplate === 'ai' ? '根据本次内容采用 AI 推荐的字号与配色。' : '三张封面统一使用所选样式的字体、字号、配色和对齐方式，AI 推荐不会覆盖。' }}
+        </p>
+        <div
+          v-if="selectedCoverTemplate !== 'ai'"
+          class="rounded-lg border p-4"
+          :style="{ backgroundColor: coverTemplates[selectedCoverTemplate].style.backgroundColor, color: coverTemplates[selectedCoverTemplate].style.textColor, textAlign: coverTemplates[selectedCoverTemplate].style.align, fontFamily: coverTemplates[selectedCoverTemplate].style.fontFamily === 'serif' ? 'serif' : 'sans-serif' }"
+          aria-label="封面排版样式示意"
+        >
+          <p class="text-lg font-bold">
+            故事有引力
+          </p>
+          <p
+            class="text-sm"
+            :style="{ color: coverTemplates[selectedCoverTemplate].style.subtitleColor }"
+          >
+            一本书，一种新视角
+          </p>
+          <p class="mt-2 text-xs">
+            {{ coverTemplates[selectedCoverTemplate].label }} · 样式示意，实际背景由 AI 生成
+          </p>
+        </div>
       </div>
     </div>
     <div
