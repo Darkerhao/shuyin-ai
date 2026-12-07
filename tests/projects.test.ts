@@ -473,8 +473,9 @@ describe('M1 projects and materials', () => {
   })
   it('keeps existing metadata while the book form only asks for title, author and optional notes', async () => {
     const { wrapper } = await render('/projects/p1')
-    expect(wrapper.findAll('input')).toHaveLength(2)
-    expect(wrapper.findAll('textarea')).toHaveLength(1)
+    const bookForm = wrapper.get('form')
+    expect(bookForm.findAll('input').map(input => input.attributes('id'))).toEqual(['title', 'author'])
+    expect(bookForm.findAll('textarea').map(input => input.attributes('id'))).toEqual(['notes'])
     expect(wrapper.findComponent(ProjectAssets).exists()).toBe(false)
     await wrapper.get('#notes').setValue('这期聚焦人物关系')
     vi.mocked(api.saveProject).mockResolvedValue(saved)

@@ -28,6 +28,10 @@
 
 ### 选曲修复验证（2026-12-07）
 
+发布流水线补充：音乐单选列表新增原生 `input` 后，`tests/projects.test.ts` 的书籍表单测试因统计整个页面的输入框而失败（预期 2，实际 3）。测试现限定实际书籍 `form`，精确断言输入字段为 `title`、`author`，多行字段为 `notes`；保留既有元数据保存断言。此修复不调整业务页面或减少表单验收要求。
+
+补充验证：`npx vitest run tests/projects.test.ts -t "keeps existing metadata"` 在修改前复现同一失败；修改后使用 Node 24.22.2 和下述真实视频环境执行完整 `npm test`，前端 622 项、视频 64 项、发布相关 119 项、队列 19 项全部通过，发布相关另有 1 项平台限定跳过。`npm run lint`、`npm run typecheck`、`git diff --check` 通过，完整测试日志位于 `output/music-reuse-ci-npm-test.log`。
+
 - `npx vitest run tests/video-music.test.ts`：修改前 2 项失败，分别复现曲名未直接显示、重复选文件没有选中结果。
 - `npx vitest run tests/video-music.test.ts tests/video.test.ts tests/automation.test.ts`：修复后 97 项通过，覆盖直接选曲、重复选择、保持音量、取消文件选择、不可用项、任务锁定、手动保存及自动任务冻结。
 - `. ./.tools/env.ps1` 后执行 `cargo test --manifest-path src-tauri/Cargo.toml --locked music_selection`：2 项通过；`cargo test --manifest-path src-tauri/Cargo.toml --locked database::m1_tests`：16 项通过。真实临时文件／SQLite 覆盖已有音乐、新音乐、同一路径不同写法、重开数据库、重复行数量、源文件内容及类型／范围／缺失校验，也覆盖普通素材原有重复文件规则。
