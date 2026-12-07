@@ -26,6 +26,23 @@ fn local_main(window: &WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn automation_presets(
+    database: State<'_, Database>,
+) -> Result<crate::database::automation_presets::AutomationPresets, String> {
+    database.automation_presets()
+}
+
+#[tauri::command]
+pub fn save_automation_presets(
+    window: WebviewWindow,
+    database: State<'_, Database>,
+    presets: crate::database::automation_presets::AutomationPresets,
+) -> Result<crate::database::automation_presets::AutomationPresets, String> {
+    local_main(&window)?;
+    database.save_automation_presets(presets)
+}
+
+#[tauri::command]
 pub fn automation_account_reuse(database: State<'_, Database>) -> Result<bool, String> {
     database.automation_account_reuse()
 }

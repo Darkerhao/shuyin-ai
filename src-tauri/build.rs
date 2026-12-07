@@ -3,6 +3,8 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "read_probe",
             "automation_snapshot",
+            "automation_presets",
+            "save_automation_presets",
             "automation_account_reuse",
             "set_automation_account_reuse",
             "start_automation",

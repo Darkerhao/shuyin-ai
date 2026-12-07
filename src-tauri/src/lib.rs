@@ -106,6 +106,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_probe,
             automation::automation_snapshot,
+            automation::automation_presets,
+            automation::save_automation_presets,
             automation::automation_account_reuse,
             automation::set_automation_account_reuse,
             automation::start_automation,

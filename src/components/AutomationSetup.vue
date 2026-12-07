@@ -13,6 +13,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import SavedOptionInput from '@/components/SavedOptionInput.vue'
 import AutomationAccountPreference from './AutomationAccountPreference.vue'
+import AutomationPresets from './AutomationPresets.vue'
+import type { AutomationPresetSettings } from '../services/automationPresets'
 import VideoThemePicker from './VideoThemePicker.vue'
 import VideoSubtitleSettings from './VideoSubtitleSettings.vue'
 import VideoMusicSettings from './VideoMusicSettings.vue'
@@ -27,6 +29,10 @@ const imageProvider = ref('')
 const theme = ref<keyof typeof videoThemes>('classic')
 const videoMode = ref<VideoMode>('animation')
 const backgroundMusic = ref<BackgroundMusic | null>(null)
+const musicVolume = ref(0.12)
+const presetBusy = ref(false)
+const providersReady = ref(false)
+const presetWarning = ref('')
 const musicAssets = ref<Asset[]>([])
 const musicBusy = ref(false)
 async function refreshMusicAssets() {
@@ -54,11 +60,33 @@ const collectionValid = computed(() => collectionName.value === null || !!collec
 const consent = automationConsent
 const busy = ref(false)
 const preferenceBusy = ref(false)
-watch([busy, preferenceBusy, musicBusy], ([working, saving, music]) => emit('busy', working || saving || music), { flush: 'sync' })
+watch([busy, preferenceBusy, musicBusy, presetBusy], values => emit('busy', values.some(Boolean)), { flush: 'sync' })
 const error = ref('')
 const requestKey = ref(globalThis.crypto.randomUUID())
 const textModels = computed(() => providers.value.filter(provider => provider.modelKind === 'text' && provider.isEnabled))
 const imageModels = computed(() => providers.value.filter(provider => provider.modelKind === 'image' && provider.isEnabled))
+const presetSettings = computed<AutomationPresetSettings>(() => ({
+  textProviderId: textProvider.value, imageProviderId: imageProvider.value,
+  videoMode: videoMode.value, theme: theme.value, coverTextMode: coverTextMode.value,
+  coverTemplateId: coverTemplateId.value === 'ai' ? null : coverTemplateId.value,
+  videoSubtitle: { ...videoSubtitle.value }, musicVolume: backgroundMusic.value?.volume ?? musicVolume.value,
+  collectionName: collectionName.value?.trim() ?? null,
+}))
+function applyPreset(settings: AutomationPresetSettings) {
+  if (active.value) return
+  textProvider.value = textModels.value.some(model => model.id === settings.textProviderId) ? settings.textProviderId : ''
+  imageProvider.value = imageModels.value.some(model => model.id === settings.imageProviderId) ? settings.imageProviderId : ''
+  presetWarning.value = !textProvider.value || !imageProvider.value ? '此配置中的模型已删除或停用，请重新选择模型。' : ''
+  videoMode.value = settings.videoMode; theme.value = settings.theme
+  coverTextMode.value = settings.coverTextMode; coverTemplateId.value = settings.coverTemplateId ?? 'ai'
+  videoSubtitle.value = { ...settings.videoSubtitle }; collectionName.value = settings.collectionName
+  musicVolume.value = settings.musicVolume
+  if (backgroundMusic.value) backgroundMusic.value = { ...backgroundMusic.value, volume: settings.musicVolume }
+}
+function updateMusic(value: BackgroundMusic | null) {
+  if (value) musicVolume.value = value.volume
+  backgroundMusic.value = value
+}
 const activeRun = computed(() => automationRuns.value.find(run => !['completed', 'cancelled'].includes(run.status)))
 const active = computed(() => !!activeRun.value)
 const selectedMusic = computed(() => activeRun.value ? activeRun.value.input.selection.backgroundMusic ?? null : backgroundMusic.value)
@@ -84,10 +112,11 @@ watch(activeRun, current => {
 }, { immediate: true })
 onMounted(async () => {
   if (!isDesktop()) return
+  await loadCollectionOptions()
   try {
     providers.value = await listProviders()
+    providersReady.value = true
   } catch { error.value = '模型配置读取失败，请在模型设置中检查。' }
-  await loadCollectionOptions()
 })
 async function loadCollectionOptions() {
   busy.value = true; collectionOptionsError.value = ''
@@ -119,7 +148,7 @@ async function acceptAccount() {
   finally { busy.value = false }
 }
 async function start() {
-  if (busy.value || preferenceBusy.value || musicBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !isDesktop()) return
+  if (busy.value || presetBusy.value || preferenceBusy.value || musicBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !isDesktop()) return
   busy.value = true; error.value = ''
   try {
     const source = await props.saveSource()
@@ -147,6 +176,20 @@ async function start() {
         按当前选择的整本书或章节内容，生成创作方案、音频、三尺寸封面和视频，再准备抖音网页，最后由你检查并发布。
       </p>
     </div>
+    <AutomationPresets
+      v-if="providersReady"
+      :settings="presetSettings"
+      :disabled="busy || active || !!disabled || musicBusy || preferenceBusy"
+      @apply="applyPreset"
+      @working="presetBusy = $event"
+    />
+    <p
+      v-if="presetWarning && (!textProvider || !imageProvider)"
+      class="text-sm text-destructive"
+      role="alert"
+    >
+      {{ presetWarning }}
+    </p>
     <div class="grid gap-4 sm:grid-cols-2">
       <div class="grid gap-2 sm:col-span-2">
         <label
@@ -155,7 +198,7 @@ async function start() {
         >视频制作方式</label>
         <Select
           v-model="videoMode"
-          :disabled="busy || active"
+          :disabled="busy || presetBusy || active"
         >
           <SelectTrigger
             id="automation-video-mode"
@@ -186,7 +229,7 @@ async function start() {
         >文本模型</label>
         <Select
           v-model="textProvider"
-          :disabled="busy || active"
+          :disabled="busy || presetBusy || active"
         >
           <SelectTrigger id="automation-text">
             <SelectValue placeholder="选择文本模型" />
@@ -208,7 +251,7 @@ async function start() {
         >图片模型</label>
         <Select
           v-model="imageProvider"
-          :disabled="busy || active"
+          :disabled="busy || presetBusy || active"
         >
           <SelectTrigger id="automation-image">
             <SelectValue placeholder="选择图片模型" />
@@ -235,7 +278,7 @@ async function start() {
           id="automation-theme"
           v-model="theme"
           :display-label="videoThemeLabel(activeRun?.input.selection.theme ?? theme)"
-          :disabled="busy || active"
+          :disabled="busy || presetBusy || active"
         />
       </div>
       <div class="grid gap-2">
@@ -245,7 +288,7 @@ async function start() {
         >封面生成方式</label>
         <Select
           v-model="coverTextMode"
-          :disabled="busy || active"
+          :disabled="busy || presetBusy || active"
         >
           <SelectTrigger
             id="automation-cover-mode"
@@ -279,7 +322,7 @@ async function start() {
         >封面排版样式</label>
         <Select
           v-model="coverTemplateId"
-          :disabled="busy || active"
+          :disabled="busy || presetBusy || active"
         >
           <SelectTrigger
             id="automation-cover-template"
@@ -336,7 +379,7 @@ async function start() {
       </h3>
       <VideoSubtitleSettings
         :model-value="selectedVideoSubtitle"
-        :disabled="busy || active"
+        :disabled="busy || presetBusy || active"
         prefix="automation-subtitle"
         placeholder="背景将在自动制作中生成，此处预览字幕样式"
         @update:model-value="videoSubtitle = $event"
@@ -348,9 +391,10 @@ async function start() {
       :project-id="projectId"
       :chapter-id="chapterId"
       :assets="musicAssets"
-      :disabled="busy || active || !!disabled"
+      :default-volume="musicVolume"
+      :disabled="busy || presetBusy || active || !!disabled"
       prefix="automation"
-      @update:model-value="backgroundMusic = $event"
+      @update:model-value="updateMusic"
       @refresh-assets="refreshMusicAssets"
       @working="musicBusy = $event"
     />
@@ -377,7 +421,7 @@ async function start() {
       <div class="flex flex-wrap items-center gap-3">
         <Button
           variant="outline"
-          :disabled="busy || active || !isDesktop()"
+          :disabled="busy || presetBusy || active || !isDesktop()"
           @click="readAccount"
         >
           打开抖音并读取账号
@@ -403,7 +447,7 @@ async function start() {
             class="min-w-0 flex-1 basis-48"
             placeholder="核对官方窗口后填写昵称"
             maxlength="200"
-            :disabled="busy || active || accountReady"
+            :disabled="busy || presetBusy || active || accountReady"
           />
           <Button
             v-if="!accountReady && !active"
@@ -422,7 +466,7 @@ async function start() {
         >加入合集</label>
         <Select
           v-model="collectionMode"
-          :disabled="busy || active"
+          :disabled="busy || presetBusy || active"
         >
           <SelectTrigger id="automation-collection">
             <SelectValue />
@@ -449,7 +493,7 @@ async function start() {
             :save-options="saveCollections"
             placeholder="选择或输入已有合集名称，回车保存"
             :maxlength="200"
-            :disabled="busy || active || !collectionOptionsReady"
+            :disabled="busy || presetBusy || active || !collectionOptionsReady"
             described-by="automation-collection-hint"
             footer="仅管理本地候选，不会创建、重命名或删除抖音上的合集，也不改变已启动任务。"
           />
@@ -466,7 +510,7 @@ async function start() {
             <Button
               variant="outline"
               size="sm"
-              :disabled="busy || active"
+              :disabled="busy || presetBusy || active"
               @click="loadCollectionOptions"
             >
               重新读取合集选项
@@ -490,7 +534,7 @@ async function start() {
       <label class="flex items-start gap-3 text-sm">
         <Checkbox
           v-model="consent"
-          :disabled="busy || active"
+          :disabled="busy || presetBusy || active"
           aria-label="允许自动制作和上传"
         />
         <span>我已确认账号与合集，允许自动生成创作方案、音频、三尺寸{{ coverImageLabel }}和视频并准备抖音上传，最终发布由我完成。</span>
@@ -519,7 +563,7 @@ async function start() {
     </p>
     <Button
       class="justify-self-start"
-      :disabled="busy || preferenceBusy || musicBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !subtitleValid || !imageProvider || !isDesktop()"
+      :disabled="busy || presetBusy || preferenceBusy || musicBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !subtitleValid || !imageProvider || !isDesktop()"
       @click="start"
     >
       {{ busy ? '正在准备…' : '自动制作并准备发布' }}
