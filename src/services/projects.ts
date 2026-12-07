@@ -12,6 +12,7 @@ export const saveProject = (id: string | null, input: ProjectInput, sourcePaths:
 export const deleteProject = (id: string) => invoke<void>('delete_project', { id })
 export const listAssets = (projectId: string, chapterId: string | null = null) => invoke<Asset[]>('list_assets', { projectId, ...(chapterId ? { chapterId } : {}) })
 export const linkAsset = (projectId: string, path: string, assetId: string | null = null, chapterId: string | null = null) => invoke<string>('link_asset', { projectId, path, assetId, ...(chapterId ? { chapterId } : {}) })
+export const linkMusicAsset = (projectId: string, path: string, chapterId: string | null = null) => invoke<string>('link_music_asset', { projectId, path, ...(chapterId ? { chapterId } : {}) })
 export const unlinkAsset = (id: string) => invoke<void>('unlink_asset', { id })
 export const openAsset = (id: string, directory = false) => invoke<void>('open_asset', { id, directory })
 export const mediaSource = async (projectId: string, assetId: string) => convertFileSrc(await invoke<string>('media_asset_path', { projectId, assetId }))

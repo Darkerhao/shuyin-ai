@@ -268,6 +268,15 @@ pub fn link_asset(
     )
 }
 #[tauri::command]
+pub fn link_music_asset(
+    database: State<'_, Database>,
+    project_id: String,
+    path: String,
+    chapter_id: Option<String>,
+) -> Result<String, String> {
+    database.link_music_asset(&project_id, &path, chapter_id.as_deref())
+}
+#[tauri::command]
 pub fn unlink_asset(database: State<'_, Database>, id: String) -> Result<(), String> {
     database.unlink_asset(&id)
 }
