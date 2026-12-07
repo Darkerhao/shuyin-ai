@@ -9,9 +9,12 @@ import { coverPng, decodeBackground } from '../src/services/coverRenderer'
 import { newCover } from '../src/types/cover'
 import { listProviders } from '../src/services/ai'
 import { listAssets, mediaSource } from '../src/services/projects'
-import { videoThemes } from '../src/types/video'
+import { emptyStaticConfig, videoThemes } from '../src/types/video'
 import { douyinCollectionOptions, saveDouyinCollectionOptions } from '../src/services/publishing'
 import { mockResizeObserver, openSelect, chooseSelect } from './ui'
+import { loadAutomationPresets } from '../src/services/automationPresets'
+
+vi.mock('../src/services/automationPresets', async importOriginal => ({ ...await importOriginal<typeof import('../src/services/automationPresets')>(), loadAutomationPresets: vi.fn() }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('../src/services/projects', () => ({ isDesktop: () => true, listAssets: vi.fn(), mediaSource: vi.fn(), chooseAudio: vi.fn(), linkAsset: vi.fn() }))
@@ -27,6 +30,7 @@ const run = (overrides: Partial<AutomationRun> = {}): AutomationRun => ({
 beforeEach(() => {
   mockResizeObserver()
   vi.resetAllMocks(); automationRuns.value = []; automationConsent.value = false; automationAccount.value = null
+  vi.mocked(loadAutomationPresets).mockResolvedValue({ items: [], defaultId: null })
   vi.spyOn(automation, 'getAutomationAccountReuse').mockResolvedValue(true)
   vi.mocked(douyinCollectionOptions).mockResolvedValue([])
   vi.mocked(listAssets).mockResolvedValue([])
@@ -41,6 +45,20 @@ beforeEach(() => {
 })
 
 describe('automatic cover execution outside the cover page', () => {
+  it('applies a default across books, keeps authorization separate and rejects unavailable models', async () => {
+    const settings = { textProviderId: 'deleted-model', imageProviderId: 'image1', videoMode: 'static' as const, theme: 'classic' as const, coverTextMode: 'overlay' as const, coverTemplateId: 'spotlight' as const, videoSubtitle: { ...emptyStaticConfig().subtitle, fontSize: 96 }, musicVolume: 0.3, collectionName: '读书' }
+    vi.mocked(loadAutomationPresets).mockResolvedValue({ defaultId: 'preset1', items: [{ id: 'preset1', name: '我的常用', settings }] })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'another-book', saveSource: vi.fn() } })
+    await flushPromises()
+    expect(wrapper.get('#automation-video-mode').text()).toBe('背景图文视频')
+    expect(wrapper.get('#automation-cover-template').text()).toBe('黑金焦点')
+    expect(wrapper.text()).toContain('模型已删除或停用')
+    expect(wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!.attributes('disabled')).toBeDefined()
+    expect(automationConsent.value).toBe(false); expect(automationAccount.value).toBeNull()
+    await wrapper.setProps({ projectId: 'third-book' }); await flushPromises()
+    expect(wrapper.get('#automation-cover-template').text()).toBe('黑金焦点')
+    wrapper.unmount()
+  })
   it.each([
     { kind: 'asset' as const, assetId: 'source1' },
     { kind: 'chapter' as const, chapterId: 'chapter1' },

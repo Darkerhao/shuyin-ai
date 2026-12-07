@@ -1,0 +1,29 @@
+import { invoke } from '@tauri-apps/api/core'
+import type { CoverConfig } from '../types/cover'
+import type { StaticVideoConfig, VideoMode, videoThemes } from '../types/video'
+
+export interface AutomationPresetSettings {
+  textProviderId: string
+  imageProviderId: string
+  videoMode: VideoMode
+  theme: keyof typeof videoThemes
+  coverTextMode: CoverConfig['textMode']
+  coverTemplateId: CoverConfig['templateId'] | null
+  videoSubtitle: StaticVideoConfig['subtitle']
+  musicVolume: number
+  collectionName: string | null
+}
+export interface AutomationPreset { id: string; name: string; settings: AutomationPresetSettings }
+export interface AutomationPresets { items: AutomationPreset[]; defaultId: string | null }
+export const loadAutomationPresets = () => invoke<AutomationPresets>('automation_presets')
+export const saveAutomationPresets = (presets: AutomationPresets) => invoke<AutomationPresets>('save_automation_presets', { presets })
+
+// Compare fields rather than JSON object insertion order after a SQLite round trip.
+export function presetSignature(settings: AutomationPresetSettings): string {
+  const subtitle = settings.videoSubtitle
+  return JSON.stringify([
+    settings.textProviderId, settings.imageProviderId, settings.videoMode, settings.theme,
+    settings.coverTextMode, settings.coverTemplateId, settings.musicVolume, settings.collectionName,
+    subtitle.fontSize, subtitle.position, subtitle.textColor, subtitle.effectColor, subtitle.style, subtitle.bold,
+  ])
+}

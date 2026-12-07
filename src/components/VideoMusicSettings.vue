@@ -8,7 +8,7 @@ import { chooseAudio, linkAsset, mediaSource } from '../services/projects'
 import type { Asset } from '../types/project'
 import type { BackgroundMusic } from '../types/video'
 
-const props = defineProps<{ modelValue: BackgroundMusic | null; projectId: string; chapterId?: string | null; assets: Asset[]; disabled: boolean; prefix: string }>()
+const props = defineProps<{ modelValue: BackgroundMusic | null; projectId: string; chapterId?: string | null; assets: Asset[]; disabled: boolean; prefix: string; defaultVolume?: number }>()
 const emit = defineEmits<{ 'update:modelValue': [value: BackgroundMusic | null]; 'refresh-assets': []; working: [value: boolean] }>()
 const { busy, error, message, run } = useOperation()
 const music = computed(() => props.assets.filter(asset => asset.assetType === 'audio' && asset.existsStatus === 'available'))
@@ -16,7 +16,7 @@ const source = ref('')
 const player = ref<globalThis.HTMLAudioElement>()
 watch(busy, value => emit('working', value), { flush: 'sync' })
 function select(value: unknown) {
-  emit('update:modelValue', value === 'none' ? null : { assetId: String(value), sha256: '', volume: props.modelValue?.volume ?? 0.12 })
+  emit('update:modelValue', value === 'none' ? null : { assetId: String(value), sha256: '', volume: props.modelValue?.volume ?? props.defaultVolume ?? 0.12 })
 }
 const importMusic = () => run(async () => {
   const path = await chooseAudio()

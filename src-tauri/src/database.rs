@@ -2,6 +2,7 @@ pub mod ai;
 mod assets;
 pub mod audio;
 pub mod automation;
+pub mod automation_presets;
 mod backup;
 #[cfg(test)]
 mod chapter_tests;

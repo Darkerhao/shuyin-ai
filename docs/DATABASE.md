@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 自动制作多套常用配置（2026-12-07）
+
+复用 `app_settings.automation_presets` 保存 `{items, defaultId}` JSON，配置 ID 和名称唯一，默认引用必须存在。单 SQL 原子更新，验证失败不改写原值；不存密钥、账号授权、书籍或素材 ID，不变更历史任务快照。无 schema 变更或 SQL 迁移，详见[常用配置](AUTOMATION-PRESETS.md)。
+
 ## 模型可配置重试（2026-12-07，当前规则）
 
 新增迁移 `0027_model_retry.sql`，`model_providers.retry_count` 为 0～10 的非空整数，默认 3，旧模型与历史冻结 JSON 缺字段均按 3 读取。凭据引用、历史内容与其他模型配置不变，沿用数据库备份恢复。见[模型重试](MODEL-RETRY.md)。
