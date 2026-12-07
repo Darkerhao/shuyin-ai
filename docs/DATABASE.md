@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 自动制作封面排版样式（2026-12-07）
+
+无 SQL 迁移、新表或新增列。样式 ID 保存于 `automation_runs.input_json.selection.coverTemplateId`；缺省或 null 沿用 AI 推荐。任务恢复保留选择，已导出封面沿用原 config_json。 详见[实现与验证](AUTOMATION-COVER-STYLE.md)。
+
 ## 视频背景音乐（2026-12-07）
 
 无 SQL 迁移或 schema 变更。音乐保存于 `video_jobs.plan_json.backgroundMusic`、原编辑草稿 JSON 和 `automation_runs.input_json.selection.backgroundMusic`，包含素材 ID、SHA-256、音量；旧任务缺省无音乐。引用素材受取消关联和运行中重定位保护。备份沿用已有素材体系。 详细范围和实际命令见[背景音乐实现与验证](VIDEO-BACKGROUND-MUSIC.md)。

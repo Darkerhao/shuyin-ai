@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 自动制作封面排版样式（2026-12-07）
+
+封面工坊与 Rust 自动导出共用 `src/types/coverTemplates.json`。启动输入增加可选 `coverTemplateId`，后端验证样式及生成方式；封面配置仅覆盖样式字段，保留校核文案、三尺寸与对应图片。 详见[实现与验证](AUTOMATION-COVER-STYLE.md)。
+
 ## 视频背景音乐（2026-12-07）
 
 `VideoMusicSettings` 共用于手动新建、编辑和自动制作，背景音乐由资产 ID、摘要、音量表示。Rust 校验范围／类型并冻结摘要，渲染前后复核；Node 在完整旁白时间轴上准备配乐混音，再复用原双遍响度、峰值检查与试片裁切。动画和静态共用 `muxVideoAudio`，字幕识别仍只读取旁白。 详细范围和实际命令见[背景音乐实现与验证](VIDEO-BACKGROUND-MUSIC.md)。

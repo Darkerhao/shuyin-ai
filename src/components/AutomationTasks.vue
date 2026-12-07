@@ -9,6 +9,7 @@ import { openDouyinWindow } from '../services/douyin'
 import { Button } from '@/components/ui/button'
 import AppIcon from './AppIcon.vue'
 import { chapterQuery } from '../types/chapter'
+import { coverTemplates } from '../types/cover'
 
 const phases = [
   { label: '创作方案', icon: 'pen', stages: ['duration', 'writing'] },
@@ -116,6 +117,9 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
       </ol>
       <div class="automation-summary">
         <p>封面生成：{{ run.input.selection.coverTextMode === 'embedded' ? 'AI 整图封面 · 发布前请核对图片中的文字' : 'AI 背景 + 本地排字' }}</p>
+        <p v-if="run.input.selection.coverTextMode !== 'embedded'">
+          封面排版：{{ run.input.selection.coverTemplateId ? coverTemplates[run.input.selection.coverTemplateId].label : 'AI 推荐排版' }}
+        </p>
         <p v-if="run.input.account">
           发布账号：{{ run.input.account.name || '启动时已核对的账号' }}
           · 合集：{{ run.input.selection.collectionName ?? '不加入合集' }}

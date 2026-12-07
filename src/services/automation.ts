@@ -18,6 +18,7 @@ export interface AutomationInput {
   videoMode?: VideoMode
   videoSubtitle?: StaticVideoConfig['subtitle']
   coverTextMode?: CoverConfig['textMode']
+  coverTemplateId?: CoverConfig['templateId'] | null
   detailedInk?: boolean
   collectionName?: string | null
 }

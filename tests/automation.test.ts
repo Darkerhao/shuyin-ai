@@ -41,6 +41,38 @@ beforeEach(() => {
 })
 
 describe('automatic cover execution outside the cover page', () => {
+  it.each([
+    { kind: 'asset' as const, assetId: 'source1' },
+    { kind: 'chapter' as const, chapterId: 'chapter1' },
+  ])('submits a fixed cover style for $kind and omits it for embedded images', async source => {
+    automationConsent.value = true
+    automationAccount.value = { id: null, name: '已确认账号', key: 'identity' }
+    vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
+    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source }) } })
+    await flushPromises()
+    expect(wrapper.get('#automation-cover-template').text()).toBe('AI 推荐排版')
+    await chooseSelect(wrapper, '#automation-cover-template', '黑金焦点 · 强烈反差 · 悬念提问')
+    expect(wrapper.get('[aria-label="封面排版样式示意"]').text()).toContain('黑金焦点')
+    await wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!.trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ source, coverTemplateId: 'spotlight' }) })
+    await chooseSelect(wrapper, '#automation-cover-mode', 'AI 整图封面')
+    expect(wrapper.find('#automation-cover-template').exists()).toBe(false)
+    await wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!.trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ coverTextMode: 'embedded', coverTemplateId: null }) })
+    wrapper.unmount()
+  })
+  it.each(['spotlight', undefined] as const)('restores and locks frozen cover style %s', async template => {
+    const saved = run({ status: 'paused' })
+    saved.input.selection.coverTemplateId = template
+    automationRuns.value = [saved]
+    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } })
+    await flushPromises()
+    expect(wrapper.get('#automation-cover-template').text()).toBe(template ? '黑金焦点' : 'AI 推荐排版')
+    expect(wrapper.get('#automation-cover-template').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
   it('sends selected music and volume at start and freezes controls on an active task', async () => {
     automationConsent.value = true
     automationAccount.value = { id: null, name: '测试账号', key: 'music-account' }
