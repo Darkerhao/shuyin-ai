@@ -403,6 +403,7 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                         StartVideoInput {
                             mode: crate::video::animation_mode(),
                             static_config: None,
+                            background_music: run.input.selection.background_music.clone(),
                             chapter_id: run.chapter_id.clone(),
                             project_id: run.project_id.clone(),
                             audio_asset_id: audio.asset_id.ok_or("音频尚未归档。")?,

@@ -1,0 +1,48 @@
+# 视频背景音乐（2026-12-07）
+
+手动视频制作（动画、静态图文）和自动制作共用背景音乐设置。默认关闭，可选当前创作范围的音频素材或关联本地 MP3、M4A、WAV、AAC、FLAC、OGG。选择后默认音量 12%，可调整为 0—50%。建议使用舒缓、无人声的古琴／古筝曲目；本轮没有捆绑音乐版权素材，没有新增依赖。
+
+## 使用与验收
+
+1. 手动制作：在制作设置中选择音乐、调整音量；已有待确认任务也能调整。原曲播放器用于选曲，保存后生成试片检查实际混音。已完成任务通过制作新版使用新设置，保留旧成片。
+2. 自动制作：保存书籍后，在启动区域设置音乐；与制作方式一起冻结，未完成期间锁定。整书和章节沿用各自素材范围。
+3. 配乐设置随计划、草稿保存，恢复后保留。更改音乐或音量会使原试片失效；选择“不使用背景音乐”明确清除设置。旧任务缺少字段时继续仅使用旁白。
+4. 音乐自动循环至旁白结束，整片开头和结尾各最多 2 秒淡入淡出，循环边界各最多 0.3 秒淡出／淡入以减轻突变。这是短淡化衔接，不是节拍匹配或无缝交叉混音。
+5. 先将旁白与配乐分别统一响度，再按所选比例混合；最后沿用完整音轨双遍响度与 AAC 峰值检查。以完整混音为基础裁切试片，保持音乐时间位置与动态一致。没有新增人声侧链自动压低功能。
+6. 原旁白、音乐与字幕不被修改；字幕识别只使用原旁白。音乐不发送给模型。正式成片沿用已有归档与发布准备流程。
+
+## 实现与数据
+
+- `VideoMusicSettings.vue` 共用于手动新建／编辑及自动制作，包含选曲、关联本地文件、音量、原曲试听与错误反馈。
+- `VideoPlan.backgroundMusic`、`StartAutomationInput.backgroundMusic` 保存 `{ assetId, sha256, volume }`。素材 ID 经后端解析为本地文件；创建／保存时校验范围、类型、音量和摘要。音乐改变或缺失时明确失败，不静默跳过。
+- 原 `video_jobs.plan_json`、`editor_draft_json` 和 `automation_runs.input_json` 保存新字段。无 SQL 迁移、新表或新列；备份沿用现有素材和 JSON。新版本读取旧数据，旧程序不保证认识新增字段，降级使用升级前备份。
+- 计划和草稿引用的音乐不能取消关联；运行中的视频和未结束自动任务禁止重新定位正在使用的音乐。渲染前后复核文件摘要，历史试片读取也校验音乐。
+- `video_commands.rs` 解析音乐素材，`render.mjs::muxVideoAudio` 统一服务动画／静态、试片／成片。循环长度取实际解码后 PCM 时长，避免压缩音频容器时长和有效采样不一致导致淡化位置漂移。
+- 只在有音乐时增加混音准备，输出仍为 48 kHz 双声道 AAC 192 kbps；视频轨直接复制。完整混音使用任务目录临时 PCM（支持 RF64），普通失败会清理；进程被强制终止仍可能留下临时文件，沿用现有任务目录清理边界。
+- 功能级别为兼容用户能力增强 `feat` / minor，版本由发布流水线判断，本轮未手动升版、提交或发布。
+
+## 实际验证
+
+从仓库根目录执行：
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run lint` | 通过，零 ESLint 警告 |
+| `npm run build` | 类型检查与 Vite 构建通过；保留主包超过 500 kB 的构建提示 |
+| `npm run check:rust` | 格式检查、全 target Clippy 通过，零 Rust 警告 |
+| `npx vitest run tests/video.test.ts tests/automation.test.ts tests/video-progress.test.ts` | 104 项通过；随后新增自动配乐用例，单独执行 `npx vitest run tests/automation.test.ts`，34 项通过 |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked background_music` | 首批 2 项配乐测试通过 |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked database::` | 241 项通过，1 项既有忽略；包含新增自动配乐冻结、重复启动、重开数据库、引用保护及取消释放测试 |
+| 下述真实视频命令 | 64 项通过，0 跳过；覆盖循环、音量、淡入淡出、试片一致性、原文件／画面不变、错误清理、响度峰值以及实际静态短片编码 |
+
+```powershell
+$env:SHUYIN_TEST_FFMPEG = 'D:/MyWork/software/ffmpeg/current/bin/ffmpeg.exe'
+$env:SHUYIN_TEST_FRAMETELL = 'D:/MyWork/project/JIAZI-PROJECT/whiteboard-teacher-video/engine'
+& D:/MyWork/software/shuyin-video-node/v24.22.2/node.exe --test tests/video-render.test.mjs tests/video-audio.test.mjs tests/video-static.test.mjs
+```
+
+音频使用实际 FFmpeg 8.1.1。第一次完整视频测试使用系统 Node 24.11.0，被仓库原有运行时版本门禁拦截；改用指定 Node 24.22.2 后全部通过，没有放宽门禁。npm 提示用户配置中的 `python` / `msvs_version` 将来不受支持，本轮未改动机器配置。
+
+浏览器使用 ego-browser 和隔离 Tauri 数据，已实际操作选曲、键盘 12%→15% 调节、创建静态任务、编辑为 16% 以及快捷键保存。`browser-result.json` 确认创建／保存请求含正确音乐与音量、无页面错误、无横向溢出。中途重载丢失夹具后重新注入完成验证；截图接口两次超时，未取得截图，因此不宣称完成截图视觉验收。记录保存在 `output/background-music-20261207/`。
+
+浏览器夹具不代替安装版桌面验收。尚未重新打包／安装桌面应用，也未用真实国风曲目和长篇旁白做人工听感验收。建议下一步在新桌面构建中选择有授权的国风音乐，先试听 30 秒，再制作完整成片。

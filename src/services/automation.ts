@@ -2,11 +2,12 @@ import { invoke } from '@tauri-apps/api/core'
 import { ref } from 'vue'
 import type { CoverConfig } from '../types/cover'
 import type { AudioSourceInput } from '../types/audio'
-import type { StaticVideoConfig, VideoMode, VideoTheme } from '../types/video'
+import type { BackgroundMusic, StaticVideoConfig, VideoMode, VideoTheme } from '../types/video'
 import { coverPng, decodeBackground } from './coverRenderer'
 import { readBackground } from './covers'
 
 export interface AutomationInput {
+  backgroundMusic?: BackgroundMusic
   projectId: string
   source: AudioSourceInput
   textProviderId: string

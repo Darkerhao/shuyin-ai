@@ -99,6 +99,7 @@ fn cached_preview(database: &Database, job: &VideoJob) -> Option<VideoPreview> {
         .video_image_snapshots(&job.project_id, &job.plan.scenes, job.chapter_id.as_deref())
         .is_err()
         || database.static_video_background(job).is_err()
+        || database.video_background_music(job).is_err()
         || preview.signature != preview_signature(&job.plan).ok()?
         || !preview.start.is_finite()
         || !preview.end.is_finite()
@@ -413,14 +414,11 @@ pub fn save_video_plan(
     subtitles: String,
     scenes: Vec<Scene>,
     static_config: Option<video::StaticVideoConfig>,
+    background_music: Option<video::BackgroundMusic>,
 ) -> Result<(), String> {
     let job = database.video_job(&id)?;
     let cues = video::parse_srt(&subtitles, job.plan.duration)?;
-    if static_config.is_some() {
-        database.edit_video_plan_with_static(&id, cues, scenes, static_config)
-    } else {
-        database.edit_video_plan(&id, cues, scenes)
-    }
+    database.edit_video_plan_with_settings(&id, cues, scenes, static_config, Some(background_music))
 }
 
 #[tauri::command]
@@ -760,8 +758,12 @@ async fn execute(
         } else {
             None
         };
+        let music = db.video_background_music(&job)?.map(|path| {
+            let config = job.plan.background_music.as_ref().expect("validated music config");
+            serde_json::json!({"path":process::external_path(&path), "sha256":config.sha256, "volume":config.volume})
+        });
         db.save_video_progress(&job.id, job.run_id, &job.plan, work.stage())?;
-        let input = serde_json::json!({"action":if window.is_some() {"preview"} else {"render"}, "window":window, "signature":preview_signature(&job.plan)?, "audioPath":audio_external, "engineRoot":engine_external, "cacheRoot":process::external_path(&root.join("cache")), "plan":job.plan, "images":images, "background":background});
+        let input = serde_json::json!({"action":if window.is_some() {"preview"} else {"render"}, "window":window, "signature":preview_signature(&job.plan)?, "audioPath":audio_external, "engineRoot":engine_external, "cacheRoot":process::external_path(&root.join("cache")), "plan":job.plan, "images":images, "background":background, "backgroundMusic":music});
         stage(
             &settings,
             &directory,
@@ -780,6 +782,7 @@ async fn execute(
         }
         db.video_image_snapshots(&job.project_id, &job.plan.scenes, job.chapter_id.as_deref())?;
         db.static_video_background(&job)?;
+        db.video_background_music(&job)?;
         if let Some(window) = window {
             let metadata = crate::media::inspect(&directory.join("video.mp4"))?;
             if !metadata.has_audio

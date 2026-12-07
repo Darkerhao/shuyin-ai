@@ -278,7 +278,7 @@ impl Database {
     ) -> Result<String, String> {
         self.with_connection(|connection| {
             if let Some(id) = asset_id {
-                if connection.query_row("SELECT EXISTS(SELECT 1 FROM video_jobs WHERE status='running' AND (audio_asset_id=?1 OR source_subtitle_id=?1 OR json_extract(plan_json,'$.staticConfig.background.assetId')=?1 OR EXISTS(SELECT 1 FROM json_each(plan_json,'$.scenes') WHERE json_extract(value,'$.image.assetId')=?1)))", [id], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())? {
+                if connection.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE status NOT IN ('completed','cancelled') AND json_extract(input_json,'$.selection.backgroundMusic.assetId')=?1) OR EXISTS(SELECT 1 FROM video_jobs WHERE status='running' AND (audio_asset_id=?1 OR source_subtitle_id=?1 OR json_extract(plan_json,'$.backgroundMusic.assetId')=?1 OR json_extract(plan_json,'$.staticConfig.background.assetId')=?1 OR EXISTS(SELECT 1 FROM json_each(plan_json,'$.scenes') WHERE json_extract(value,'$.image.assetId')=?1)))", [id], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())? {
                     return Err("素材正在用于视频生成，请先停止任务再重新定位。".into());
                 }
             }
@@ -287,10 +287,13 @@ impl Database {
     }
     pub fn unlink_asset(&self, id: &str) -> Result<(), String> {
         self.with_connection(|c| {
+            if c.query_row("SELECT EXISTS(SELECT 1 FROM video_jobs WHERE json_extract(plan_json,'$.backgroundMusic.assetId')=?1 OR json_extract(editor_draft_json,'$.content.backgroundMusic.assetId')=?1) OR EXISTS(SELECT 1 FROM automation_runs WHERE status NOT IN ('completed','cancelled') AND json_extract(input_json,'$.selection.backgroundMusic.assetId')=?1)", [id], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())? {
+                return Err("音乐已被视频任务或草稿引用，请先更换或关闭背景音乐。".into());
+            }
             if c.query_row("SELECT EXISTS(SELECT 1 FROM video_jobs WHERE json_extract(plan_json,'$.staticConfig.background.assetId')=?1 OR json_extract(editor_draft_json,'$.content.staticConfig.background.assetId')=?1)", [id], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())? {
                 return Err("图片已被静态图文任务引用，请先在任务中更换背景图。".into());
             }
-            if c.query_row("SELECT EXISTS(SELECT 1 FROM video_jobs WHERE status='running' AND (audio_asset_id=?1 OR source_subtitle_id=?1 OR json_extract(plan_json,'$.staticConfig.background.assetId')=?1 OR EXISTS(SELECT 1 FROM json_each(plan_json,'$.scenes') WHERE json_extract(value,'$.image.assetId')=?1)))", [id], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())? {
+            if c.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE status NOT IN ('completed','cancelled') AND json_extract(input_json,'$.selection.backgroundMusic.assetId')=?1) OR EXISTS(SELECT 1 FROM video_jobs WHERE status='running' AND (audio_asset_id=?1 OR source_subtitle_id=?1 OR json_extract(plan_json,'$.backgroundMusic.assetId')=?1 OR json_extract(plan_json,'$.staticConfig.background.assetId')=?1 OR EXISTS(SELECT 1 FROM json_each(plan_json,'$.scenes') WHERE json_extract(value,'$.image.assetId')=?1)))", [id], |r| r.get::<_, bool>(0)).map_err(|e| e.to_string())? {
                 return Err("素材正在用于视频生成，请先停止任务。".into());
             }
             if c.execute(

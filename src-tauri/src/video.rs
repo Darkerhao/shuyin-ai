@@ -338,9 +338,33 @@ fn is_animation(mode: &str) -> bool {
     mode == "animation"
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BackgroundMusic {
+    pub asset_id: String,
+    #[serde(default)]
+    pub sha256: String,
+    pub volume: f64,
+}
+
+impl BackgroundMusic {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.asset_id.trim().is_empty()
+            || self.asset_id.len() > 128
+            || !self.volume.is_finite()
+            || !(0.0..=0.5).contains(&self.volume)
+        {
+            return Err("请选择背景音乐，音量须在 0—50% 之间。".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VideoPlan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_music: Option<BackgroundMusic>,
     #[serde(default = "animation_mode", skip_serializing_if = "is_animation")]
     pub mode: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -361,6 +385,7 @@ pub struct VideoPlan {
 impl Default for VideoPlan {
     fn default() -> Self {
         Self {
+            background_music: None,
             mode: animation_mode(),
             static_config: None,
             title: String::new(),
@@ -381,6 +406,9 @@ impl VideoPlan {
     }
 
     pub fn validate_mode(&self) -> Result<(), String> {
+        if let Some(music) = &self.background_music {
+            music.validate()?;
+        }
         match self.mode.as_str() {
             "static" => {
                 if !self.scenes.is_empty() || self.image_provider_id.is_some() {

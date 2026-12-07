@@ -18,6 +18,8 @@ const COVER_BRAND: &str = "甲子 · 读书";
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartAutomationInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_music: Option<crate::video::BackgroundMusic>,
     pub project_id: String,
     pub source: super::audio::AudioSourceInput,
     pub text_provider_id: String,
@@ -589,6 +591,10 @@ impl Database {
             *name = super::publishing::normalize_collection_name(name)?;
         }
         self.with_connection(|connection| {
+            if let Some(music) = &mut input.background_music {
+                let chapter = match &input.source { super::audio::AudioSourceInput::Chapter { chapter_id } => Some(chapter_id.as_str()), _ => None };
+                super::video::freeze_background_music(connection, &input.project_id, chapter, music)?;
+            }
             if let Some(id)=connection.query_row("SELECT id FROM automation_runs WHERE request_key=?1",[&input.request_key],|row| row.get::<_,String>(0)).optional().map_err(|error|error.to_string())? {
                 let run=load(connection,&id)?;
                 if serde_json::to_value(&run.input.selection).map_err(|error|error.to_string())? != serde_json::to_value(&input).map_err(|error|error.to_string())? { return Err("重复启动标识对应其他输入。".into()); }

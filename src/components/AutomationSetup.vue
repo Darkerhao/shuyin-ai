@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { isDesktop } from '../services/projects'
+import { isDesktop, listAssets } from '../services/projects'
 import { listProviders } from '../services/ai'
 import { douyinCollectionOptions, saveDouyinCollectionOptions } from '../services/publishing'
 import { automationRuns, automationConsent, automationAccount, startAutomation, refreshAutomation, prepareAccount, confirmAccount, type AutomationAccount } from '../services/automation'
 import type { ModelProvider } from '../types/ai'
 import type { AudioSourceInput } from '../types/audio'
 import type { CoverConfig } from '../types/cover'
-import { emptyStaticConfig, videoThemes, videoThemeLabel, type VideoMode } from '../types/video'
+import { emptyStaticConfig, videoThemes, videoThemeLabel, type BackgroundMusic, type VideoMode } from '../types/video'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -15,15 +15,25 @@ import SavedOptionInput from '@/components/SavedOptionInput.vue'
 import AutomationAccountPreference from './AutomationAccountPreference.vue'
 import VideoThemePicker from './VideoThemePicker.vue'
 import VideoSubtitleSettings from './VideoSubtitleSettings.vue'
+import VideoMusicSettings from './VideoMusicSettings.vue'
+import type { Asset } from '../types/project'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
-const props = defineProps<{ saveSource: () => Promise<{ projectId: string; source: AudioSourceInput }>; disabled?: boolean }>()
+const props = defineProps<{ projectId?: string; chapterId?: string | null; saveSource: () => Promise<{ projectId: string; source: AudioSourceInput }>; disabled?: boolean }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const providers = ref<ModelProvider[]>([])
 const textProvider = ref('')
 const imageProvider = ref('')
 const theme = ref<keyof typeof videoThemes>('classic')
 const videoMode = ref<VideoMode>('animation')
+const backgroundMusic = ref<BackgroundMusic | null>(null)
+const musicAssets = ref<Asset[]>([])
+const musicBusy = ref(false)
+async function refreshMusicAssets() {
+  if (!props.projectId || !isDesktop()) return
+  try { musicAssets.value = await listAssets(props.projectId, props.chapterId ?? null) }
+  catch (cause) { error.value = `音乐素材读取失败：${String(cause)}` }
+}
 const videoSubtitle = ref(emptyStaticConfig().subtitle)
 const coverTextMode = ref<CoverConfig['textMode']>('overlay')
 const account = ref<AutomationAccount | null>(automationAccount.value ? { ...automationAccount.value } : null)
@@ -42,13 +52,15 @@ const collectionValid = computed(() => collectionName.value === null || !!collec
 const consent = automationConsent
 const busy = ref(false)
 const preferenceBusy = ref(false)
-watch([busy, preferenceBusy], ([working, saving]) => emit('busy', working || saving), { flush: 'sync' })
+watch([busy, preferenceBusy, musicBusy], ([working, saving, music]) => emit('busy', working || saving || music), { flush: 'sync' })
 const error = ref('')
 const requestKey = ref(globalThis.crypto.randomUUID())
 const textModels = computed(() => providers.value.filter(provider => provider.modelKind === 'text' && provider.isEnabled))
 const imageModels = computed(() => providers.value.filter(provider => provider.modelKind === 'image' && provider.isEnabled))
 const activeRun = computed(() => automationRuns.value.find(run => !['completed', 'cancelled'].includes(run.status)))
 const active = computed(() => !!activeRun.value)
+const selectedMusic = computed(() => activeRun.value ? activeRun.value.input.selection.backgroundMusic ?? null : backgroundMusic.value)
+watch(() => [props.projectId, props.chapterId], () => { backgroundMusic.value = null; musicAssets.value = []; void refreshMusicAssets() }, { immediate: true })
 const selectedVideoMode = computed(() => activeRun.value?.input.selection.videoMode ?? (active.value ? 'animation' : videoMode.value))
 const selectedVideoSubtitle = computed(() => activeRun.value
   ? activeRun.value.input.selection.videoSubtitle ?? emptyStaticConfig().subtitle
@@ -105,11 +117,11 @@ async function acceptAccount() {
   finally { busy.value = false }
 }
 async function start() {
-  if (busy.value || preferenceBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !isDesktop()) return
+  if (busy.value || preferenceBusy.value || musicBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !isDesktop()) return
   busy.value = true; error.value = ''
   try {
     const source = await props.saveSource()
-    await startAutomation({ ...source, textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), coverTextMode: coverTextMode.value, collectionName: collectionName.value?.trim() ?? null })
+    await startAutomation({ ...source, ...(backgroundMusic.value ? { backgroundMusic: { ...backgroundMusic.value } } : {}), textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), coverTextMode: coverTextMode.value, collectionName: collectionName.value?.trim() ?? null })
     requestKey.value = globalThis.crypto.randomUUID()
     await refreshAutomation()
   } catch (cause) { error.value = String(cause) }
@@ -271,6 +283,24 @@ async function start() {
         @update:model-value="videoSubtitle = $event"
       />
     </div>
+    <VideoMusicSettings
+      v-if="projectId"
+      :model-value="selectedMusic"
+      :project-id="projectId"
+      :chapter-id="chapterId"
+      :assets="musicAssets"
+      :disabled="busy || active || !!disabled"
+      prefix="automation"
+      @update:model-value="backgroundMusic = $event"
+      @refresh-assets="refreshMusicAssets"
+      @working="musicBusy = $event"
+    />
+    <p
+      v-else
+      class="muted"
+    >
+      保存书籍后可选择背景音乐。
+    </p>
     <div class="flex flex-wrap gap-2 text-xs text-muted-foreground">
       <span class="rounded-full border border-border bg-input-surface px-2.5 py-1">按实际音频完整时长制作</span>
       <span class="rounded-full border border-border bg-input-surface px-2.5 py-1">4:3、3:4与16:9各一张{{ coverImageLabel }}</span>
@@ -430,7 +460,7 @@ async function start() {
     </p>
     <Button
       class="justify-self-start"
-      :disabled="busy || preferenceBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !subtitleValid || !imageProvider || !isDesktop()"
+      :disabled="busy || preferenceBusy || musicBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !subtitleValid || !imageProvider || !isDesktop()"
       @click="start"
     >
       {{ busy ? '正在准备…' : '自动制作并准备发布' }}

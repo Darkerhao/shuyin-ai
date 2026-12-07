@@ -51,6 +51,29 @@ async function render(onStoryboardUpdate?: () => void, openSetup = true) {
 function staticJob(): VideoJob {
   return { ...structuredClone(job), providerId: null, stage: 'layout_ready', plan: { ...structuredClone(job.plan), mode: 'static', scenes: [], staticConfig: { ...emptyStaticConfig(), background: { assetId: 'im1', sha256: 'a'.repeat(64), fit: 'cover' } } } }
 }
+it('restores music drafts, saves volume for preview and explicitly disables music', async () => {
+  const current = structuredClone(job)
+  current.plan.backgroundMusic = { assetId: 'a1', sha256: 'a'.repeat(64), volume: 0.12 }
+  vi.mocked(api.listJobs).mockResolvedValue([current])
+  vi.mocked(drafts.readDraft).mockResolvedValue({ basedOn: '1', updatedAt: '', content: { backgroundMusic: { ...current.plan.backgroundMusic, volume: 0.2 } } })
+  vi.mocked(api.previewJob).mockResolvedValue({ ...current, status: 'running', stage: 'previewing', runId: 2 })
+  const wrapper = await render()
+  expect((wrapper.get('#edit-music-volume').element as HTMLInputElement).value).toBe('20')
+  await wrapper.get('#edit-music-volume').setValue('16')
+  await wrapper.get('[data-test="preview-video"]').trigger('click'); await flushPromises()
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), current.plan.scenes, undefined, { ...current.plan.backgroundMusic, volume: 0.16 })
+})
+
+it('selecting no music removes the setting before saving and hides its player', async () => {
+  const current = structuredClone(job)
+  current.plan.backgroundMusic = { assetId: 'a1', sha256: 'a'.repeat(64), volume: 0.12 }
+  vi.mocked(api.listJobs).mockResolvedValue([current])
+  const wrapper = await render()
+  await chooseSelect(wrapper, '#edit-music', '不使用背景音乐')
+  expect(wrapper.find('#edit-music-volume').exists()).toBe(false)
+  await wrapper.get('[data-test="preview-video"]').trigger('click'); await flushPromises()
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), current.plan.scenes, undefined, null)
+})
 async function staticAssets() {
   const audio = (await projects.listAssets('p1'))[0]!
   vi.mocked(projects.listAssets).mockResolvedValue([audio, { ...audio, id: 'im1', assetType: 'image', filePath: 'D:/背景.png', originalName: '背景.png' }, { ...audio, id: 's1', assetType: 'subtitle', filePath: 'D:/字幕.srt', originalName: '字幕.srt' }])
@@ -69,7 +92,7 @@ it('creates a static video from existing audio, image and SRT without any model'
   const button = wrapper.findAll('button').find(button => button.text() === '准备字幕')!
   expect(button.attributes('disabled')).toBeUndefined()
   await button.trigger('click'); await flushPromises()
-  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', '', 's1', null, 'classic', expect.objectContaining({ background: { assetId: 'im1', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' } }))
+  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', '', 's1', null, 'classic', expect.objectContaining({ background: { assetId: 'im1', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' } }), null)
   expect(api.continueJob).not.toHaveBeenCalled()
   expect(wrapper.find('#video-regenerate-storyboard').exists()).toBe(false)
 })
@@ -95,7 +118,7 @@ it('restores static layout drafts and saves them before rendering without a stor
   expect(wrapper.find('.video-scenes').exists()).toBe(false)
   expect((wrapper.get('#edit-static-font-size').element as HTMLInputElement).value).toBe('96')
   await wrapper.get('[data-test="render-video"]').trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.stringContaining('原声字幕'), [], expect.objectContaining({ subtitle: { fontSize: 96, position: 'center' } }))
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.stringContaining('原声字幕'), [], expect.objectContaining({ subtitle: { fontSize: 96, position: 'center' } }), null)
   expect(api.continueJob).toHaveBeenCalledWith('j1', true, null)
 })
 it('previews static video from a subtitle timestamp and invalidates preview when its font changes', async () => {
@@ -112,7 +135,7 @@ it('previews static video from a subtitle timestamp and invalidates preview when
   await chooseSelect(wrapper, '#preview-first-scene', '第 1 句 · 原声字幕')
   await wrapper.get('[data-test="preview-video"]').trigger('click'); await flushPromises()
   expect(api.previewJob).toHaveBeenCalledWith('j1', 0, 30, 0)
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [], expect.objectContaining({ subtitle: { fontSize: 100, position: 'bottom' } }))
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [], expect.objectContaining({ subtitle: { fontSize: 100, position: 'bottom' } }), null)
 })
 it('edits subtitle appearance, invalidates the old preview and saves colors and style for rendering', async () => {
   await staticAssets()
@@ -137,7 +160,7 @@ it('edits subtitle appearance, invalidates the old preview and saves colors and 
   await wrapper.get('[data-test="preview-video"]').trigger('click'); await flushPromises()
   expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [], expect.objectContaining({ subtitle: {
     fontSize: 72, position: 'bottom', textColor: '#ffd166', effectColor: '#123456', style: 'box', bold: true,
-  } }))
+  } }), null)
 })
 it('restores saved subtitle appearance and switches effects without losing colors', async () => {
   await staticAssets()
@@ -166,7 +189,7 @@ it('only starts static AI proofreading on explicit request and preserves the sta
   const wrapper = await render()
   expect(api.continueJob).not.toHaveBeenCalled()
   await wrapper.findAll('button').find(button => button.text() === 'AI 校对字幕')!.trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [], current.plan.staticConfig)
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [], current.plan.staticConfig, null)
   expect(api.continueJob).toHaveBeenCalledWith('j1', false, 'm1', true)
 })
 it('keeps existing tasks foremost and preserves setup choices and editor changes when collapsing settings', async () => {
@@ -397,7 +420,7 @@ it('keeps storyboard controls idle while typing a long SRT and saves the latest 
   expect(updates).not.toHaveBeenCalled()
   await wrapper.findAll('button').find(button => button.text() === '保存校对')!.trigger('click')
   await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', `${srt}校对`, current.plan.scenes)
+  expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', `${srt}校对`, current.plan.scenes, undefined, null)
 }, 30000)
 it('requires an explicit confirmation before rendering a prepared storyboard', async () => {
   const wrapper = await render()
@@ -407,7 +430,7 @@ it('requires an explicit confirmation before rendering a prepared storyboard', a
   expect(api.continueJob).not.toHaveBeenCalled()
   vi.mocked(api.continueJob).mockResolvedValue({ ...job, status: 'running', stage: 'rendering' })
   await wrapper.get('[data-test="render-video"]').trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.stringContaining('原声字幕'), job.plan.scenes)
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.stringContaining('原声字幕'), job.plan.scenes, undefined, null)
   expect(api.continueJob).toHaveBeenCalledWith('j1', true, null)
   expect(wrapper.get('[aria-label="选择视频历史任务"]').text()).toContain('制作中')
   expect(scroll).toHaveBeenCalledWith({ block: 'start' })
@@ -424,7 +447,7 @@ it('mounts beat selectors only when expanded and preserves edits after closing a
   expect(wrapper.get('#scene-0-object-0').text()).toContain('钢笔')
   await wrapper.findAll('button').find(button => button.text() === '保存校对')!.trigger('click')
   await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ beats: [expect.objectContaining({ object: 'pen' })] })])
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ beats: [expect.objectContaining({ object: 'pen' })] })], undefined, null)
 })
 it('edits a native subject from the saved theme and keeps its action valid when saving', async () => {
   const native = structuredClone(job)
@@ -440,7 +463,7 @@ it('edits a native subject from the saved theme and keeps its action valid when 
   expect(wrapper.get('#scene-0-action-0').text()).toContain('逐笔绘制')
   expect(Object.keys(themeActions('cosmos', 'space_earth'))).toEqual(['draw', 'check', 'cross'])
   await wrapper.findAll('button').find(button => button.text() === '保存校对')!.trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ beats: [expect.objectContaining({ object: 'space_earth', action: 'draw' })] })])
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ beats: [expect.objectContaining({ object: 'space_earth', action: 'draw' })] })], undefined, null)
 })
 
 it('a failed save keeps the edited subtitles and never starts a render', async () => {
@@ -458,7 +481,7 @@ it('saves the same storyboard before a preview and never starts final rendering'
   await wrapper.get('[aria-label="第1镜物体1标签"]').setValue('校对后')
   vi.mocked(api.previewJob).mockResolvedValue({ ...job, status: 'running', stage: 'previewing', runId: 2 })
   await wrapper.get('[data-test="preview-video"]').trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ beats: [expect.objectContaining({ label: '校对后' })] })])
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ beats: [expect.objectContaining({ label: '校对后' })] })], undefined, null)
   expect(api.previewJob).toHaveBeenCalledWith('j1', 0, 30)
   expect(api.continueJob).not.toHaveBeenCalled()
   expect(api.startJob).not.toHaveBeenCalled()
@@ -515,7 +538,7 @@ it('edits environment and framing in the same plan, invalidates the preview and 
   expect(wrapper.find('video[aria-label="原声试片（非正式成片）"]').exists()).toBe(false)
   vi.mocked(api.continueJob).mockResolvedValue({ ...job, status: 'running', stage: 'rendering' })
   await wrapper.get('[data-test="render-video"]').trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.stringContaining('原声字幕'), [expect.objectContaining({ environment: 'study', framing: 'detail' })])
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.stringContaining('原声字幕'), [expect.objectContaining({ environment: 'study', framing: 'detail' })], undefined, null)
   expect(api.continueJob).toHaveBeenCalledWith('j1', true, null)
   expect(job.plan.scenes[0]?.environment).toBeUndefined()
 })
@@ -529,7 +552,7 @@ it('retries a failed render with the saved subtitles and storyboard instead of s
   expect(api.continueJob).not.toHaveBeenCalled()
   vi.mocked(api.continueJob).mockResolvedValue({ ...job, status: 'running', stage: 'rendering', runId: 2 })
   await wrapper.get('[data-test="render-video"]').trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', subtitles, job.plan.scenes)
+  expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', subtitles, job.plan.scenes, undefined, null)
   expect(api.continueJob).toHaveBeenCalledExactlyOnceWith('j1', true, null)
   expect(api.startJob).not.toHaveBeenCalled()
   vi.mocked(api.listJobs).mockResolvedValue([{ ...job, status: 'cancelled', stage: 'rendering', runId: 2 }])
@@ -574,7 +597,7 @@ it('does not render legacy text cards and upgrades only the storyboard while pre
   vi.mocked(api.continueJob).mockResolvedValue({ ...job, status: 'running', stage: 'storyboard' })
   const upgrade = wrapper.findAll('button').find(button => button.text().includes('保留字幕并升级手绘分镜'))!
   await upgrade.trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.stringContaining('原声字幕'), [])
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.stringContaining('原声字幕'), [], undefined, null)
   expect(api.continueJob).toHaveBeenCalledWith('j1', false, 'm1')
   expect(api.startJob).not.toHaveBeenCalled()
 })
@@ -585,7 +608,7 @@ it('shows the concrete object, action and subtitle trigger and saves label edits
   await wrapper.get('[aria-label="第1镜物体1标签"]').setValue('原书')
   vi.mocked(api.continueJob).mockResolvedValue({ ...job, status: 'running', stage: 'rendering' })
   await wrapper.get('[data-test="render-video"]').trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [{ ...job.plan.scenes[0], beats: [{ cue: 0, object: 'book', action: 'draw', label: '原书' }] }])
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [{ ...job.plan.scenes[0], beats: [{ cue: 0, object: 'book', action: 'draw', label: '原书' }] }], undefined, null)
   expect(job.plan.scenes[0]?.beats?.[0]?.label).toBe('一本书')
 })
 
@@ -595,7 +618,7 @@ it('makes a separate version from the completed task audio and saved subtitles',
   const wrapper = await render()
   const remake = wrapper.findAll('button').find(button => button.text().includes('用原字幕制作新版'))!
   await remake.trigger('click'); await flushPromises()
-  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', 'm1', 's1', null, 'classic')
+  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', 'm1', 's1', null, 'classic', undefined, null)
   expect(api.savePlan).not.toHaveBeenCalled()
 })
 
@@ -608,7 +631,7 @@ it('remakes a historical ink video with the available classic theme without chan
   await chooseSelect(wrapper, '#video-theme', '书卷手绘')
   const remake = wrapper.findAll('button').find(button => button.text().includes('用原字幕制作新版'))!
   await remake.trigger('click'); await flushPromises()
-  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', 'm1', 's1', null, 'classic')
+  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', 'm1', 's1', null, 'classic', undefined, null)
   expect(historical.plan.theme).toBe('ink')
   expect(api.savePlan).not.toHaveBeenCalled()
 })
@@ -628,7 +651,7 @@ it('offers all 42 styles and starts a new watercolor video without an image mode
   expect(wrapper.text()).not.toContain('水墨宣纸')
   expect(wrapper.get('.video-primary-action').attributes('disabled')).toBeUndefined()
   await wrapper.get('.video-primary-action').trigger('click'); await flushPromises()
-  expect(api.startJob).toHaveBeenCalledExactlyOnceWith('p1', 'a1', 'm1', null, null, 'watercolor')
+  expect(api.startJob).toHaveBeenCalledExactlyOnceWith('p1', 'a1', 'm1', null, null, 'watercolor', undefined, null)
 })
 
 it('shows unfinished ink directions without treating them as legacy drawings or allowing render', async () => {
@@ -676,7 +699,7 @@ it('saves an image scene as a complete plan without treating it as a legacy text
   await wrapper.get('#video-image-0-rights').setValue('本人拍摄，允许本次视频使用')
   vi.mocked(api.continueJob).mockResolvedValue({ ...current, status: 'running', stage: 'rendering' })
   await wrapper.get('[data-test="render-video"]').trigger('click'); await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ beats: [], image: expect.objectContaining({ assetId: 'img1', rights: '本人拍摄，允许本次视频使用', x: .25, y: .75 }) })])
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ beats: [], image: expect.objectContaining({ assetId: 'img1', rights: '本人拍摄，允许本次视频使用', x: .25, y: .75 }) })], undefined, null)
   expect(api.continueJob).toHaveBeenCalledWith('j1', true, null)
 })
 
@@ -728,7 +751,7 @@ it.each(['继续准备字幕与分镜', '保存字幕并重新生成分镜'])('u
     expect(api.savePlan).not.toHaveBeenCalled()
     expect(wrapper.get('.output-preview').text()).toContain('观点')
   } else {
-    expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', subtitles, [])
+    expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', subtitles, [], undefined, null)
   }
 })
 
@@ -755,7 +778,7 @@ it('asks for confirmation before regenerating existing storyboard scenes and pre
   vi.mocked(api.continueJob).mockResolvedValue({ ...job, status: 'running', stage: 'storyboard', runId: 2, plan: { ...job.plan, scenes: [] } })
   await wrapper.get('#video-regenerate-storyboard').trigger('click')
   await answerConfirmation(true)
-  expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', expect.stringContaining('原声字幕'), [])
+  expect(api.savePlan).toHaveBeenCalledExactlyOnceWith('j1', expect.stringContaining('原声字幕'), [], undefined, null)
   expect(api.continueJob).toHaveBeenCalledExactlyOnceWith('j1', false, 'm1')
 })
 
@@ -777,7 +800,7 @@ it('browses and filters 42 video themes in the visual dialog and switches remake
   const remake = wrapper.findAll('button').find(button => button.text().includes('用原字幕制作新版'))!
   expect(remake.text()).toContain('宇宙星空')
   await remake.trigger('click'); await flushPromises()
-  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', 'm1', 's1', null, 'cosmos')
+  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', 'm1', 's1', null, 'cosmos', undefined, null)
 })
 
 it('shows scene subtitle cues directly, saves edits with Ctrl/Cmd+S and explains disabled create actions', async () => {
@@ -788,7 +811,7 @@ it('shows scene subtitle cues directly, saves edits with Ctrl/Cmd+S and explains
   await wrapper.get('[aria-label="第1镜标题"]').setValue('快捷键保存标题')
   globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }))
   await flushPromises()
-  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ title: '快捷键保存标题' })])
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), [expect.objectContaining({ title: '快捷键保存标题' })], undefined, null)
   expect(wrapper.findAll('audio[aria-label="当前视频任务原声"]')).toHaveLength(1)
   expect(wrapper.find('.video-mini-player').exists()).toBe(true)
 })

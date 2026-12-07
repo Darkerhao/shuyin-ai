@@ -18,7 +18,7 @@ const renderSteps = computed(() => [
   { phase: 'rendering_subtitles', label: '合成字幕', unit: 'seconds' },
   { phase: 'muxing_audio', label: '合入原声', unit: 'seconds' },
 ])
-const audioPhases: Record<string, string> = { measuring_audio: '分析', normalizing_audio: '调整', checking_audio: '核对' }
+const audioPhases: Record<string, string> = { measuring_music: '分析背景音乐响度', mixing_music: '混合背景音乐与旁白', measuring_audio: '分析', normalizing_audio: '调整', checking_audio: '核对' }
 const renderStep = computed(() => progress.value?.phase === 'checking_video' ? renderSteps.value.length : renderSteps.value.findIndex(item => item.phase === (audioPhases[progress.value?.phase ?? ''] ? 'muxing_audio' : progress.value?.phase)))
 const steps = computed(() => staticMode.value ? ['原声字幕', '背景与样式', '确认字幕', '合成视频', '成片归档'] : props.job.plan.imageProviderId
   ? ['原声字幕', '细致水墨画', '确认画面', '合成原声字幕', '成片归档']
@@ -50,6 +50,8 @@ const phaseCopy: Record<string, [string, string]> = {
   rendering_frames: ['正在让分镜动起来', '按已完成的视频片段更新真实帧数，复用的缓存也会计入。画面就绪后，再合成字幕与原声。'],
   preparing_subtitles: ['正在准备每一句字幕', '画面已绘制完成，正在按原声时间轴生成字幕图层。下方显示已准备好的字幕数量。'],
   rendering_subtitles: ['正在把字幕放入画面', '正在逐帧合成字幕，进度跟随实际处理的视频位置更新。长视频需要一些时间，可在下方查看处理速度。'],
+  measuring_music: ['正在分析背景音乐', '统一曲目响度，让配乐音量更容易控制。'],
+  mixing_music: ['正在混合背景音乐与旁白', '按完整时间轴循环配乐并淡入淡出，试片与成片共用同一混音。'],
   measuring_audio: ['正在分析整段音量', '测量完整原声，为试片与成片确定一致的音量。原音频文件保持不变。'],
   normalizing_audio: ['正在调整人声音量', '自动提高偏轻的人声并控制峰值，保留语速和字幕时间轴。'],
   checking_audio: ['正在核对输出音量', '检查编码后的音轨，确认峰值合适后再合入画面。'],

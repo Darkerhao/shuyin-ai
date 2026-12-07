@@ -469,6 +469,8 @@ onBeforeUnmount(() => { disposed = true; unlistenSourceDrop?.() })
     </aside>
   </div>
   <AutomationSetup
+    :project-id="project?.id"
+    :chapter-id="chapterId"
     :save-source="saveAutomaticSource"
     :disabled="busy"
     @busy="automationBusy = $event"

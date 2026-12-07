@@ -91,6 +91,8 @@ pub struct VideoJob {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartVideoInput {
+    #[serde(default)]
+    pub background_music: Option<crate::video::BackgroundMusic>,
     #[serde(default = "crate::video::animation_mode")]
     pub mode: String,
     #[serde(default)]
@@ -161,7 +163,40 @@ fn asset_path(c: &Connection, project: &str, id: &str, kind: &str) -> Result<Pat
     Ok(path)
 }
 
+pub(super) fn freeze_background_music(
+    c: &Connection,
+    project: &str,
+    chapter: Option<&str>,
+    music: &mut crate::video::BackgroundMusic,
+) -> Result<PathBuf, String> {
+    music.validate()?;
+    super::chapters::asset_scope(c, project, &music.asset_id, chapter, false)?;
+    let path = asset_path(c, project, &music.asset_id, "audio")?;
+    let hash = crate::video_process::fingerprint(&path)?;
+    if !music.sha256.is_empty() && music.sha256 != hash {
+        return Err("背景音乐文件已变化，请重新选择音乐后保存。".into());
+    }
+    music.sha256 = hash;
+    Ok(path)
+}
+
 impl Database {
+    pub fn video_background_music(&self, job: &VideoJob) -> Result<Option<PathBuf>, String> {
+        self.with_connection(|c| {
+            job.plan
+                .background_music
+                .clone()
+                .map(|mut music| {
+                    freeze_background_music(
+                        c,
+                        &job.project_id,
+                        job.chapter_id.as_deref(),
+                        &mut music,
+                    )
+                })
+                .transpose()
+        })
+    }
     pub fn import_video_image(
         &self,
         project: &str,
@@ -368,8 +403,11 @@ impl Database {
                 let image = super::ai::provider(&tx,id)?;
                 if theme != "ink" || image.input.model_kind != "image" || !image.input.is_enabled { return Err("水墨视频请选择已启用的图片模型。".into()); }
             }
-            let mut plan = VideoPlan { mode: input.mode, static_config: input.static_config, title: book.input.title, theme: theme.into(), image_provider_id: input.image_provider_id, ..Default::default() };
+            let mut plan = VideoPlan { background_music: input.background_music, mode: input.mode, static_config: input.static_config, title: book.input.title, theme: theme.into(), image_provider_id: input.image_provider_id, ..Default::default() };
             plan.validate_mode()?;
+            if let Some(music) = &mut plan.background_music {
+                freeze_background_music(&tx, &book.id, input.chapter_id.as_deref(), music)?;
+            }
             if let Some(config) = &mut plan.static_config {
                 freeze_static_background(&tx, &book.id, input.chapter_id.as_deref(), config)?;
             }
@@ -483,26 +521,34 @@ impl Database {
         })
     }
 
+    #[cfg(test)]
     pub fn edit_video_plan(
         &self,
         id: &str,
         cues: Vec<Cue>,
         scenes: Vec<Scene>,
     ) -> Result<(), String> {
-        self.edit_video_plan_with_static(id, cues, scenes, None)
+        self.edit_video_plan_with_settings(id, cues, scenes, None, None)
     }
 
-    pub fn edit_video_plan_with_static(
+    pub fn edit_video_plan_with_settings(
         &self,
         id: &str,
         cues: Vec<Cue>,
         mut scenes: Vec<Scene>,
         static_config: Option<crate::video::StaticVideoConfig>,
+        background_music: Option<Option<crate::video::BackgroundMusic>>,
     ) -> Result<(), String> {
         self.with_connection(|c| {
             let mut job = get(c, id)?;
             if matches!(job.status.as_str(), "running" | "succeeded") { return Err("执行中或已完成的视频不能改写。".into()); }
             validate_cues(&cues, job.plan.duration)?;
+            if let Some(music) = background_music {
+                job.plan.background_music = music;
+            }
+            if let Some(music) = &mut job.plan.background_music {
+                freeze_background_music(c, &job.project_id, job.chapter_id.as_deref(), music)?;
+            }
             if let Some(config) = static_config {
                 if !job.plan.is_static() { return Err("动画任务不能保存静态图文设置。".into()); }
                 job.plan.static_config = Some(config);
@@ -611,6 +657,80 @@ impl Database {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    #[test]
+    fn background_music_is_frozen_restored_protected_and_can_be_disabled() {
+        let (dir, db, mut input) = fixture();
+        let path = dir.path().join("国风.wav");
+        std::fs::write(&path, b"music fixture").unwrap();
+        let id = db
+            .link_asset(&input.project_id, path.to_str().unwrap(), None, None)
+            .unwrap();
+        input.background_music = Some(crate::video::BackgroundMusic {
+            asset_id: id.clone(),
+            sha256: String::new(),
+            volume: 0.12,
+        });
+        let job = db.create_video_job(input).unwrap();
+        assert_eq!(job.plan.background_music.as_ref().unwrap().sha256.len(), 64);
+        assert_eq!(
+            db.video_background_music(&job).unwrap(),
+            Some(std::fs::canonicalize(&path).unwrap())
+        );
+        assert!(db.unlink_asset(&id).is_err());
+        let reopened = Database::open(dir.path().join("data.sqlite3"));
+        assert_eq!(
+            reopened.video_job(&job.id).unwrap().plan.background_music,
+            job.plan.background_music
+        );
+        std::fs::write(&path, b"changed music").unwrap();
+        assert!(db
+            .video_background_music(&job)
+            .unwrap_err()
+            .contains("背景音乐文件已变化"));
+        // Explicitly turning music off is allowed even when the linked file changed.
+        db.with_connection(|c| {
+            c.execute(
+                "UPDATE video_jobs SET plan_json=json_set(plan_json,'$.duration',2) WHERE id=?1",
+                [&job.id],
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+        let cues = vec![Cue {
+            start: 0.0,
+            end: 2.0,
+            text: "原声".into(),
+        }];
+        db.edit_video_plan_with_settings(&job.id, cues, vec![], None, Some(None))
+            .unwrap();
+        assert!(db
+            .video_job(&job.id)
+            .unwrap()
+            .plan
+            .background_music
+            .is_none());
+        db.unlink_asset(&id).unwrap();
+    }
+
+    #[test]
+    fn background_music_rejects_invalid_volume_and_foreign_assets() {
+        let (_dir, db, mut input) = fixture();
+        input.background_music = Some(crate::video::BackgroundMusic {
+            asset_id: input.audio_asset_id.clone(),
+            sha256: String::new(),
+            volume: 0.51,
+        });
+        assert!(db.create_video_job(input).unwrap_err().contains("音量"));
+        let (_other_dir, other_db, other) = fixture();
+        let mut other = other;
+        other.background_music = Some(crate::video::BackgroundMusic {
+            asset_id: "foreign".into(),
+            sha256: String::new(),
+            volume: 0.12,
+        });
+        assert!(other_db.create_video_job(other).is_err());
+    }
     pub(crate) fn fixture() -> (tempfile::TempDir, Database, StartVideoInput) {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path().join("data.sqlite3"));
@@ -630,6 +750,7 @@ pub(crate) mod tests {
             StartVideoInput {
                 mode: crate::video::animation_mode(),
                 static_config: None,
+                background_music: None,
                 chapter_id: None,
 
                 project_id: book.id,
@@ -690,11 +811,12 @@ pub(crate) mod tests {
         config.subtitle.effect_color = "#123456".into();
         config.subtitle.style = "box".into();
         config.subtitle.bold = true;
-        db.edit_video_plan_with_static(
+        db.edit_video_plan_with_settings(
             &job.id,
             active.plan.cues.clone(),
             vec![],
             Some(config.clone()),
+            None,
         )
         .unwrap();
         let saved = db.video_job(&job.id).unwrap();
@@ -729,11 +851,12 @@ pub(crate) mod tests {
         std::fs::write(current, crate::ai::images::test_jpeg()).unwrap();
         assert!(db.static_video_background(&recovered).is_err());
         assert!(db
-            .edit_video_plan_with_static(
+            .edit_video_plan_with_settings(
                 &job.id,
                 recovered.plan.cues.clone(),
                 vec![],
                 recovered.plan.static_config.clone(),
+                None,
             )
             .unwrap_err()
             .contains("背景图内容已变化"));
@@ -923,6 +1046,7 @@ pub(crate) mod tests {
         let second = StartVideoInput {
             mode: crate::video::animation_mode(),
             static_config: None,
+            background_music: None,
             chapter_id: None,
 
             project_id: input.project_id.clone(),
@@ -1097,6 +1221,7 @@ pub(crate) mod tests {
         let mut bad = StartVideoInput {
             mode: crate::video::animation_mode(),
             static_config: None,
+            background_music: None,
             chapter_id: None,
 
             project_id: input.project_id.clone(),
@@ -1110,6 +1235,7 @@ pub(crate) mod tests {
         bad = StartVideoInput {
             mode: crate::video::animation_mode(),
             static_config: None,
+            background_music: None,
             chapter_id: None,
 
             project_id: input.project_id.clone(),
