@@ -21,6 +21,7 @@ fn main() {
             "delete_project",
             "list_assets",
             "link_asset",
+            "link_music_asset",
             "unlink_asset",
             "open_asset",
             "workspace_settings",

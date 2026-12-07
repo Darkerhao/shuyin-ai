@@ -26,6 +26,31 @@
 
 ## 实际验证
 
+### 本地选曲 ACL 修复（2026-12-07）
+
+根因：`VideoMusicSettings` 调用的 `link_music_asset` 已在 Rust 命令处理器注册，但遗漏于 `build.rs` 的应用命令清单及 `permissions/projects.toml` 的 `allow-projects`。主窗口启用了应用 ACL，因此真实桌面调用在进入素材业务逻辑前被拒绝，提示 `Command link_music_asset not allowed by ACL`。原有前端测试模拟了服务，数据库测试直接调用 Rust 方法，都没有经过这一权限检查。
+
+修复仅补齐这两处命令声明，复用主窗口已有的 `allow-projects` 权限。音乐文件校验、范围隔离、重复选择复用及数据库保存仍走原实现；无新依赖、数据库迁移或版本手动调整，归类 `fix` / patch。符合 [Tauri 权限声明](https://v2.tauri.app/security/permissions/)及[窗口 capability 边界](https://v2.tauri.app/security/capabilities/)。
+
+新增 `src-tauri/tests/music_permissions.rs`，用实际 `generate_context!()` 生成的 ACL 和 Tauri `RuntimeAuthority::resolve_access` 检查主窗口的关联、列表和试听命令，并验证其他窗口及远程来源不能调用音乐关联。修改前实测 1 项失败，错误与截图一致；修改后 2 项通过。该测试随 `npm run test:rust` 执行，不模拟权限结果。
+
+本轮实际执行（Rust 命令先加载 `. ./.tools/env.ps1`）：
+
+| 命令 | 结果 |
+| --- | --- |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked --test music_permissions` | 修改前 1 失败、1 通过；修复后 2 通过 |
+| `cargo test --manifest-path src-tauri/Cargo.toml --locked music_selection` | 2 通过，覆盖重复复用、重开数据库、源文件保留、音频类型、文件缺失和创作范围 |
+| `npx vitest run tests/video-music.test.ts tests/video.test.ts tests/automation.test.ts` | 97 通过；jsdom 的既有 `HTMLMediaElement.pause` 提示不代表真实播放器验证 |
+| `npm run lint` | 通过 |
+| `npm run build` | TypeScript 与 Vite 构建通过；保留既有主包超过 500 kB 的提示 |
+| `npm run check:rust` | fmt 与全 target Clippy 通过 |
+| `npm run desktop:build -- --debug --no-bundle --config output/music-acl-20261207/tauri.test.json` | 独立 identifier 的 Windows 桌面验证版构建成功 |
+| `git diff --check` | 通过 |
+
+真实桌面验收：通过 Computer Use 操作新构建的 WebView2 主窗口与 Windows 原生文件选择器，关联中文文件名的 2 秒 WAV，显示「已关联 1 首」并自动选中，原曲播放器读取 2 秒时长且进入播放状态，无 ACL 错误。调整音量至 25% 后再次从原生文件窗口选择同一文件，数量仍为 1，音量保持 25%。关闭并重新启动验证版，原曲仍在列表中并可直接选用、加载试听；只读查询独立 SQLite 确认仅一条音频素材，逐采样比对源 WAV 未变化。验证了关联的持久化，不把未启动自动任务的临时选曲参数宣称为跨重启保存。
+
+隔离配置、控件状态记录和数据库验证结果位于 `output/music-acl-20261207/`。测试数据使用 `com.shuyin.music-acl-20261207`，验证版已关闭；未替换正在运行的 `D:\书引 AI\shuyin-ai.exe`，未提交或发布。当前安装版仍须安装包含此修复的更新后才能生效。本轮没有重新验证视频渲染或长篇音乐听感，相关逻辑未修改。
+
 ### 选曲修复验证（2026-12-07）
 
 发布流水线补充：音乐单选列表新增原生 `input` 后，`tests/projects.test.ts` 的书籍表单测试因统计整个页面的输入框而失败（预期 2，实际 3）。测试现限定实际书籍 `form`，精确断言输入字段为 `title`、`author`，多行字段为 `notes`；保留既有元数据保存断言。此修复不调整业务页面或减少表单验收要求。
