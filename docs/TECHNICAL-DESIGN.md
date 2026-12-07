@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 视频背景音乐（2026-12-07）
+
+`VideoMusicSettings` 共用于手动新建、编辑和自动制作，背景音乐由资产 ID、摘要、音量表示。Rust 校验范围／类型并冻结摘要，渲染前后复核；Node 在完整旁白时间轴上准备配乐混音，再复用原双遍响度、峰值检查与试片裁切。动画和静态共用 `muxVideoAudio`，字幕识别仍只读取旁白。 详细范围和实际命令见[背景音乐实现与验证](VIDEO-BACKGROUND-MUSIC.md)。
+
 ## 自动制作背景图文视频（2026-12-06，当前规则）
 
 `StartAutomationInput.videoMode` 默认 `animation`，新建门禁与音频 probe 按选择检查运行环境。自动字幕阶段继续复用 `VideoWork::Transcript` 与 AI 校对；此时宽屏图片尚未生成，保留原字幕准备计划。三尺寸封面完成后，在 `prepare_automation_render` 事务内将同一视频计划转换为 `static`，绑定已成功宽屏图片的 ID、范围和 SHA-256，清空分镜，应用启动时冻结的 `videoSubtitle`，并同时冻结渲染摘要与推进阶段。`VideoSubtitleSettings.vue` 由手动与自动入口共用，字幕预览与控件只有一套实现；`StaticSubtitle::validate` 同时供启动校验和完整视频配置校验使用。实际编码复用现有静态渲染器。陈旧运行代次回滚全部修改；渲染失败仅重试原计划。动画仍走原分镜流程，`VideoWork::Render.window` 统一执行模式及分镜校验。详见 [实现与验证](AUTOMATION-STATIC-VIDEO.md)。

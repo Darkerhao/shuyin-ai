@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 视频背景音乐（2026-12-07）
+
+无 SQL 迁移或 schema 变更。音乐保存于 `video_jobs.plan_json.backgroundMusic`、原编辑草稿 JSON 和 `automation_runs.input_json.selection.backgroundMusic`，包含素材 ID、SHA-256、音量；旧任务缺省无音乐。引用素材受取消关联和运行中重定位保护。备份沿用已有素材体系。 详细范围和实际命令见[背景音乐实现与验证](VIDEO-BACKGROUND-MUSIC.md)。
+
 ## 自动制作背景图文视频（2026-12-06，当前规则）
 
 无 SQL 迁移、新表或新增列。新增 `automation_runs.input_json.selection.videoMode`（animation/static，旧数据缺省 animation）。宽屏图片完成后，使用事务更新原 `video_jobs.plan_json.mode/staticConfig` 和自动任务的渲染摘要及阶段，不新增第二条视频任务。字幕设置另存于 `selection.videoSubtitle`，缺省为72px、bottom、白字黑描边、不加粗；启动校验后冻结，生成视频时复制到 `plan_json.staticConfig.subtitle`，恢复与重试保持原配置。背景摘要和字幕样式随原计划保留。详见 [自动背景图文视频](AUTOMATION-STATIC-VIDEO.md)。

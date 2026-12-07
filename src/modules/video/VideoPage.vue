@@ -10,6 +10,7 @@ import VideoThemePicker from '../../components/VideoThemePicker.vue'
 import VideoJobProgress from './VideoJobProgress.vue'
 import VideoSceneEditor from './VideoSceneEditor.vue'
 import VideoStaticSettings from './VideoStaticSettings.vue'
+import VideoMusicSettings from '../../components/VideoMusicSettings.vue'
 import VideoSubtitleEditor from './VideoSubtitleEditor.vue'
 import { revealInScroller } from '../../lib/scroll'
 import VideoEnvironmentCheck from './VideoEnvironmentCheck.vue'
@@ -29,7 +30,7 @@ import { listProviders } from '../../services/ai'
 import * as api from '../../services/video'
 import type { Asset } from '../../types/project'
 import type { ModelProvider } from '../../types/ai'
-import { visualCatalog, emptyStaticConfig, videoStatusLabel, videoModeLabel, videoThemes, type VideoMode, type VideoCue, type VideoJob, type VideoScene, type VideoSceneRevisionInput, type VideoSettings } from '../../types/video'
+import { visualCatalog, emptyStaticConfig, videoStatusLabel, videoModeLabel, videoThemes, type BackgroundMusic, type VideoMode, type VideoCue, type VideoJob, type VideoScene, type VideoSceneRevisionInput, type VideoSettings } from '../../types/video'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
@@ -37,9 +38,10 @@ const chapterId = computed(() => chapterIdFromQuery(route.query.chapter))
 const desktop = isDesktop()
 const { busy: operationBusy, error, message, run } = useOperation()
 const imageWorking = ref(false)
+const musicWorking = ref(false)
 const environmentWorking = ref(false)
 const sceneRevision = ref<VideoSceneRevisionInput>()
-const busy = computed(() => operationBusy.value || imageWorking.value || environmentWorking.value || !!sceneRevision.value)
+const busy = computed(() => operationBusy.value || musicWorking.value || imageWorking.value || environmentWorking.value || !!sceneRevision.value)
 const title = ref('')
 const loaded = ref(false)
 const assets = ref<Asset[]>([])
@@ -53,6 +55,8 @@ const subtitleId = ref('auto')
 const mode = ref<VideoMode>('animation')
 const newStaticConfig = ref(emptyStaticConfig())
 const staticConfig = ref(emptyStaticConfig())
+const newBackgroundMusic = ref<BackgroundMusic | null>(null)
+const backgroundMusic = ref<BackgroundMusic | null>(null)
 const theme = ref<keyof typeof videoThemes>('classic')
 const config = ref<VideoSettings>({ engineRoot: '', nodePath: '', pythonPath: '', modelPath: '' })
 const savedConfig = ref('')
@@ -99,10 +103,10 @@ const completePlan = computed(() => staticMode.value ? currentCues.value.length 
 const paintingsOnly = computed(() => !!selected.value?.plan.imageProviderId && completePlan.value && scenes.value.every(scene => !!scene.painting))
 const storyboardNotes = computed(() => selected.value && !staticMode.value ? inspectStoryboard({ ...selected.value.plan, scenes: scenes.value }) : [])
 const sceneSnapshot = computed(() => JSON.stringify(scenes.value))
-const editorValue = () => JSON.stringify([subtitleText.value, sceneSnapshot.value, ...(staticMode.value ? [staticConfig.value] : [])])
+const editorValue = () => JSON.stringify([subtitleText.value, sceneSnapshot.value, backgroundMusic.value, ...(staticMode.value ? [staticConfig.value] : [])])
 const jobLabel = (job: VideoJob) => `${videoStatusLabel(job)} · ${videoModeLabel(job.plan)} · ${job.createdAt ? new Date(job.createdAt).toLocaleString() : job.id}`
 const dirty = computed(() => loaded.value && !!editable.value && savedEditor.value !== editorValue())
-const draftContent = computed<VideoEditorDraft>(() => ({ subtitles: subtitleText.value, scenes: sceneSnapshot.value, position: position.value, ...(staticMode.value ? { staticConfig: staticConfig.value } : {}) }))
+const draftContent = computed<VideoEditorDraft>(() => ({ backgroundMusic: backgroundMusic.value, subtitles: subtitleText.value, scenes: sceneSnapshot.value, position: position.value, ...(staticMode.value ? { staticConfig: staticConfig.value } : {}) }))
 const autosave = useEditorDraft(() => selectedId.value, 'video', draftContent, () => String(selected.value?.runId), dirty, draftReady, canPrepareLeave, true)
 const configDirty = computed(() => loaded.value && savedConfig.value !== JSON.stringify(config.value))
 const createBlockReason = computed(() => {
@@ -152,12 +156,14 @@ async function adopt(job: VideoJob | undefined, restoreDraft = true) {
   if (disposed || selectedId.value !== job.id || projectId !== props.id) return
   subtitleText.value = text
   scenes.value = JSON.parse(JSON.stringify(job.plan.scenes))
+  backgroundMusic.value = job.plan.backgroundMusic ? { ...job.plan.backgroundMusic } : null
   staticConfig.value = job.plan.staticConfig ? JSON.parse(JSON.stringify(job.plan.staticConfig)) : emptyStaticConfig()
   savedEditor.value = editorValue()
   if (draft && draft.basedOn === String(job.runId)) {
     subtitleText.value = typeof draft.content.subtitles === 'string' ? draft.content.subtitles : text
     if (typeof draft.content.scenes === 'string') scenes.value = JSON.parse(draft.content.scenes)
     position.value = draft.content.position ?? initialPosition()
+    if (Object.hasOwn(draft.content, 'backgroundMusic')) backgroundMusic.value = draft.content.backgroundMusic ?? null
     if (job.plan.mode === 'static' && draft.content.staticConfig) staticConfig.value = draft.content.staticConfig
     autosave.status.value = typeof draft.content.scenes === 'string' ? '已恢复上次暂存的编辑位置和内容' : '已恢复上次暂存的编辑位置'
   }
@@ -196,6 +202,7 @@ const load = () => run(async () => {
   audioId.value = audios.value.find(a => a.id === route.query.audio)?.id ?? audios.value[0]?.id ?? ''
   restoreProvider(selected.value)
   mode.value = selected.value?.plan.mode ?? 'animation'
+  newBackgroundMusic.value = selected.value?.plan.backgroundMusic ? { ...selected.value.plan.backgroundMusic } : null
   if (selected.value?.plan.staticConfig) newStaticConfig.value = JSON.parse(JSON.stringify(selected.value.plan.staticConfig))
   const restored = await adopt(selected.value)
   loaded.value = true
@@ -240,8 +247,8 @@ const saveConfig = () => run(async () => { await api.saveSettings(config.value);
 const begin = (sourceAudio: string, sourceSubtitle: string | null) => run(async () => {
   if (dirty.value || configDirty.value) throw new Error('请先保存或还原字幕、分镜和运行环境修改。')
   const job = await (mode.value === 'static'
-    ? api.startJob(props.id, sourceAudio, '', sourceSubtitle, chapterId.value, theme.value, newStaticConfig.value)
-    : api.startJob(props.id, sourceAudio, providerId.value, sourceSubtitle, chapterId.value, theme.value))
+    ? api.startJob(props.id, sourceAudio, '', sourceSubtitle, chapterId.value, theme.value, newStaticConfig.value, newBackgroundMusic.value)
+    : api.startJob(props.id, sourceAudio, providerId.value, sourceSubtitle, chapterId.value, theme.value, undefined, newBackgroundMusic.value))
   put(job); await adopt(job)
   await nextTick()
   jobPanel.value?.scrollIntoView({ block: 'start' })
@@ -349,6 +356,7 @@ const switchJob = (id: unknown) => run(async () => {
   selectedId.value = String(id)
   restoreProvider(selected.value)
   mode.value = selected.value?.plan.mode ?? 'animation'
+  newBackgroundMusic.value = selected.value?.plan.backgroundMusic ? { ...selected.value.plan.backgroundMusic } : null
   if (selected.value?.plan.staticConfig) newStaticConfig.value = JSON.parse(JSON.stringify(selected.value.plan.staticConfig))
   await adopt(selected.value)
 })
@@ -362,8 +370,8 @@ async function persistPlan(nextScenes: VideoScene[]) {
   await autosave.flush()
   draftReady.value = false
   try {
-    if (staticMode.value) await api.savePlan(selectedId.value, subtitleText.value, [], staticConfig.value)
-    else await api.savePlan(selectedId.value, subtitleText.value, nextScenes)
+    if (staticMode.value) await api.savePlan(selectedId.value, subtitleText.value, [], staticConfig.value, backgroundMusic.value)
+    else await api.savePlan(selectedId.value, subtitleText.value, nextScenes, undefined, backgroundMusic.value)
     scenes.value = nextScenes
     savedEditor.value = editorValue()
   } finally { await nextTick(); draftReady.value = !!editable.value }
@@ -625,6 +633,16 @@ onBeforeUnmount(() => {
             :disabled="running || busy"
             @refresh-assets="refreshImages"
             @working="imageWorking = $event"
+          />
+          <VideoMusicSettings
+            v-model="newBackgroundMusic"
+            prefix="new"
+            :project-id="id"
+            :chapter-id="chapterId"
+            :assets="assets"
+            :disabled="running || busy"
+            @refresh-assets="refreshImages"
+            @working="musicWorking = $event"
           />
           <AudioPlayer
             v-if="audioId && setupOpen"
@@ -1034,6 +1052,18 @@ onBeforeUnmount(() => {
                   class="muted"
                 >仅修改错别字或分镜时，使用底部「保存校对」即可，无需重新生成全部分镜。</span>
               </div>
+            </section>
+            <section class="panel video-refinement">
+              <VideoMusicSettings
+                v-model="backgroundMusic"
+                prefix="edit"
+                :project-id="id"
+                :chapter-id="chapterId"
+                :assets="assets"
+                :disabled="busy || running"
+                @refresh-assets="refreshImages"
+                @working="musicWorking = $event"
+              />
             </section>
             <section
               v-if="staticMode"

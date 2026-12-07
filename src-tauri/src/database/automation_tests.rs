@@ -30,6 +30,7 @@ fn setup() -> (tempfile::TempDir, Database, StartAutomationInput) {
         directory,
         database,
         StartAutomationInput {
+            background_music: None,
             project_id: project.id,
             source: audio::AudioSourceInput::Asset {
                 asset_id: source_asset_id,
@@ -53,6 +54,59 @@ fn account() -> Account {
         name: "测试账号".into(),
         key: "window-account-identity".into(),
     }
+}
+
+#[test]
+fn automation_background_music_is_frozen_and_protected_until_cancelled() {
+    let (directory, database, mut input) = setup();
+    let path = directory.path().join("配乐.wav");
+    fs::write(&path, b"music").unwrap();
+    let asset_id = database
+        .link_asset(&input.project_id, path.to_str().unwrap(), None, None)
+        .unwrap();
+    input.background_music = Some(crate::video::BackgroundMusic {
+        asset_id: asset_id.clone(),
+        sha256: String::new(),
+        volume: 0.12,
+    });
+    let run = database
+        .create_automation(input.clone(), account())
+        .unwrap();
+    assert_eq!(
+        run.input
+            .selection
+            .background_music
+            .as_ref()
+            .unwrap()
+            .sha256
+            .len(),
+        64
+    );
+    assert_eq!(
+        database.create_automation(input, account()).unwrap().id,
+        run.id
+    );
+    assert!(database.unlink_asset(&asset_id).is_err());
+    assert!(database
+        .link_asset(
+            &run.project_id,
+            path.to_str().unwrap(),
+            Some(&asset_id),
+            None
+        )
+        .is_err());
+    let reopened = Database::open(directory.path().join("data.sqlite3"));
+    assert_eq!(
+        reopened
+            .automation_run(&run.id)
+            .unwrap()
+            .input
+            .selection
+            .background_music,
+        run.input.selection.background_music
+    );
+    database.control_automation(&run.id, "cancel").unwrap();
+    database.unlink_asset(&asset_id).unwrap();
 }
 
 #[test]
@@ -1931,6 +1985,7 @@ fn transcript_fixture_with_mode(
             video::StartVideoInput {
                 mode: crate::video::animation_mode(),
                 static_config: None,
+                background_music: None,
                 chapter_id: run.chapter_id.clone(),
 
                 project_id: run.project_id.clone(),

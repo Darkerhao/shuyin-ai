@@ -1,8 +1,8 @@
-import type { StaticVideoConfig, VideoCue } from '../../types/video'
+import type { BackgroundMusic, StaticVideoConfig, VideoCue } from '../../types/video'
 
 export interface SubtitleRow extends VideoCue { index: number; textStart: number; textEnd: number }
 export interface VideoEditorPosition { section: 'subtitles' | 'scene' | 'srt'; index: number; onlyChanges: boolean; cursor: number }
-export interface VideoEditorDraft { staticConfig?: StaticVideoConfig; subtitles: string; scenes: string; position: VideoEditorPosition }
+export interface VideoEditorDraft { backgroundMusic?: BackgroundMusic | null; staticConfig?: StaticVideoConfig; subtitles: string; scenes: string; position: VideoEditorPosition }
 export const initialPosition = (): VideoEditorPosition => ({ section: 'subtitles', index: 0, onlyChanges: false, cursor: 0 })
 
 // Offsets let sentence edits replace only the text, preserving the user's SRT formatting/timecodes.

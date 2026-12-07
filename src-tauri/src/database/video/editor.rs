@@ -30,6 +30,21 @@ impl Database {
                     if !draft.content.is_object() {
                         return Err("视频草稿格式无效。".into());
                     }
+                    if let Some(music) = draft
+                        .content
+                        .get("backgroundMusic")
+                        .filter(|v| !v.is_null())
+                    {
+                        let mut music: crate::video::BackgroundMusic =
+                            serde_json::from_value(music.clone())
+                                .map_err(|_| "背景音乐草稿格式无效。")?;
+                        freeze_background_music(
+                            c,
+                            &job.project_id,
+                            job.chapter_id.as_deref(),
+                            &mut music,
+                        )?;
+                    }
                     if let Some(config) = draft.content.get("staticConfig").filter(|v| !v.is_null())
                     {
                         if !job.plan.is_static() {
@@ -166,6 +181,7 @@ mod tests {
             .create_video_job(StartVideoInput {
                 mode: crate::video::animation_mode(),
                 static_config: None,
+                background_music: None,
                 chapter_id: None,
 
                 project_id: input.project_id.clone(),

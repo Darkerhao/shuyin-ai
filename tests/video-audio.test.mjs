@@ -32,6 +32,47 @@ function videoHash(file) {
   return command(['-v', 'error', '-i', file, '-map', '0:v:0', '-c:v', 'copy', '-f', 'hash', '-']).stdout.trim();
 }
 
+test('background music loops under narration, follows volume and matches the same final-video preview window', { skip: !ffmpeg }, async t => {
+  const input = fixture(t, 'sine=frequency=220:sample_rate=48000', 10);
+  const music = path.join(input.directory, '舒缓 & music.wav');
+  command(['-f', 'lavfi', '-i', 'sine=frequency=2200:sample_rate=44100', '-t', '3', '-c:a', 'pcm_s16le', music]);
+  const original = fs.readFileSync(music), phases = [];
+  const backgroundMusic = { path: music, duration: 3, volume: 0.12 };
+  await muxVideoAudio(ffmpeg, { ...input, backgroundMusic }, phase => phases.push(phase));
+  assert(phases.includes('mixing_music'));
+  assert.equal(videoHash(input.output), videoHash(input.video));
+  assert.deepEqual(fs.readFileSync(music), original);
+  const musicBand = 'highpass=f=1800,lowpass=f=2600';
+  const middle = measure(input.output, `atrim=start=4:end=5,${musicBand}`);
+  const tailLoop = measure(input.output, `atrim=start=7:end=8,${musicBand}`);
+  assert(Number.isFinite(Number(tailLoop.input_i)), 'Music continues beyond the end of its source.');
+  assert(Math.abs(Number(middle.input_i) - Number(tailLoop.input_i)) < 0.5);
+  const beginning = measure(input.output, `atrim=start=0:end=0.5,${musicBand}`);
+  const ending = measure(input.output, `atrim=start=9.5:end=10,${musicBand}`);
+  assert(Number(beginning.input_i) < Number(middle.input_i) - 5, 'Music fades in.');
+  assert(Number(ending.input_i) < Number(middle.input_i) - 5, 'Music fades out.');
+  const louder = path.join(input.directory, 'louder.mp4');
+  await muxVideoAudio(ffmpeg, { ...input, output: louder, backgroundMusic: { ...backgroundMusic, volume: 0.3 } }, () => {});
+  assert(Number(measure(louder, `atrim=start=4:end=5,${musicBand}`).input_i) > Number(middle.input_i) + 5);
+  assert(Number(measure(louder).input_tp) <= -1.5);
+  const picture = path.join(input.directory, 'preview-picture.mp4');
+  command(['-i', input.video, '-t', '4', '-c:v', 'copy', picture]);
+  const preview = path.join(input.directory, 'preview.mp4');
+  await muxVideoAudio(ffmpeg, { ...input, video: picture, output: preview, range: { start: 4, end: 8 }, backgroundMusic }, () => {});
+  const fullSegment = measure(input.output, 'atrim=start=4:end=8');
+  assert(Math.abs(Number(measure(preview).input_i) - Number(fullSegment.input_i)) < 0.3);
+  assert.equal(fs.readdirSync(input.directory).some(name => /^(music-mix|normalized-audio)-/.test(name)), false);
+});
+
+test('invalid or missing music fails without exporting or leaving intermediate audio', { skip: !ffmpeg }, async t => {
+  const input = fixture(t, 'sine=frequency=220:sample_rate=48000', 2);
+  const backgroundMusic = { path: path.join(input.directory, 'missing.wav'), duration: 3, volume: 0.12 };
+  await assert.rejects(muxVideoAudio(ffmpeg, { ...input, backgroundMusic }, () => {}), /无法测量/);
+  await assert.rejects(muxVideoAudio(ffmpeg, { ...input, backgroundMusic: { ...backgroundMusic, volume: 0.8 } }, () => {}), /音量无效/);
+  assert.equal(fs.existsSync(input.output), false);
+  assert.equal(fs.readdirSync(input.directory).some(name => name.startsWith('music-mix-')), false);
+});
+
 test('quiet source becomes audible in the actual video mux without changing the source or picture', { skip: !ffmpeg }, async t => {
   const input = fixture(t, 'aevalsrc=0.035*sin(2*PI*220*t)*(0.65+0.35*sin(2*PI*2*t)):s=44100');
   const digest = createHash('sha256').update(fs.readFileSync(input.audio)).digest('hex');

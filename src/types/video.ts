@@ -49,7 +49,8 @@ export interface StaticVideoConfig {
 export const emptyStaticConfig = (): StaticVideoConfig => ({ background: { assetId: '', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' } })
 export const videoModeLabel = (plan: VideoPlan) => plan.mode === 'static' ? '静态图文' : videoThemeLabel(plan.theme)
 export const videoStatusLabel = (job: VideoJob) => job.plan.mode === 'static' && job.status === 'awaiting_confirmation' ? '等待确认画面与字幕' : videoStatuses[job.status]
-export interface VideoPlan { mode?: VideoMode; staticConfig?: StaticVideoConfig; title: string; audioSha256: string; duration: number; cues: VideoCue[]; scenes: VideoScene[]; theme?: VideoTheme; imageProviderId?: string; subtitleReview?: VideoSubtitleReview }
+export interface BackgroundMusic { assetId: string; sha256: string; volume: number }
+export interface VideoPlan { backgroundMusic?: BackgroundMusic; mode?: VideoMode; staticConfig?: StaticVideoConfig; title: string; audioSha256: string; duration: number; cues: VideoCue[]; scenes: VideoScene[]; theme?: VideoTheme; imageProviderId?: string; subtitleReview?: VideoSubtitleReview }
 export interface VideoProgress {
   startedAt: number; stage: string; phase: string; completed: number; total: number
   cueCount: number; preview: VideoCue[]

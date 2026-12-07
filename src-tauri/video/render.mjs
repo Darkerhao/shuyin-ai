@@ -225,13 +225,53 @@ async function measureAudio(ffmpeg, audio, duration, phase, report) {
   return stats;
 }
 
-export async function muxVideoAudio(ffmpeg, { video, audio, output, duration, range }, report) {
+function audioNormalization(stats) {
+  return stats.input_i === '-inf' ? 'anull'
+    : `${audioTarget}:measured_I=${Number(stats.input_i)}:measured_TP=${Number(stats.input_tp)}:measured_LRA=${Number(stats.input_lra)}:measured_thresh=${Number(stats.input_thresh)}:offset=${Number(stats.target_offset)}:linear=true`;
+}
+
+// Prepare the complete mix before cutting a preview, so music timing and fades
+// are identical in a trial clip and the corresponding part of the final video.
+export async function muxVideoAudio(ffmpeg, input, report) {
+  const music = input.backgroundMusic;
+  if (!music) return muxNormalizedVideoAudio(ffmpeg, input, report);
+  if (fs.existsSync(input.output)) throw new Error('输出视频已存在，请使用新的任务目录；已有成片未修改。');
+  if (!path.isAbsolute(music.path ?? '') || !Number.isFinite(music.duration) || music.duration <= 0
+    || !Number.isFinite(music.volume) || music.volume < 0 || music.volume > 0.5) throw new Error('背景音乐文件、时长或音量无效。');
+  const directory = fs.mkdtempSync(path.join(path.dirname(input.output), 'music-mix-'));
+  const loop = path.join(directory, 'music.wav'), mixed = path.join(directory, 'mixed.wav');
+  try {
+    const voiceStats = await measureAudio(ffmpeg, input.audio, input.duration, 'measuring_audio', report);
+    const musicStats = await measureAudio(ffmpeg, music.path, music.duration, 'measuring_music', report);
+    let loopDuration = 0;
+    await run(ffmpeg, ['-nostdin', '-n', '-v', 'error', '-progress', 'pipe:1', '-protocol_whitelist', 'file,pipe', '-i', music.path,
+      '-map', '0:a:0', '-af', `${audioFormat},${audioNormalization(musicStats)},aresample=48000`, '-ar', '48000', '-c:a', 'pcm_f32le', '-rf64', 'auto', loop], directory,
+    line => { if (line.startsWith('out_time_us=')) loopDuration = Number(line.slice(12)) / 1e6; });
+    if (!Number.isFinite(loopDuration) || loopDuration <= 0) throw new Error('背景音乐没有可解码的音频。');
+    const fade = Math.min(2, input.duration / 2), join = Math.min(0.3, loopDuration / 4);
+    // A short fade on each loop boundary softens tracks that do not loop naturally.
+    const envelope = `volume='${music.volume}*min(1,min(mod(t,${loopDuration})/${join},(${loopDuration}-mod(t,${loopDuration}))/${join}))':eval=frame`;
+    const filter = `[0:a:0]${audioFormat},${audioNormalization(voiceStats)},aresample=48000[voice];`
+      + `[1:a:0]${audioFormat},${envelope},afade=t=in:d=${fade},afade=t=out:st=${input.duration - fade}:d=${fade}[music];`
+      + '[voice][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mix]';
+    report('mixing_music', { completed: 0, total: input.duration, unit: 'seconds' });
+    await run(ffmpeg, ['-nostdin', '-n', '-v', 'error', '-progress', 'pipe:1',
+      '-protocol_whitelist', 'file,pipe', '-i', input.audio, '-stream_loop', '-1', '-protocol_whitelist', 'file,pipe', '-i', loop,
+      '-filter_complex', filter, '-map', '[mix]', '-t', String(input.duration), '-ar', '48000', '-c:a', 'pcm_f32le', '-rf64', 'auto', mixed], directory,
+    encodingProgress(input.duration, counts => report('mixing_music', counts)));
+    await muxNormalizedVideoAudio(ffmpeg, { ...input, audio: mixed }, report);
+  } finally {
+    for (const file of [loop, mixed]) if (fs.existsSync(file)) fs.unlinkSync(file);
+    fs.rmdirSync(directory);
+  }
+}
+
+async function muxNormalizedVideoAudio(ffmpeg, { video, audio, output, duration, range }, report) {
   if (fs.existsSync(output)) throw new Error('输出视频已存在，请使用新的任务目录；已有成片未修改。');
   // Always normalize and check the full source before cutting a preview. Both
   // paths then copy the same AAC packets, including any peak correction.
   const stats = await measureAudio(ffmpeg, audio, duration, 'measuring_audio', report);
-  const normalization = stats.input_i === '-inf' ? 'anull'
-    : `${audioTarget}:measured_I=${Number(stats.input_i)}:measured_TP=${Number(stats.input_tp)}:measured_LRA=${Number(stats.input_lra)}:measured_thresh=${Number(stats.input_thresh)}:offset=${Number(stats.target_offset)}:linear=true`;
+  const normalization = audioNormalization(stats);
   const directory = fs.mkdtempSync(path.join(path.dirname(output), 'normalized-audio-'));
   const tracks = [path.join(directory, 'audio.m4a'), path.join(directory, 'corrected.m4a')];
   try {
@@ -287,6 +327,7 @@ async function main(inputFile, outputFile) {
     return;
   }
   const plan = input.plan;
+  const backgroundMusic = input.backgroundMusic ? { ...input.backgroundMusic, duration: probe(input.backgroundMusic.path).duration } : undefined;
   process.env.FRAMETELL_CHROME_ARGS = videoBrowserArgs(plan.theme, process.platform, process.env.FRAMETELL_CHROME_ARGS);
   const range = input.action === 'preview' ? input.window : undefined;
   if (input.action === 'preview' && (!range || typeof input.signature !== 'string')) throw new Error('A preview requires its source window and snapshot signature.');
@@ -305,7 +346,7 @@ async function main(inputFile, outputFile) {
   if (plan.mode === 'static') {
     const picture = await renderStaticVideo({ plan, range, background: input.background, engine, directory: path.dirname(inputFile), findChrome, encode, report });
     const video = path.join(path.dirname(inputFile), 'video.mp4');
-    await muxVideoAudio(FFMPEG, { video: picture, audio: input.audioPath, output: video, duration: plan.duration, range }, report);
+    await muxVideoAudio(FFMPEG, { video: picture, audio: input.audioPath, output: video, duration: plan.duration, range, backgroundMusic }, report);
     report('checking_video');
     const output = probe(video);
     if (output.width !== 1920 || output.height !== 1080 || Math.abs(output.duration - duration) > 0.2) throw new Error('Rendered video metadata does not match the audio.');
@@ -401,7 +442,7 @@ async function main(inputFile, outputFile) {
     '-filter_complex', '[1:v]fps=24,format=rgba[s];[0:v][s]overlay=0:0:format=auto:shortest=1,format=yuv420p[v]',
     '-map', '[v]', '-map', '0:a?', '-c:a', 'copy', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-r', '24', '-movflags', '+faststart', subtitled]);
   const video = path.join(path.dirname(inputFile), 'video.mp4');
-  await muxVideoAudio(FFMPEG, { video: subtitled, audio: input.audioPath, output: video, duration: plan.duration, range }, report);
+  await muxVideoAudio(FFMPEG, { video: subtitled, audio: input.audioPath, output: video, duration: plan.duration, range, backgroundMusic }, report);
   report('checking_video');
   const output = probe(video);
   if (output.width !== 1920 || output.height !== 1080 || Math.abs(output.duration - duration) > 0.2) throw new Error('Rendered video metadata does not match the audio.');
