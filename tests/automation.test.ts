@@ -35,8 +35,8 @@ beforeEach(() => {
   vi.mocked(decodeBackground).mockResolvedValue({} as globalThis.HTMLImageElement)
   vi.mocked(coverPng).mockResolvedValue([1, 2, 3])
   vi.mocked(listProviders).mockResolvedValue([
-    { id: 'text1', name: '文本', modelKind: 'text', baseUrl: 'http://localhost', modelName: 'text', reasoningEffort: null, isDefault: true, isEnabled: true, credentialStatus: 'available' },
-    { id: 'image1', name: '图片', modelKind: 'image', baseUrl: 'http://localhost', modelName: 'image', reasoningEffort: null, isDefault: true, isEnabled: true, credentialStatus: 'available' },
+    { id: 'text1', name: '文本', modelKind: 'text', baseUrl: 'http://localhost', modelName: 'text', reasoningEffort: null, retryCount: 3, isDefault: true, isEnabled: true, credentialStatus: 'available' },
+    { id: 'image1', name: '图片', modelKind: 'image', baseUrl: 'http://localhost', modelName: 'image', reasoningEffort: null, retryCount: 3, isDefault: true, isEnabled: true, credentialStatus: 'available' },
   ])
 })
 

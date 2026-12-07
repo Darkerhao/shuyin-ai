@@ -257,7 +257,7 @@ mod tests {
             );
             db.with_connection(|c| {
                 c.execute(
-                    "UPDATE model_providers SET base_url=?1 WHERE id='ink-image'",
+                    "UPDATE model_providers SET base_url=?1,retry_count=0 WHERE id='ink-image'",
                     [url],
                 )
                 .map_err(|e| e.to_string())?;

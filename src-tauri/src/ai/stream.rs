@@ -100,5 +100,8 @@ pub(super) async fn read(
         }
     }
     // EOF without [DONE] is a disconnected stream, not a complete answer.
-    Err(incomplete())
+    Err(AiError::new(
+        "network",
+        "模型流式连接提前结束，未保存。请稍后重试。",
+    ))
 }

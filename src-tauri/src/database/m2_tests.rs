@@ -68,12 +68,82 @@ pub(super) fn model() -> ProviderInput {
         base_url: "https://example.com/v1".into(),
         model_name: "test".into(),
         reasoning_effort: None,
+        retry_count: 3,
         is_default: true,
         is_enabled: true,
     }
 }
 fn markdown(s: &str) -> WritingContent {
     WritingContent::Markdown { text: s.into() }
+}
+
+#[test]
+fn retry_settings_migrate_old_models_and_round_trip_independently() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("retry.sqlite3");
+    let c = Connection::open(&path).unwrap();
+    for sql in MIGRATIONS.iter().take(26) {
+        c.execute_batch(sql).unwrap();
+    }
+    c.execute_batch("PRAGMA user_version=26; INSERT INTO model_providers(id,name,provider_type,base_url,model_name,is_default,is_enabled,credential_ref,created_at,updated_at,model_kind) VALUES('text','原模型','openai-compatible','https://example.com/v1','original',1,1,'key-ref','original','original','text');").unwrap();
+    drop(c);
+    let db = Database::open(path.clone());
+    let old = db.get_provider("text").unwrap();
+    assert_eq!(old.input.retry_count, 3);
+    assert_eq!(old.credential_ref.as_deref(), Some("key-ref"));
+    let vault = Vault::default();
+    let mut text = old.input;
+    text.retry_count = 10;
+    db.save_provider(Some("text"), text.clone(), None, &vault)
+        .unwrap();
+    let mut image = model();
+    image.model_kind = "image".into();
+    image.retry_count = 0;
+    let image = db
+        .save_provider(None, image, None, &vault)
+        .unwrap()
+        .provider;
+    text.retry_count = 11;
+    assert!(db.save_provider(Some("text"), text, None, &vault).is_err());
+    assert!(db
+        .with_connection(|c| c
+            .execute(
+                "UPDATE model_providers SET retry_count=-1 WHERE id='text'",
+                []
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string()))
+        .is_err());
+    drop(db);
+    let reopened = Database::open(path);
+    let text = reopened.get_provider("text").unwrap();
+    assert_eq!(text.input.retry_count, 10);
+    assert_eq!(
+        reopened.get_provider(&image.id).unwrap().input.retry_count,
+        0
+    );
+    let mut unkeyed = model();
+    unkeyed.retry_count = 10;
+    let unkeyed = reopened
+        .save_provider(None, unkeyed, None, &vault)
+        .unwrap()
+        .provider;
+    let req = crate::ai_commands::request(
+        unkeyed,
+        &crate::credentials::SystemCredentials("contract-only".into()),
+        "system",
+        "user".into(),
+    )
+    .unwrap();
+    assert_eq!(req.retry_count, 10);
+    let mut legacy = serde_json::to_value(model()).unwrap();
+    legacy.as_object_mut().unwrap().remove("retryCount");
+    assert_eq!(
+        serde_json::from_value::<ProviderInput>(legacy)
+            .unwrap()
+            .retry_count,
+        3
+    );
 }
 fn manual(project_id: &str, s: &str) -> SaveWritingInput {
     SaveWritingInput {

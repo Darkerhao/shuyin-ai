@@ -41,9 +41,11 @@ pub(crate) fn test_webp() -> Vec<u8> {
     test_image(ImageFormat::WebP, 4, 4)
 }
 
+#[derive(Clone)]
 pub struct ImageRequest {
     pub base_url: String,
     pub model: String,
+    pub retry_count: u8,
     pub key: Option<String>,
     pub prompt: String,
     pub width: u32,
@@ -90,10 +92,16 @@ impl ImageProvider for OpenAiCompatible<'_> {
         &self,
         request: ImageRequest,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, AiError>> + Send + '_>> {
-        Box::pin(async move {
-            let mut log =
-                super::diagnostics::Call::start(self.diagnostics.as_ref(), &request.model)?;
-            let result=async {
+        Box::pin(super::retry(request.retry_count, move || {
+            self.generate_image_once(request.clone())
+        }))
+    }
+}
+
+impl OpenAiCompatible<'_> {
+    async fn generate_image_once(&self, request: ImageRequest) -> Result<Vec<u8>, AiError> {
+        let mut log = super::diagnostics::Call::start(self.diagnostics.as_ref(), &request.model)?;
+        let result=async {
             let size = format!("{}x{}", request.width, request.height);
             let data = self.post_json(&request.base_url, "images/generations", request.key,
                 serde_json::json!({"model":request.model,"prompt":request.prompt,"n":1,"size":size,"response_format":"b64_json"}),
@@ -121,8 +129,7 @@ impl ImageProvider for OpenAiCompatible<'_> {
             }
             Ok(bytes)
             }.await;
-            log.finish(&result)?;
-            result
-        })
+        log.finish(&result)?;
+        result
     }
 }

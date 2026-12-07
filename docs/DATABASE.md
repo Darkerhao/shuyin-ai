@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 模型可配置重试（2026-12-07，当前规则）
+
+新增迁移 `0027_model_retry.sql`，`model_providers.retry_count` 为 0～10 的非空整数，默认 3，旧模型与历史冻结 JSON 缺字段均按 3 读取。凭据引用、历史内容与其他模型配置不变，沿用数据库备份恢复。见[模型重试](MODEL-RETRY.md)。
+
 ## 自动制作封面排版样式（2026-12-07）
 
 无 SQL 迁移、新表或新增列。样式 ID 保存于 `automation_runs.input_json.selection.coverTemplateId`；缺省或 null 沿用 AI 推荐。任务恢复保留选择，已导出封面沿用原 config_json。 详见[实现与验证](AUTOMATION-COVER-STYLE.md)。

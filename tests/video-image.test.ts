@@ -9,7 +9,7 @@ import type { ModelProvider } from '../src/types/ai'
 import type { VideoSceneImage } from '../src/types/video'
 vi.mock('../src/services/video', () => ({ chooseImage: vi.fn(), importImage: vi.fn(), readImage: vi.fn(), startIllustration: vi.fn(), executeIllustration: vi.fn() }))
 vi.mock('../src/services/ai', () => ({ cancelGeneration: vi.fn() }))
-const model: ModelProvider = { id: 'image-model', name: '插画模型', modelName: 'image-1', modelKind: 'image', baseUrl: 'http://localhost', reasoningEffort: null, isDefault: true, isEnabled: true, credentialStatus: 'available' }
+const model: ModelProvider = { id: 'image-model', name: '插画模型', modelName: 'image-1', modelKind: 'image', baseUrl: 'http://localhost', reasoningEffort: null, retryCount: 3, isDefault: true, isEnabled: true, credentialStatus: 'available' }
 const image: VideoSceneImage = { assetId: 'old', source: '本人拍摄', rights: '自有照片', fit: 'contain', x: .5, y: .5 }
 const wrappers: VueWrapper[] = []
 beforeEach(() => {

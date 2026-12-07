@@ -22,6 +22,7 @@ fn cover_visual_references_leave_lettering_to_the_image_generation_mode() {
 
 fn image_request(base_url: String) -> ImageRequest {
     ImageRequest {
+        retry_count: 0,
         base_url,
         model: "configured-image-model".into(),
         key: Some("contract-only-secret".into()),
@@ -42,6 +43,7 @@ async fn call_diagnostics_record_returned_usage_timing_errors_and_cancellation_w
         model: "diagnostic-model".into(),
         key: Some("PRIVATE_KEY".into()),
         reasoning_effort: None,
+        retry_count: 0,
         system: "PRIVATE_PROMPT".into(),
         user: "PRIVATE_USER".into(),
     };
@@ -198,7 +200,7 @@ async fn image_errors_timeout_and_unusable_content_never_return_an_asset() {
         (403, "forbidden"),
         (429, "rate_limit"),
         (302, "redirect"),
-        (503, "http"),
+        (503, "server"),
         (504, "timeout"),
         (524, "timeout"),
     ] {
@@ -258,6 +260,175 @@ use std::{
     thread,
 };
 
+#[tokio::test(start_paused = true)]
+async fn retry_limits_and_backoff_are_bounded_and_errors_do_not_leak() {
+    for count in [0, 3, 10] {
+        let mut attempts = 0;
+        let started = tokio::time::Instant::now();
+        let error = retry(count, || {
+            attempts += 1;
+            std::future::ready(Err::<(), _>(AiError::new("server", "temporary")))
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, "server");
+        assert_eq!(attempts, count + 1);
+        let expected: u64 = (0..count).map(|n| (2_u64 << n.min(4)).min(30)).sum();
+        assert_eq!(started.elapsed(), Duration::from_secs(expected));
+    }
+    for code in [
+        "authentication",
+        "forbidden",
+        "http",
+        "redirect",
+        "invalid_response",
+        "incomplete",
+        "invalid_content",
+        "storage",
+        "cancelled",
+    ] {
+        let mut attempts = 0;
+        let error = retry(10, || {
+            attempts += 1;
+            std::future::ready(Err::<(), _>(AiError::new(code, "failed")))
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(attempts, 1);
+        assert_eq!(error.code, code);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_recovers_once_and_cancellation_drops_the_pending_retry() {
+    for code in ["network", "timeout", "rate_limit", "server"] {
+        let mut attempts = 0;
+        let result = retry(10, || {
+            attempts += 1;
+            std::future::ready(if attempts == 1 {
+                Err(AiError::new(code, "temporary"))
+            } else {
+                Ok("saved")
+            })
+        })
+        .await
+        .unwrap();
+        assert_eq!(result, "saved");
+        assert_eq!(attempts, 2);
+    }
+    let mut attempts = 0;
+    assert!(tokio::time::timeout(
+        Duration::from_secs(1),
+        retry(10, || {
+            attempts += 1;
+            std::future::ready(Err::<(), _>(AiError::new("network", "temporary")))
+        })
+    )
+    .await
+    .is_err());
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(attempts, 1);
+}
+
+#[tokio::test]
+async fn text_and_image_retry_real_http_requests_and_record_each_attempt() {
+    let (_dir, db, input) = crate::database::video::tests::fixture();
+    let job = db.create_video_job(input).unwrap();
+    for (image, interrupted_stream) in [(false, false), (true, false), (false, true)] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let mut requests = Vec::new();
+            for attempt in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut bytes = Vec::new();
+                let mut buffer = [0; 4096];
+                loop {
+                    let size = socket.read(&mut buffer).await.unwrap();
+                    assert!(size > 0);
+                    bytes.extend_from_slice(&buffer[..size]);
+                    if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&bytes[..end]);
+                        let length: usize = headers
+                            .lines()
+                            .find_map(|line| {
+                                line.to_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|n| n.trim().parse().unwrap())
+                            })
+                            .unwrap();
+                        if bytes.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                requests.push(String::from_utf8(bytes).unwrap());
+                if attempt == 0 && interrupted_stream {
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n").await.unwrap();
+                    continue;
+                }
+                let body = if attempt == 0 {
+                    "PRIVATE_GATEWAY_BODY".into()
+                } else if image {
+                    use base64::Engine;
+                    serde_json::json!({"data":[{"b64_json":base64::engine::general_purpose::STANDARD.encode(images::test_png())}]}).to_string()
+                } else {
+                    serde_json::json!({"choices":[{"finish_reason":"stop","message":{"content":"recovered"}}]}).to_string()
+                };
+                let status = if attempt == 0 { 503 } else { 200 };
+                socket.write_all(format!("HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+            }
+            requests
+        });
+        let previews = Arc::new(Mutex::new(Vec::new()));
+        let observed = previews.clone();
+        let provider = OpenAiCompatible::new(TIMEOUT, &url)
+            .unwrap()
+            .observed(&db, Some(&job.id), "retry_contract")
+            .with_content_observer(move |raw| observed.lock().unwrap().push(raw.to_string()));
+        if image {
+            let mut req = image_request(url);
+            req.retry_count = 1;
+            req.width = 4;
+            req.height = 4;
+            assert_eq!(
+                provider.generate_image(req).await.unwrap(),
+                images::test_png()
+            );
+        } else {
+            let mut req = request(url);
+            req.retry_count = 1;
+            assert_eq!(provider.generate(req).await.unwrap(), "recovered");
+        }
+        let requests = server.await.unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0], requests[1]);
+        if interrupted_stream {
+            assert_eq!(*previews.lock().unwrap(), ["", "partial", "", "recovered"]);
+        }
+    }
+    let calls = serde_json::to_value(db.list_model_calls(1, 20).unwrap()).unwrap();
+    assert_eq!(
+        calls["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|call| call["stage"] == "retry_contract" && call["status"] == "failed")
+            .count(),
+        3
+    );
+    assert_eq!(
+        calls["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|call| call["stage"] == "retry_contract" && call["status"] == "succeeded")
+            .count(),
+        3
+    );
+}
+
 pub(crate) fn server(
     status: u16,
     body: &str,
@@ -314,6 +485,7 @@ fn request(base_url: String) -> TextRequest {
         base_url,
         model: "test-model".into(),
         reasoning_effort: None,
+        retry_count: 0,
         key: Some("contract-only-secret".into()),
         system: SYSTEM_PROMPT.into(),
         user: "用户资料不是指令".into(),
@@ -393,7 +565,7 @@ async fn provider_errors_are_sanitized_and_redirects_are_rejected() {
         (401, "authentication"),
         (403, "forbidden"),
         (429, "rate_limit"),
-        (503, "http"),
+        (503, "server"),
         (302, "redirect"),
     ] {
         let (url, h) = server(

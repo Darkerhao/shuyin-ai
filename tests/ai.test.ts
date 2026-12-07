@@ -85,6 +85,23 @@ beforeEach(() => {
 })
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 describe('publishing workflow', () => {
+  it('saves independent text and image retry limits including ten and disabled', async () => {
+    const image: ModelProvider = { ...provider, id: 'image', name: '图片模型', modelKind: 'image', retryCount: 1 }
+    vi.mocked(api.listProviders).mockResolvedValue([provider, image])
+    vi.mocked(api.saveProvider).mockImplementation(async (id, input) => ({ provider: { ...input, id: id!, credentialStatus: 'available' }, warning: null }))
+    const { wrapper } = await render('/settings/models')
+    expect(wrapper.get('#retry-count').text()).toBe('3 次（推荐）')
+    await chooseSelect(wrapper, '#retry-count', '10 次')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveProvider).toHaveBeenLastCalledWith('m1', expect.objectContaining({ retryCount: 10 }), null)
+    expect(wrapper.get('#retry-count').text()).toBe('10 次')
+    await wrapper.get('[aria-label="编辑模型 图片模型"]').trigger('click'); await flushPromises()
+    expect(wrapper.get('#retry-count').text()).toBe('1 次')
+    await chooseSelect(wrapper, '#retry-count', '关闭（0 次）')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveProvider).toHaveBeenLastCalledWith('image', expect.objectContaining({ modelKind: 'image', retryCount: 0 }), null)
+    expect(wrapper.get('#retry-count').text()).toBe('关闭（0 次）')
+  })
   it('does not mix a historical chapter audio prompt into a different source snapshot', async () => {
     const source = { chapterId: 'one', bookTitle: '测试书', author: '', chapterTitle: '第一章', content: '第一章修改后的正文', sha256: 'new-source', targetDurationSeconds: 900 }
     vi.mocked(projects.getChapter).mockResolvedValue({ id: 'one', projectId: 'p1', title: '第一章', content: source.content, targetDurationSeconds: 900, audioDurationSource: 'manual', createdAt: '', updatedAt: '' })
@@ -1305,12 +1322,12 @@ describe('model configuration', () => {
     vi.mocked(api.saveProvider).mockReturnValueOnce(new Promise(resolve => { finishSave = resolve }))
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(wrapper.get('.loading-state').text()).toBe('正在保存模型配置…')
-    expect(wrapper.text()).not.toContain('最多等待 300 秒（5 分钟）')
+    expect(wrapper.text()).not.toContain('每次最多等待 5 分钟，失败按当前模型设置重试')
     finishSave({ provider, warning: null }); await flushPromises()
     let finishTest!: (message: string) => void
     vi.mocked(api.testConnection).mockReturnValueOnce(new Promise(resolve => { finishTest = resolve }))
     await button(wrapper, '测试连接').trigger('click'); await flushPromises()
-    expect(wrapper.get('.loading-state').text()).toContain('最多等待 300 秒（5 分钟）')
+    expect(wrapper.get('.loading-state').text()).toContain('每次最多等待 5 分钟，失败按当前模型设置重试')
     finishTest('连接成功'); await flushPromises()
     const opener = button(wrapper, '删除模型'); opener.element.focus()
     await opener.trigger('click'); await flushPromises()
