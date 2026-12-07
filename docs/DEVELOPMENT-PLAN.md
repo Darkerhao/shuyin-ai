@@ -1,5 +1,9 @@
 # 书引 AI 开发计划与验收标准
 
+## macOS 音乐权限测试编译修复（2026-12-07）
+
+`music_permissions.rs` 的两次 `generate_context!()` 在 macOS 生成重复 `_EMBED_INFO_PLIST` 符号。已收敛为单一构造函数，保留两项独立权限测试和全部断言；无业务、数据库或依赖变更，按 fix/patch 处理。锁定依赖的最小复现完成失败／通过对照；Windows `npm run check:rust` 通过，`npm run test:rust` 共 372 项通过、3 项既有忽略。macOS 双架构原生构建待包含修复的新 CI 验证，尚未提交或发布。详见[背景音乐验证](VIDEO-BACKGROUND-MUSIC.md)。
+
 ## 自动制作多套常用配置（2026-12-07）
 
 完成面板顶部配置选择与保存、更新、搜索管理、默认、重命名及删除，补齐切换未保存提醒和失败保留。SQLite 复用 app_settings，无迁移和依赖新增，按 feat/minor 判断。实际命令、浏览器与安装版验收边界见[常用配置](AUTOMATION-PRESETS.md)。

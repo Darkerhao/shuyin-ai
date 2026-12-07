@@ -1,8 +1,13 @@
 use tauri::ipc::Origin;
 
+fn music_context() -> tauri::Context<tauri::Wry> {
+    // Expand once: macOS embeds a uniquely named Info.plist symbol here.
+    tauri::generate_context!()
+}
+
 #[test]
 fn local_music_commands_are_allowed_in_main_window() {
-    let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    let mut context = music_context();
     let authority = context.runtime_authority_mut();
     for command in ["link_music_asset", "list_assets", "media_asset_path"] {
         assert!(
@@ -16,7 +21,7 @@ fn local_music_commands_are_allowed_in_main_window() {
 
 #[test]
 fn local_music_linking_is_denied_outside_local_main_window() {
-    let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    let mut context = music_context();
     let authority = context.runtime_authority_mut();
     for window in ["audio-notebook", "douyin-publish"] {
         assert!(authority
