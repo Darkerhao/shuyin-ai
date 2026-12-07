@@ -26,6 +26,21 @@
 
 ## 实际验证
 
+### macOS 权限测试编译修复（2026-12-07）
+
+发布日志在 `tests/music_permissions.rs:19` 报 `_EMBED_INFO_PLIST is already defined`，失败发生于 Rust 测试编译阶段。锁定的 `tauri-codegen 2.7.4` 在 macOS 开发构建且未启用其内部测试标记时生成 `embed_info_plist!`，`embed_plist 1.2.2` 使用 `#[no_mangle]` 定义唯一 `_EMBED_INFO_PLIST` 符号。两项 ACL 测试分别展开 `generate_context!()`，导致同一测试 crate 内重复定义。Windows 不生成该 macOS 嵌入代码，因此此前 Windows 测试未发现问题。
+
+将宏展开收敛到 `music_context()`，两项测试各自调用并取得独立 Context，保留全部允许／拒绝权限断言。只调整测试构造方式，无业务权限、依赖、工作流或数据库变更，影响类型为 `fix` / patch。
+
+本机先加载 `. ./.tools/env.ps1`，实际验证：
+
+- 使用本地锁定的 `embed_plist 1.2.2/src/lib.rs` 编译 rlib，再以 `rustc --emit llvm-ir` 编译最小复现：双函数各展开一次宏时，返回同一重复符号错误；改为两次调用同一构造函数后通过。原始依赖未修改，复现文件位于 `output/macos-plist-repro/`，此项仅验证符号冲突机制，不代替 macOS 原生构建。
+- `cargo test --manifest-path src-tauri/Cargo.toml --locked --test music_permissions`：2 项通过。
+- `npm run check:rust`：fmt 与全 target Clippy 通过。
+- `npm run test:rust`：单元测试 370 项通过、3 项既有忽略；音乐权限集成测试 2 项通过，共 372 项通过、0 失败。
+
+尚未提交、推送或执行 macOS 原生打包。必须让包含本修复的提交进入新的发布流水线，再确认 macOS ARM64／x64 的测试和安装包生成；重跑旧提交仍会包含重复宏调用。
+
 ### 本地选曲 ACL 修复（2026-12-07）
 
 根因：`VideoMusicSettings` 调用的 `link_music_asset` 已在 Rust 命令处理器注册，但遗漏于 `build.rs` 的应用命令清单及 `permissions/projects.toml` 的 `allow-projects`。主窗口启用了应用 ACL，因此真实桌面调用在进入素材业务逻辑前被拒绝，提示 `Command link_music_asset not allowed by ACL`。原有前端测试模拟了服务，数据库测试直接调用 Rust 方法，都没有经过这一权限检查。
