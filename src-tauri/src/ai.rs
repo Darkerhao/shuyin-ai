@@ -158,6 +158,7 @@ pub struct TextRequest {
     pub base_url: String,
     pub model: String,
     pub reasoning_effort: Option<String>,
+    pub retry_count: u8,
     pub key: Option<String>,
     pub system: String,
     pub user: String,
@@ -233,62 +234,96 @@ impl TextProvider for OpenAiCompatible<'_> {
         &self,
         request: TextRequest,
     ) -> Pin<Box<dyn Future<Output = Result<String, AiError>> + Send + '_>> {
-        Box::pin(async move {
-            let mut log = diagnostics::Call::start(self.diagnostics.as_ref(), &request.model)?;
-            let result = async {
-                let mut body = serde_json::json!({"model":request.model,"messages":[
+        Box::pin(retry(request.retry_count, move || {
+            let request = request.clone();
+            async move {
+                if let Some(observe) = &self.on_content {
+                    observe("");
+                }
+                self.generate_once(request).await
+            }
+        }))
+    }
+}
+
+// Retrying lives here only: callers retain cancellation and persist only the final result.
+async fn retry<T, F, Fut>(count: u8, mut attempt: F) -> Result<T, AiError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, AiError>>,
+{
+    for retried in 0..=count {
+        match attempt().await {
+            Err(error)
+                if matches!(
+                    error.code.as_str(),
+                    "network" | "timeout" | "rate_limit" | "server"
+                ) && retried < count =>
+            {
+                tokio::time::sleep(Duration::from_secs((2_u64 << retried.min(4)).min(30))).await;
+            }
+            result => return result,
+        }
+    }
+    unreachable!("the final attempt always returns")
+}
+
+impl OpenAiCompatible<'_> {
+    async fn generate_once(&self, request: TextRequest) -> Result<String, AiError> {
+        let mut log = diagnostics::Call::start(self.diagnostics.as_ref(), &request.model)?;
+        let result = async {
+            let mut body = serde_json::json!({"model":request.model,"messages":[
                 {"role":"system","content":request.system}, {"role":"user","content":request.user}
             ],"stream":true,"stream_options":{"include_usage":true}});
-                if let Some(effort) = request.reasoning_effort {
-                    body["reasoning_effort"] = effort.into();
-                }
-                let response = self
-                    .post_response(
-                        &request.base_url,
-                        "chat/completions",
-                        request.key,
-                        body,
-                        &mut log,
-                    )
-                    .await?;
-                if response
-                    .headers()
-                    .get(reqwest::header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|v| {
-                        v.split(';')
-                            .next()
-                            .unwrap_or("")
-                            .trim()
-                            .eq_ignore_ascii_case("text/event-stream")
-                    })
-                {
-                    return stream::read(response, &mut log, self.on_content.as_deref()).await;
-                }
-                // Some compatible services return a complete JSON response even with stream=true.
-                let data = Self::read_json(response, 2_000_000).await?;
-                log.usage(&data["usage"]);
-                let choice = &data["choices"][0];
-                if choice["finish_reason"].as_str() != Some("stop") {
-                    return Err(AiError::new(
-                        "incomplete",
-                        "模型输出未完整结束或被拒绝，未保存。请调整资料后重试。",
-                    ));
-                }
-                let content = choice["message"]["content"]
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty())
-                    .map(str::to_string)
-                    .ok_or_else(|| AiError::new("invalid_response", "模型未返回可用文本。"))?;
-                if let Some(observe) = &self.on_content {
-                    observe(&content);
-                }
-                Ok(content)
+            if let Some(effort) = request.reasoning_effort {
+                body["reasoning_effort"] = effort.into();
             }
-            .await;
-            log.finish(&result)?;
-            result
-        })
+            let response = self
+                .post_response(
+                    &request.base_url,
+                    "chat/completions",
+                    request.key,
+                    body,
+                    &mut log,
+                )
+                .await?;
+            if response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| {
+                    v.split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .eq_ignore_ascii_case("text/event-stream")
+                })
+            {
+                return stream::read(response, &mut log, self.on_content.as_deref()).await;
+            }
+            // Some compatible services return a complete JSON response even with stream=true.
+            let data = Self::read_json(response, 2_000_000).await?;
+            log.usage(&data["usage"]);
+            let choice = &data["choices"][0];
+            if choice["finish_reason"].as_str() != Some("stop") {
+                return Err(AiError::new(
+                    "incomplete",
+                    "模型输出未完整结束或被拒绝，未保存。请调整资料后重试。",
+                ));
+            }
+            let content = choice["message"]["content"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| AiError::new("invalid_response", "模型未返回可用文本。"))?;
+            if let Some(observe) = &self.on_content {
+                observe(&content);
+            }
+            Ok(content)
+        }
+        .await;
+        log.finish(&result)?;
+        result
     }
 }
 
@@ -323,13 +358,17 @@ impl OpenAiCompatible<'_> {
                     "模型服务拒绝本次请求（HTTP 403）。请检查模型权限或联系服务商排查访问限制；连接测试成功不代表生成请求一定获准。",
                 ),
                 429 => AiError::new("rate_limit", "模型服务限流或额度不足，请稍后重试。"),
-                504 | 524 => AiError::new(
+                408 | 504 | 524 => AiError::new(
                     "timeout",
                     &format!("模型服务网关等待响应超时（HTTP {status}）。请稍后手动重试；若持续出现，请联系服务商检查上游耗时和网关超时限制。"),
                 ),
                 300..=399 => AiError::new(
                     "redirect",
                     "服务返回重定向，请直接配置最终可信的 API 地址。",
+                ),
+                500..=599 => AiError::new(
+                    "server",
+                    &format!("模型服务暂时不可用（HTTP {status}），请稍后重试。"),
                 ),
                 _ => AiError::new(
                     "http",

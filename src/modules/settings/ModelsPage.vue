@@ -75,7 +75,7 @@ async function edit(provider?: ModelProvider) {
 }
 function selectProvider(provider?: ModelProvider) {
   id.value = provider?.id ?? null
-  form.value = provider ? { modelKind: provider.modelKind, name: provider.name, baseUrl: provider.baseUrl, modelName: provider.modelName, reasoningEffort: provider.reasoningEffort, isEnabled: provider.isEnabled, isDefault: provider.isDefault } : emptyProvider()
+  form.value = provider ? { modelKind: provider.modelKind, name: provider.name, baseUrl: provider.baseUrl, modelName: provider.modelName, reasoningEffort: provider.reasoningEffort, retryCount: provider.retryCount, isEnabled: provider.isEnabled, isDefault: provider.isDefault } : emptyProvider()
   apiKey.value = ''; showApiKey.value = false; original.value = JSON.stringify(form.value); deleting.value = false
   error.value = ''; message.value = ''
 }
@@ -103,7 +103,7 @@ const save = () => run(async () => {
   providers.value = await api.listProviders()
   await router.replace({ query: { ...route.query, model: id.value } })
 }, '正在保存模型配置…')
-const test = () => run(async () => { if (id.value) message.value = await api.testConnection(id.value) }, '正在测试连接，最多等待 300 秒（5 分钟）…')
+const test = () => run(async () => { if (id.value) message.value = await api.testConnection(id.value) }, '正在测试连接，每次最多等待 5 分钟，失败按当前模型设置重试…')
 const remove = () => run(async () => {
   if (!id.value) return
   await api.deleteProvider(id.value)
@@ -514,6 +514,39 @@ onMounted(() => { if (desktop) void load() })
                         :value="option.value"
                       >
                         {{ option.label }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div class="reasoning-row">
+                  <div>
+                    <label for="retry-count">失败自动重试</label>
+                    <p
+                      id="retry-count-help"
+                      class="field-hint"
+                    >
+                      每次请求失败后额外尝试的次数，0 次为关闭。仅重试网络异常、超时、限流及服务端临时错误，间隔逐步增加，可能产生额外费用。
+                    </p>
+                  </div>
+                  <Select
+                    :model-value="String(form.retryCount)"
+                    :disabled="controlsDisabled"
+                    @update:model-value="form.retryCount = Number($event)"
+                  >
+                    <SelectTrigger
+                      id="retry-count"
+                      class="model-control"
+                      aria-describedby="retry-count-help"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem
+                        v-for="count in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]"
+                        :key="count"
+                        :value="String(count)"
+                      >
+                        {{ count === 0 ? '关闭（0 次）' : `${count} 次${count === 3 ? '（推荐）' : ''}` }}
                       </SelectItem>
                     </SelectContent>
                   </Select>

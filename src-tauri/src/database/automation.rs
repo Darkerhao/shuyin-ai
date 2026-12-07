@@ -72,7 +72,6 @@ pub struct FrozenInput {
 #[serde(rename_all = "camelCase", default)]
 pub struct ModelRetry {
     pub enabled: bool,
-    pub retries: u8,
     pub exhausted_provider_ids: Vec<String>,
 }
 
@@ -507,46 +506,35 @@ impl Database {
             if !failed { return Ok(None); }
             let image = cover_step(&current.stage).is_some_and(|step| step.image_stage == current.stage);
             let provider_id = if image { &current.input.selection.image_provider_id } else { &current.input.selection.text_provider_id }.clone();
-            let message;
-            let delay;
-            if current.input.model_retry.retries < 3 {
-                current.input.model_retry.retries += 1;
-                delay = 1_u64 << current.input.model_retry.retries;
-                let name = if image { &current.input.image_provider.name } else { &current.input.text_provider.name };
-                message = format!("模型「{name}」失败，{delay}秒后自动重试（{}/3），已有成果保留。", current.input.model_retry.retries);
+            if !current.input.model_retry.exhausted_provider_ids.contains(&provider_id) {
+                current.input.model_retry.exhausted_provider_ids.push(provider_id);
+            }
+            let next = {
+                let mut query = transaction.prepare("SELECT id FROM model_providers WHERE is_enabled=1 AND model_kind=?1 ORDER BY is_default DESC,name,id").map_err(|error| error.to_string())?;
+                let ids = query.query_map([if image { "image" } else { "text" }], |row| row.get::<_, String>(0)).map_err(|error| error.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|error| error.to_string())?;
+                ids.into_iter().find(|id| !current.input.model_retry.exhausted_provider_ids.contains(id))
+            };
+            let Some(next) = next else {
+                return Err("当前及其他已启用的同类模型均已用尽重试次数。已有成果保留，请检查模型服务后重试当前阶段。".into());
+            };
+            let provider = ai::provider(&transaction, &next)?;
+            let message = format!("原模型调用失败，已自动切换到「{}」，继续当前未完成步骤。", provider.input.name);
+            if let Some(task) = current.generation_task() {
+                transaction.execute("UPDATE ai_tasks SET provider_id=?1,model_name=?2,input_json=CASE WHEN kind='content_check' THEN input_json ELSE json_set(input_json,'$.providerId',?1) END WHERE id=?3", params![next, provider.input.model_name, task]).map_err(|error| error.to_string())?;
             } else {
-                if !current.input.model_retry.exhausted_provider_ids.contains(&provider_id) {
-                    current.input.model_retry.exhausted_provider_ids.push(provider_id);
-                }
-                let next = {
-                    let mut query = transaction.prepare("SELECT id FROM model_providers WHERE is_enabled=1 AND model_kind=?1 ORDER BY is_default DESC,name,id").map_err(|error| error.to_string())?;
-                    let ids = query.query_map([if image { "image" } else { "text" }], |row| row.get::<_, String>(0)).map_err(|error| error.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|error| error.to_string())?;
-                    ids.into_iter().find(|id| !current.input.model_retry.exhausted_provider_ids.contains(id))
-                };
-                let Some(next) = next else {
-                    return Err("当前及其他已启用的同类模型均已用尽重试次数。已有成果保留，请检查模型服务后重试当前阶段。".into());
-                };
-                let provider = ai::provider(&transaction, &next)?;
-                message = format!("原模型重试3次仍失败，已自动切换到「{}」，继续当前未完成步骤。", provider.input.name);
-                if let Some(task) = current.generation_task() {
-                    transaction.execute("UPDATE ai_tasks SET provider_id=?1,model_name=?2,input_json=CASE WHEN kind='content_check' THEN input_json ELSE json_set(input_json,'$.providerId',?1) END WHERE id=?3", params![next, provider.input.model_name, task]).map_err(|error| error.to_string())?;
-                } else {
-                    transaction.execute("UPDATE video_jobs SET provider_id=?1 WHERE id=?2", params![next, current.video_job_id]).map_err(|error| error.to_string())?;
-                }
-                if image {
-                    current.input.selection.image_provider_id = next;
-                    current.input.image_provider = provider.input;
-                } else {
-                    current.input.selection.text_provider_id = next;
-                    current.input.text_provider = provider.input;
-                }
-                current.input.model_retry.retries = 0;
-                delay = 2;
+                transaction.execute("UPDATE video_jobs SET provider_id=?1 WHERE id=?2", params![next, current.video_job_id]).map_err(|error| error.to_string())?;
+            }
+            if image {
+                current.input.selection.image_provider_id = next;
+                current.input.image_provider = provider.input;
+            } else {
+                current.input.selection.text_provider_id = next;
+                current.input.text_provider = provider.input;
             }
             reset_generation(&transaction, &current)?;
             transaction.execute(&format!("UPDATE automation_runs SET input_json=?1,error=?2,updated_at={NOW} WHERE id=?3"), params![serde_json::to_string(&current.input).map_err(|error| error.to_string())?, message, current.id]).map_err(|error| error.to_string())?;
             transaction.commit().map_err(|error| error.to_string())?;
-            Ok(Some(delay))
+            Ok(Some(2))
         })
     }
     pub fn automation_run(&self, id: &str) -> Result<AutomationRun, String> {

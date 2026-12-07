@@ -661,9 +661,13 @@ fn automation_model_retry_preserves_selection_then_switches_and_stops() {
         .provider;
     let run = database.create_automation(input, account()).unwrap();
     let task = database.start_automation_generation(&run).unwrap();
-    for attempt in 0..8 {
+    for attempt in 0..2 {
         let current = database.automation_run(&run.id).unwrap();
-        let expected = if attempt < 4 { &original } else { &fallback.id };
+        let expected = if attempt == 0 {
+            &original
+        } else {
+            &fallback.id
+        };
         assert_eq!(&current.input.selection.text_provider_id, expected);
         let prepared = database.prepare_generation(&task).unwrap();
         assert_eq!(&prepared.provider.id, expected);
@@ -671,23 +675,16 @@ fn automation_model_retry_preserves_selection_then_switches_and_stops() {
             .end_generation(&task, "failed", "http", "HTTP 503")
             .unwrap();
         let result = database.retry_automation_model(&current);
-        if attempt == 7 {
+        if attempt == 1 {
             assert!(result.unwrap_err().contains("均已用尽"));
             assert_eq!(database.automation_ai_result(&task).unwrap().0, "failed");
         } else {
-            assert_eq!(
-                result.unwrap(),
-                Some(if attempt == 3 {
-                    2
-                } else {
-                    2_u64 << (attempt % 4)
-                })
-            );
+            assert_eq!(result.unwrap(), Some(2));
             database
                 .verify_automation_input(&database.automation_run(&run.id).unwrap())
                 .unwrap();
         }
-        if attempt == 1 {
+        if attempt == 0 {
             database.recover_ai_tasks().unwrap();
             database.recover_automation().unwrap();
             let reopened = Database::open(directory.path().join("data.sqlite3"));
@@ -697,8 +694,8 @@ fn automation_model_retry_preserves_selection_then_switches_and_stops() {
                     .unwrap()
                     .input
                     .model_retry
-                    .retries,
-                2
+                    .exhausted_provider_ids,
+                vec![original.clone()]
             );
             database
                 .retry_automation_generation(&database.automation_run(&run.id).unwrap(), false)
@@ -778,7 +775,7 @@ fn automation_model_retry_switches_only_enabled_images_and_skips_local_export() 
             &run.binding(Slot::PortraitImage),
         )
         .unwrap();
-    for _attempt in 0..4 {
+    for _attempt in 0..1 {
         database.prepare_cover_generation(&task).unwrap();
         database
             .end_generation(&task, "failed", "http", "HTTP 503")
@@ -838,7 +835,7 @@ fn automation_storyboard_retry_preserves_saved_media_and_partial_plan() {
             Ok(())
         })
         .unwrap();
-    for _attempt in 0..4 {
+    for _attempt in 0..1 {
         let current = database.automation_run(&run.id).unwrap();
         let video = database
             .claim_bound_video_job(
@@ -1074,7 +1071,7 @@ fn automation_content_check_fallback_keeps_the_original_content_snapshot() {
         .provider;
     let task = database.create_content_check_task(&run).unwrap();
     let original = database.prepare_content_check_task(&task).unwrap();
-    for attempt in 0..4 {
+    for attempt in 0..1 {
         if attempt > 0 {
             assert_eq!(
                 database.prepare_content_check_task(&task).unwrap(),
@@ -1124,7 +1121,7 @@ fn automation_legacy_retry_state_is_enabled_by_resume_without_losing_saved_input
     database.control_automation(&old.id, "pause").unwrap();
     let resumed = database.control_automation(&old.id, "resume").unwrap();
     assert!(resumed.input.model_retry.enabled);
-    assert_eq!(resumed.input.model_retry.retries, 0);
+    assert!(resumed.input.model_retry.exhausted_provider_ids.is_empty());
     assert_eq!(
         resumed.input.selection.text_provider_id,
         old.input.selection.text_provider_id
@@ -1705,6 +1702,9 @@ fn freeze_model_call_index(connection: &Connection) {
 }
 
 fn freeze_chapter_schema(connection: &Connection) {
+    connection
+        .execute_batch("ALTER TABLE model_providers DROP COLUMN retry_count;")
+        .unwrap();
     // Historical fixtures must also restore the pre-v26 editor constraint exactly.
     let expected = Connection::open_in_memory().unwrap();
     for sql in MIGRATIONS.iter().take(25) {

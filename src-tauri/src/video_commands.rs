@@ -1095,6 +1095,7 @@ mod tests {
             base_url: "http://localhost/v1".into(),
             model: "selected-model".into(),
             reasoning_effort: Some("high".into()),
+            retry_count: 0,
             key: None,
             system: String::new(),
             user: String::new(),

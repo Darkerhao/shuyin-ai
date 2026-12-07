@@ -61,8 +61,13 @@ pub struct ProviderInput {
     pub model_name: String,
     #[serde(default)]
     pub reasoning_effort: Option<String>,
+    #[serde(default = "default_retry_count")]
+    pub retry_count: u8,
     pub is_default: bool,
     pub is_enabled: bool,
+}
+fn default_retry_count() -> u8 {
+    3
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -85,13 +90,14 @@ fn row_provider(r: &Row<'_>) -> rusqlite::Result<ProviderConfig> {
             is_enabled: r.get(5)?,
             model_kind: r.get(7)?,
             reasoning_effort: r.get(8)?,
+            retry_count: r.get(9)?,
         },
         credential_ref: r.get(6)?,
         credential_status: "missing".into(),
     })
 }
 pub(super) fn provider(c: &Connection, id: &str) -> Result<ProviderConfig, String> {
-    c.query_row("SELECT id,name,base_url,model_name,is_default,is_enabled,credential_ref,model_kind,reasoning_effort FROM model_providers WHERE id=?1", [id], row_provider)
+    c.query_row("SELECT id,name,base_url,model_name,is_default,is_enabled,credential_ref,model_kind,reasoning_effort,retry_count FROM model_providers WHERE id=?1", [id], row_provider)
         .optional().map_err(|e|e.to_string())?.ok_or_else(||"模型配置不存在。".into())
 }
 #[derive(Serialize)]
@@ -346,7 +352,7 @@ impl Database {
 
     pub fn list_providers(&self, vault: &impl Credentials) -> Result<Vec<ProviderConfig>, String> {
         self.with_connection(|c| {
-            let mut q=c.prepare("SELECT id,name,base_url,model_name,is_default,is_enabled,credential_ref,model_kind,reasoning_effort FROM model_providers ORDER BY is_default DESC,name,id").map_err(|e|e.to_string())?;
+            let mut q=c.prepare("SELECT id,name,base_url,model_name,is_default,is_enabled,credential_ref,model_kind,reasoning_effort,retry_count FROM model_providers ORDER BY is_default DESC,name,id").map_err(|e|e.to_string())?;
             let rows=q.query_map([],row_provider).map_err(|e|e.to_string())?;
             rows.map(|r| {let mut p=r.map_err(|e|e.to_string())?; p.credential_status=match p.credential_ref.as_deref().map(|s|vault.get(s)) {
                 Some(Ok(Some(_)))=>"available", Some(Err(_))=>"unavailable", _=>"missing"
@@ -364,6 +370,9 @@ impl Database {
         vault: &impl Credentials,
     ) -> Result<SavedProvider, String> {
         input.base_url = ai::normalize_base_url(&input.base_url)?;
+        if input.retry_count > 10 {
+            return Err("自动重试次数须为 0～10 次。".into());
+        }
         input.name = input.name.trim().into();
         input.model_name = normalize_model_name(&input.model_name)
             .map_err(|_| "请填写服务名称、模型名；默认模型必须启用。")?;
@@ -404,9 +413,9 @@ impl Database {
             let saved=(|| {
                 let tx=c.transaction().map_err(|e|e.to_string())?;
                 if input.is_default {tx.execute("UPDATE model_providers SET is_default=0 WHERE model_kind=?1",[&input.model_kind]).map_err(|e|e.to_string())?;}
-                tx.execute(&format!("INSERT INTO model_providers(id,name,provider_type,base_url,model_name,is_default,is_enabled,credential_ref,created_at,updated_at,model_kind,reasoning_effort)
-                    VALUES(?1,?2,'openai-compatible',?3,?4,?5,?6,?7,{NOW},{NOW},?8,?9) ON CONFLICT(id) DO UPDATE SET name=excluded.name,base_url=excluded.base_url,model_name=excluded.model_name,is_default=excluded.is_default,is_enabled=excluded.is_enabled,credential_ref=excluded.credential_ref,updated_at=excluded.updated_at,model_kind=excluded.model_kind,reasoning_effort=excluded.reasoning_effort"),
-                    params![id,input.name,input.base_url,input.model_name,input.is_default,input.is_enabled,new_ref,input.model_kind,input.reasoning_effort]).map_err(|e|e.to_string())?;
+                tx.execute(&format!("INSERT INTO model_providers(id,name,provider_type,base_url,model_name,is_default,is_enabled,credential_ref,created_at,updated_at,model_kind,reasoning_effort,retry_count)
+                    VALUES(?1,?2,'openai-compatible',?3,?4,?5,?6,?7,{NOW},{NOW},?8,?9,?10) ON CONFLICT(id) DO UPDATE SET name=excluded.name,base_url=excluded.base_url,model_name=excluded.model_name,is_default=excluded.is_default,is_enabled=excluded.is_enabled,credential_ref=excluded.credential_ref,updated_at=excluded.updated_at,model_kind=excluded.model_kind,reasoning_effort=excluded.reasoning_effort,retry_count=excluded.retry_count"),
+                    params![id,input.name,input.base_url,input.model_name,input.is_default,input.is_enabled,new_ref,input.model_kind,input.reasoning_effort,input.retry_count]).map_err(|e|e.to_string())?;
                 let saved=provider(&tx,&id)?; tx.commit().map_err(|e|e.to_string())?; Ok::<_,String>(saved)
             })();
             if saved.is_err() && api_key.is_some() {if let Some(r)=&new_ref {vault.delete(r)?;}}

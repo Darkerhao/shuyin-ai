@@ -52,7 +52,7 @@ async function poll() {
   timer = globalThis.setTimeout(() => { void poll() }, 1500)
 }
 async function act(run: AutomationRun, action: 'pause' | 'resume' | 'cancel' | 'retry') {
-  if (action === 'retry' && !await requestConfirmation('重新尝试当前失败阶段：每个模型失败后最多自动重试3次，再自动切换其他已启用的同类模型，可能产生额外费用。已有成功结果保留，确认重试？')) return
+  if (action === 'retry' && !await requestConfirmation('重新尝试当前失败阶段：临时请求失败按各模型设置自动重试，仍失败则自动切换其他已启用的同类模型，可能产生额外费用。已有成功结果保留，确认重试？')) return
   if (action === 'cancel' && !await requestConfirmation('停止流程后保留全部成果。已开始的音频、生成或上传可能仍会完成，停止不等于撤稿。确定停止？')) return
   busy.value = true; error.value = ''
   try { await controlAutomation(run.id, action); await refreshAutomation() }
