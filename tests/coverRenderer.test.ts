@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { backgroundRect, renderCover, wrapText } from '../src/services/coverRenderer'
-import { coverSizes, coverWorkspace, normalizeCover, newCover, type CoverVersion } from '../src/types/cover'
+import { coverSizes, coverTemplates, coverWorkspace, normalizeCover, newCover, type CoverVersion } from '../src/types/cover'
 
 function canvas() {
   const ctx = { font: '', fillStyle: '', textAlign: '', textBaseline: '', fillRect: vi.fn(), drawImage: vi.fn(), fillText: vi.fn(), measureText(text: string) {
@@ -10,6 +10,33 @@ function canvas() {
   return { ctx, canvas: { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement }
 }
 describe('cover text layout', () => {
+  it.each(coverSizes)('fits explicit long title lines without splitting their phrases at $width × $height', size => {
+    for (const template of Object.values(coverTemplates)) {
+      const target = canvas()
+      const lines = ['贾诩为何劝别追', '后来又催追']
+      const config = { ...newCover(lines.join('\r\n')), ...template.style, ...size, subtitle: '《三国演义》·第十八回' }
+      const result = renderCover(target.canvas, config, null)
+      const drawn = target.ctx.fillText.mock.calls.map(([text]) => text)
+      expect(drawn.slice(1, 3)).toEqual(lines)
+      expect(result.bounds!.title.height).toBeCloseTo(result.titleSize * 1.45 * 2)
+      expect(result.bounds!.title.width).toBeLessThanOrEqual(size.width * 0.82)
+      expect(result.titleSize).toBeLessThanOrEqual(config.titleSize)
+      expect(result.titleSize).toBeGreaterThan(result.subtitleSize * 2)
+    }
+  })
+  it.each(coverSizes)('keeps semantic title lines and subtitle hierarchy in every template at $width × $height', size => {
+    for (const template of Object.values(coverTemplates)) {
+      const target = canvas()
+      const config = { ...newCover('曹操夸他\n刘备却慌了'), ...template.style, ...size, subtitle: '《三国演义》·第二十一回' }
+      const result = renderCover(target.canvas, config, null)
+      const drawn = target.ctx.fillText.mock.calls.map(([text]) => text)
+      expect(drawn).toContain('曹操夸他')
+      expect(drawn).toContain('刘备却慌了')
+      expect(result.titleSize).toBeGreaterThan(result.subtitleSize * 2)
+      expect(result.bounds!.title.y + result.bounds!.title.height).toBeLessThan(result.bounds!.subtitle.y)
+      expect(result.bounds!.subtitle.y + result.bounds!.subtitle.height).toBeLessThan(size.height * 0.92)
+    }
+  })
   it.each(coverSizes)('exports an embedded cover without text, masks, decorations or cropping at $width × $height', size => {
     const target = canvas()
     const config = { ...newCover('图片里的标题'), ...size, textMode: 'embedded' as const, backgroundAssetId: 'complete', overlayOpacity: 0.85, backgroundZoom: 2, backgroundX: 0 }

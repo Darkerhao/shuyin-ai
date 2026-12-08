@@ -112,7 +112,7 @@ impl AudioDraft {
             || format!("这一期，我们一起读《{book}》。"),
             |chapter| format!("这一期，我们一起读《{book}》中的“{chapter}”。"),
         );
-        include_str!("../../../prompts/audio-template-v7.md")
+        include_str!("../../../prompts/audio-template-v8.md")
             .replace("{{scope_instruction}}", &scope)
             .replace("{{hook}}", self.hook.trim())
             .replace(
@@ -263,6 +263,29 @@ pub(super) fn parse_tags(raw: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn semantic_cover_lines_survive_generation_and_selected_revision() {
+        let mut value = draft();
+        value["coverTitle"] = serde_json::json!("曹操夸他\n刘备却慌了");
+        value["coverSubtitle"] = serde_json::json!("《三国演义》·第二十一回");
+        let generated = serde_json::from_value::<PublishingDraft>(value)
+            .unwrap()
+            .into_content("三国演义", Some("第二十一回 青梅煮酒论英雄"))
+            .unwrap();
+        let original = serde_json::to_value(&generated).unwrap();
+        assert_eq!(original["coverTitle"], "曹操夸他\n刘备却慌了");
+        let revised = super::super::revision::revise(
+            r#"{"coverTitle":"一句英雄\n刘备为何慌"}"#,
+            &generated,
+            &[super::super::revision::PublishingField::CoverTitle],
+            "三国演义",
+            Some("第二十一回 青梅煮酒论英雄"),
+        )
+        .unwrap();
+        let mut expected = original;
+        expected["coverTitle"] = serde_json::json!("一句英雄\n刘备为何慌");
+        assert_eq!(serde_json::to_value(revised).unwrap(), expected);
+    }
     #[test]
     fn full_generation_omits_script_and_rejects_unasked_script() {
         let mut value = draft();

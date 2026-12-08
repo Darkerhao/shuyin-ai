@@ -2497,8 +2497,10 @@ fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
                 assert_eq!(config.title_size, if chapter { 136 } else { 152 });
                 assert_eq!(
                     config.text_color,
-                    if chapter { "#24362f" } else { "#ffe45c" }
+                    if chapter { "#24362f" } else { "#fff4df" }
                 );
+                assert_eq!(config.subtitle_size, if chapter { 40 } else { 42 });
+                assert_eq!(config.overlay_opacity, if chapter { 0.55 } else { 0.4 });
                 assert_eq!(config.font_family, if chapter { "serif" } else { "sans" });
                 assert_eq!(config.align, if chapter { "left" } else { "center" });
             }

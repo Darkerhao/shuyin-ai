@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 创作提示词与封面层级（2026-12-07）
+
+当前入口更新为`publishing-v15`、`publishing-revision-v13`、`audio-template-v8`、`cover-background-v3`、`cover-complete-v3`和`content-check-v6`。沿用原JSON结构、共享音频组装和自动制作流程；整图配色通过独立视觉参考传递，仍以最后的逐字文案清单决定文字。共享`coverTemplates.json`调整新应用样式的副标题、蒙层和黑金标题色，本地渲染对明确换行的主标题按实际字宽缩小字号以保留分行；历史配置结构保持原实现。详见[方案与实现](CONTENT-ATTRACTION-PROMPT-PLAN.md)。
+
 ## 自动制作多套常用配置（2026-12-07）
 
 `AutomationPresets` 管理配置集合，`AutomationSetup` 应用参数并验证当前可用模型；沿用已有制作流程。两个主窗口命令读写 SQLite 设置，单语句原子保存；失败保留编辑，活动任务不变。详见[常用配置](AUTOMATION-PRESETS.md)。
