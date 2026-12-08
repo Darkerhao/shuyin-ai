@@ -355,7 +355,7 @@ describe('M1 projects and materials', () => {
     const desktopActions = wrapper.get('#main-content').findAll('button')
     expect(desktopActions.length).toBeGreaterThan(0)
     expect(desktopActions.every(b => b.element.disabled)).toBe(true)
-    const themeToggle = wrapper.get('button.theme-toggle')
+    const themeToggle = wrapper.get('button.theme-toggle:not(.voice-toggle)')
     expect(themeToggle.attributes()).not.toHaveProperty('disabled')
     await themeToggle.trigger('click'); await flushPromises()
     expect(api.listProjects).not.toHaveBeenCalled()

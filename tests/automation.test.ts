@@ -13,6 +13,9 @@ import { emptyStaticConfig, videoThemes } from '../src/types/video'
 import { douyinCollectionOptions, saveDouyinCollectionOptions } from '../src/services/publishing'
 import { mockResizeObserver, openSelect, chooseSelect } from './ui'
 import { loadAutomationPresets } from '../src/services/automationPresets'
+import { playVoiceReminder } from '../src/services/voiceReminders'
+
+vi.mock('../src/services/voiceReminders', () => ({ playVoiceReminder: vi.fn() }))
 
 vi.mock('../src/services/automationPresets', async importOriginal => ({ ...await importOriginal<typeof import('../src/services/automationPresets')>(), loadAutomationPresets: vi.fn() }))
 
@@ -26,6 +29,42 @@ vi.mock('../src/services/coverRenderer', () => ({ coverPng: vi.fn(), decodeBackg
 const run = (overrides: Partial<AutomationRun> = {}): AutomationRun => ({
   id: 'run1', projectId: 'book1', input: { workflowVersion: 2, title: '原书', author: '作者', selection: { projectId: 'book1', source: { kind: 'asset', assetId: 'source1' }, textProviderId: 'text1', imageProviderId: 'image1', format: 'deep_dive', requestKey: 'request1' } },
   status: 'running', stage: 'landscape_cover', runId: 2, error: '', audioJobId: 'audio1', videoJobId: 'video1', writingTaskId: 'writing1', writingVersionId: 'version1', finalWritingVersionId: null, actualDurationSeconds: null, widescreenTaskId: null, widescreenCoverId: null, durationTaskId: null, contentCheckWarnings: [], contentCheckTaskId: null, landscapeTaskId: 'background1', portraitTaskId: null, landscapeCoverId: null, portraitCoverId: null, publishTaskId: null, createdAt: '', updatedAt: '', ...overrides,
+})
+
+it('announces wrong-notebook intervention once, and again only after the workflow resumes', async () => {
+  const snapshot = async (value: AutomationRun) => {
+    vi.mocked(invoke).mockResolvedValueOnce([value])
+    await automation.refreshAutomation()
+  }
+  await snapshot(run({ stage: 'audio' }))
+  const blocked = run({ stage: 'audio', status: 'waiting_user', error: '[wrong_notebook] 当前标签页不是本任务已记录的笔记本，已停止操作。' })
+  await snapshot(blocked)
+  await snapshot({ ...blocked, updatedAt: 'later' })
+  expect(playVoiceReminder).toHaveBeenCalledExactlyOnceWith('attention')
+  await snapshot(run({ stage: 'audio', runId: 3 }))
+  await snapshot({ ...blocked, runId: 3 })
+  expect(playVoiceReminder).toHaveBeenCalledTimes(2)
+})
+
+it('does not announce historical blocks, manual pauses, cancellations or automatic retries', async () => {
+  for (const value of [
+    run({ status: 'waiting_user', error: '历史错误' }),
+    run({ status: 'running', error: '正在自动切换模型' }),
+    run({ status: 'paused', error: '' }),
+    run({ status: 'cancelled', error: '已停止' }),
+  ]) {
+    vi.mocked(invoke).mockResolvedValueOnce([value])
+    await automation.refreshAutomation()
+  }
+  expect(playVoiceReminder).not.toHaveBeenCalled()
+})
+
+it('announces a workflow paused by an error and ignores repeated snapshots', async () => {
+  automation.automationRuns.value = [run()]
+  vi.mocked(invoke).mockResolvedValue([run({ status: 'paused', error: '封面导出失败' })])
+  await automation.refreshAutomation()
+  await automation.refreshAutomation()
+  expect(playVoiceReminder).toHaveBeenCalledExactlyOnceWith('attention')
 })
 beforeEach(() => {
   mockResizeObserver()

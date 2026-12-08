@@ -1,5 +1,24 @@
 # 流程完成语音提醒验收（2026-11-10）
 
+## 待处理与错误提醒（2026-12-08）
+
+原语音入口仅消费成功完成事件，自动制作卡片的waiting_user错误及统一OperationFeedback未调用播放器，因此截图中的wrong_notebook只有文字。此次复用全局自动制作快照对比和统一反馈watcher，分别播放attention/error离线语音。相同状态不重复，运行代次或错误变化允许再次提醒；首次历史加载、手动暂停／停止自动流程和自动重试说明不提醒。统一反馈只播挂载后的新增错误和警告；语音自身错误以announce=false排除，防止反馈循环。
+
+修改：`src/services/automation.ts`、`voiceReminders.ts`、`src/components/OperationFeedback.vue`、`VoiceReminderToggle.vue`、语音清单及enabled/attention/error WAV；对应automation/notifications/voice-reminders测试与文档。全量回归发现projects测试用`button.theme-toggle`误点语音开关，改为排除voice-toggle，保留原业务断言。
+
+| 实际命令 | 结果 |
+| --- | --- |
+| `npx vitest run tests/automation.test.ts tests/notifications.test.ts`（修复前） | 3项新增触发用例失败，45项通过；复现wrong_notebook及错误提醒缺失 |
+| `powershell.exe -NoProfile -File scripts/generate-voice-reminders.ps1` | 成功生成离线WAV；已有其他片段二进制不变 |
+| `npx vitest run tests/automation.test.ts tests/notifications.test.ts tests/voice-reminders.test.ts` | 66项通过；此后补充静音及新片段队列用例 |
+| `npx vitest run --maxWorkers=4` | 最终41文件、635项通过；首次632通过/3失败，定位并修正主题按钮测试选择器后全量复跑通过 |
+| `npm run lint` | 通过，0警告 |
+| `npm run build` | TypeScript及Vite生产构建通过，新语音已打包；仍有大于500kB分包提示 |
+| `ego-browser nodejs -e "await import('file:///D:/MyWork/project/JIAZI-PROJECT/shuyin-ai/output/voice-attention-20261208/04-check.mjs')"` | 隔离浏览器调用真实refreshAutomation/OperationFeedback/播放器；开启、wrong_notebook、恢复后再受阻、错误共启动4次真实AudioBufferSource；自然结束、重复刷新无新增、关闭停止及关闭后静音通过 |
+| `git diff --check` | 通过 |
+
+浏览器证据位于`output/voice-attention-20261208/result.json`，使用模拟IPC快照和真实WAV/Web Audio，无真实数据库／模型调用。无数据库迁移、依赖、Rust、权限或业务任务推进变化。自动制作切页继续提醒依赖原App全局挂载与原轮询；浏览器本轮未验证最小化或Windows WebView2安装版。独立后台任务若未经过自动制作状态或已挂载的统一反馈，不在本轮提醒覆盖内。尚未构建、安装、提交或发布桌面新版本，需在新桌面构建中最终试听并验收最小化提醒。
+
 ## 播放状态与按钮动效补充（2026-11-10）
 
 根因：原服务只公开开启和错误状态，顶栏只能显示开/关喇叭与固定试听图标，无法反映正在播报。现沿用实际音频节点的启动、结束和停止更新只读播放状态；整轮提醒未结束时保持声波，旧节点迟到结束不清除新播放。开启待命显示喇叭，关闭显示静音，播报显示四条律动声波；试听切换方形停止图标并可停止本轮语音，保持总开关开启。增加短过渡、按压、焦点和减少动态效果样式。

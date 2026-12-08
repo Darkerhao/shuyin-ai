@@ -2,15 +2,25 @@
 import { onBeforeUnmount, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { displayPath } from '@/lib/displayPath'
+import { playVoiceReminder } from '../services/voiceReminders'
 
 const props = withDefaults(defineProps<{
   error?: string
   message?: string
   variant?: 'success' | 'info' | 'warning'
-}>(), { error: '', message: '', variant: 'success' })
+  announce?: boolean
+}>(), { error: '', message: '', variant: 'success', announce: true })
 const emit = defineEmits<{ dismiss: [] }>()
 let errorId: string | number | undefined
 let messageId: string | number | undefined
+
+// Existing messages are rendered silently on mount; only new feedback is spoken.
+watch(() => props.error, value => {
+  if (value && props.announce) playVoiceReminder('error')
+})
+watch(() => [props.message, props.variant] as const, ([message, variant]) => {
+  if (message && variant === 'warning' && props.announce) playVoiceReminder('attention')
+})
 
 watch(() => props.error, value => {
   if (errorId !== undefined) toast.dismiss(errorId)

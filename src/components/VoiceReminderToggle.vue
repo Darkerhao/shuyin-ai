@@ -79,7 +79,10 @@ onBeforeUnmount(() => {
       class="sr-only"
       role="status"
     >{{ playing ? '正在播放语音提醒' : '' }}</span>
-    <OperationFeedback :error="listenerError || error" />
+    <OperationFeedback
+      :error="listenerError || error"
+      :announce="false"
+    />
   </div>
 </template>
 

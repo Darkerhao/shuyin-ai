@@ -70,7 +70,7 @@ export function playVoiceReminder(kind: ReminderKind) {
     nextStart = start + buffer.duration + 0.15
     error.value = ''
   }).catch(() => {
-    if (enabled.value && requestedEpoch === epoch) error.value = '语音提醒未能播放，请点击试听并检查系统音量；任务成果已保留。'
+    if (enabled.value && requestedEpoch === epoch) error.value = '语音提醒未能播放，请点击试听并检查系统音量；具体任务状态请查看原页面。'
   })
 }
 

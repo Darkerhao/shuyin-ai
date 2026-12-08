@@ -5,6 +5,7 @@ import type { AudioSourceInput } from '../types/audio'
 import type { BackgroundMusic, StaticVideoConfig, VideoMode, VideoTheme } from '../types/video'
 import { coverPng, decodeBackground } from './coverRenderer'
 import { readBackground } from './covers'
+import { playVoiceReminder } from './voiceReminders'
 
 export interface AutomationInput {
   backgroundMusic?: BackgroundMusic
@@ -79,7 +80,18 @@ export async function confirmAccount(expected: AutomationAccount) {
 let refreshing: Promise<void> | null = null
 export function refreshAutomation(): Promise<void> {
   if (refreshing) return refreshing
-  refreshing = invoke<AutomationRun[]>('automation_snapshot').then(runs => { automationRuns.value = runs; automationError.value = '' })
+  refreshing = invoke<AutomationRun[]>('automation_snapshot').then(runs => {
+    for (const run of runs) {
+      const previous = automationRuns.value.find(item => item.id === run.id)
+      // Only announce a live transition; loading saved tasks must not replay old problems.
+      const needsAttention = run.status === 'waiting_user' || (run.status === 'paused' && !!run.error)
+      if (previous && needsAttention && (previous.status !== run.status || previous.runId !== run.runId || previous.error !== run.error)) {
+        playVoiceReminder('attention')
+      }
+    }
+    automationRuns.value = runs
+    automationError.value = ''
+  })
     .catch(() => { automationError.value = '自动流程状态读取失败，请稍后刷新。' })
     .finally(() => { refreshing = null })
   return refreshing
