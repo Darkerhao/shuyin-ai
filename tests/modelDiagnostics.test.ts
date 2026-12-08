@@ -11,7 +11,7 @@ function pageResult(page = 1, pageSize = 20, total = 245, runningCount = 0, rete
   const offset = (page - 1) * pageSize
   const rows = Array.from({ length: Math.min(pageSize, total - offset) }, (_, index): api.ModelCall => ({
     id: `call-${offset + index + 1}`, projectId: 'book', title: `第${offset + index + 1}条记录`, taskId: null,
-    model: 'test-model', stage: 'storyboard', status: 'succeeded', startedAt: '2026-11-11T00:00:00Z',
+    providerName: '测试服务', model: 'test-model', stage: 'storyboard', status: 'succeeded', startedAt: '2026-11-11T00:00:00Z',
     elapsedMs: 2500, firstResponseMs: 100, inputTokens: 20, outputTokens: null, totalTokens: null, errorCode: null,
   }))
   return { rows, total, page, pageSize, runningCount, retentionDays }
@@ -53,6 +53,22 @@ it('requests only 20 rows initially and navigates through history beyond the old
   expect(api.modelCalls).toHaveBeenLastCalledWith(12, 20)
   await button(view, '首页').trigger('click'); await flushPromises()
   expect(api.modelCalls).toHaveBeenLastCalledWith(1, 20)
+})
+
+it('distinguishes services using the same model and labels legacy calls without a recorded service', async () => {
+  const result = pageResult(1, 20, 3)
+  result.rows[0]!.providerName = '服务甲'
+  result.rows[1]!.providerName = '服务乙'
+  result.rows[2]!.providerName = null
+  vi.mocked(api.modelCalls).mockResolvedValueOnce(result)
+  const view = await render()
+  expect(view.findAll('th')[1]!.text()).toBe('服务 / 模型 / 阶段')
+  const cells = view.findAll('tbody tr').map(row => row.findAll('td')[1]!)
+  expect(cells.map(cell => cell.get('span.block').text())).toEqual(['服务甲', '服务乙', '未记录'])
+  for (const cell of cells) {
+    expect(cell.get('.diagnostic-model').text()).toBe('test-model')
+    expect(cell.get('.diagnostic-secondary').text()).toBe('分镜生成')
+  }
 })
 
 it('changes page size from the first page and resets the table scroll position', async () => {

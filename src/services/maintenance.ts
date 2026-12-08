@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 export interface BackupRecord { kind: string; path: string; completedAt: string }
 export interface StorageUsage { projectId: string; title: string; bytes: number; reclaimableBytes: number; files: number; blocked: boolean; error: string }
 export interface CachePreview { projectId: string; token: string; bytes: number; files: string[] }
-export interface ModelCall { id: string; projectId: string | null; title: string | null; taskId: string | null; model: string; stage: string; status: string; startedAt: string; elapsedMs: number | null; firstResponseMs: number | null; inputTokens: number | null; outputTokens: number | null; totalTokens: number | null; errorCode: string | null }
+export interface ModelCall { id: string; projectId: string | null; title: string | null; taskId: string | null; providerName: string | null; model: string; stage: string; status: string; startedAt: string; elapsedMs: number | null; firstResponseMs: number | null; inputTokens: number | null; outputTokens: number | null; totalTokens: number | null; errorCode: string | null }
 export interface ModelCallPage { rows: ModelCall[]; total: number; page: number; pageSize: number; runningCount: number; retentionDays: number }
 export const lastBackup = () => invoke<BackupRecord | null>('last_backup')
 export const storageUsage = () => invoke<StorageUsage[]>('storage_usage')

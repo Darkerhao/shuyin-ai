@@ -24,6 +24,7 @@ fn image_request(base_url: String) -> ImageRequest {
     ImageRequest {
         retry_count: 0,
         base_url,
+        provider_name: "测试图片服务".into(),
         model: "configured-image-model".into(),
         key: Some("contract-only-secret".into()),
         prompt: "无字山林".into(),
@@ -40,6 +41,7 @@ async fn call_diagnostics_record_returned_usage_timing_errors_and_cancellation_w
     let (url, thread) = server(200, &body, Duration::from_millis(25));
     let request = TextRequest {
         base_url: url.clone(),
+        provider_name: "测试文本服务".into(),
         model: "diagnostic-model".into(),
         key: Some("PRIVATE_KEY".into()),
         reasoning_effort: None,
@@ -56,6 +58,7 @@ async fn call_diagnostics_record_returned_usage_timing_errors_and_cancellation_w
     assert_eq!(result, "PRIVATE_ANSWER");
     thread.join().unwrap();
     let calls = serde_json::to_value(db.list_model_calls(1, 20).unwrap().rows).unwrap();
+    assert_eq!(calls[0]["providerName"], "测试文本服务");
     assert_eq!(calls[0]["inputTokens"], 12);
     assert_eq!(calls[0]["outputTokens"], 7);
     assert_eq!(calls[0]["totalTokens"], 19);
@@ -404,6 +407,28 @@ async fn text_and_image_retry_real_http_requests_and_record_each_attempt() {
         let requests = server.await.unwrap();
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[0], requests[1]);
+        assert!(!requests[0].contains("provider_name"));
+        let calls = serde_json::to_value(db.list_model_calls(1, 20).unwrap().rows).unwrap();
+        let name = if image {
+            "测试图片服务"
+        } else {
+            "测试文本服务"
+        };
+        assert_eq!(
+            calls
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|call| call["providerName"] == name)
+                .count(),
+            if image {
+                2
+            } else if interrupted_stream {
+                4
+            } else {
+                2
+            }
+        );
         if interrupted_stream {
             assert_eq!(*previews.lock().unwrap(), ["", "partial", "", "recovered"]);
         }
@@ -483,6 +508,7 @@ fn reply_server(
 fn request(base_url: String) -> TextRequest {
     TextRequest {
         base_url,
+        provider_name: "测试文本服务".into(),
         model: "test-model".into(),
         reasoning_effort: None,
         retry_count: 0,

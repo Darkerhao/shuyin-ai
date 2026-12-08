@@ -12,6 +12,7 @@ pub struct ModelCall {
     project_id: Option<String>,
     title: Option<String>,
     task_id: Option<String>,
+    provider_name: Option<String>,
     model: String,
     stage: String,
     status: String,
@@ -78,10 +79,11 @@ impl Database {
         task: Option<&str>,
         model: &str,
         stage: &str,
+        provider_name: &str,
     ) -> Result<String, String> {
         self.with_connection(|c|{
             let id=new_id(c)?;
-            c.execute(&format!("INSERT INTO model_calls(id,project_id,task_id,model,stage,status,started_at) VALUES(?1,COALESCE((SELECT project_id FROM ai_tasks WHERE id=?2),(SELECT project_id FROM video_jobs WHERE id=?2)),?2,?3,?4,'running',{NOW})"),params![id,task,model,stage]).map_err(|e|e.to_string())?;
+            c.execute(&format!("INSERT INTO model_calls(id,project_id,task_id,model,stage,status,started_at,provider_name) VALUES(?1,COALESCE((SELECT project_id FROM ai_tasks WHERE id=?2),(SELECT project_id FROM video_jobs WHERE id=?2)),?2,?3,?4,'running',{NOW},?5)"),params![id,task,model,stage,provider_name]).map_err(|e|e.to_string())?;
             Ok(id)
         })
     }
@@ -115,7 +117,7 @@ impl Database {
             let page = u64::from(page).min(total.div_ceil(u64::from(page_size)).max(1));
             let mut query = connection.prepare(
                 "SELECT m.id,m.project_id,p.title,m.task_id,m.model,m.stage,m.status,m.started_at,
-                        m.elapsed_ms,m.first_response_ms,m.input_tokens,m.output_tokens,m.total_tokens,m.error_code
+                        m.elapsed_ms,m.first_response_ms,m.input_tokens,m.output_tokens,m.total_tokens,m.error_code,m.provider_name
                  FROM model_calls m LEFT JOIN book_projects p ON p.id=m.project_id
                  ORDER BY m.started_at DESC,m.id DESC LIMIT ?1 OFFSET ?2",
             ).map_err(|error| error.to_string())?;
@@ -127,6 +129,7 @@ impl Database {
                         status: row.get(6)?, started_at: row.get(7)?, elapsed_ms: row.get(8)?,
                         first_response_ms: row.get(9)?, input_tokens: row.get(10)?,
                         output_tokens: row.get(11)?, total_tokens: row.get(12)?, error_code: row.get(13)?,
+                        provider_name: row.get(14)?,
                     })
                 })
                 .map_err(|error| error.to_string())?
@@ -398,6 +401,92 @@ mod tests {
     }
 
     #[test]
+    fn diagnostics_provider_names_survive_config_changes_migration_restart_and_backup() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("database.sqlite3");
+        let connection = Connection::open(&path).unwrap();
+        for sql in super::super::MIGRATIONS.iter().take(27) {
+            connection.execute_batch(sql).unwrap();
+        }
+        connection.pragma_update(None, "user_version", 27).unwrap();
+        connection.execute("INSERT INTO model_calls(id,model,stage,status,started_at) VALUES('old-call','model','writing','succeeded','2026-01-01T00:00:00.000Z')", []).unwrap();
+        drop(connection);
+        let database = Database::open(path.clone());
+        assert!(database.list_model_calls(1, 20).unwrap().rows[0]
+            .provider_name
+            .is_none());
+
+        let vault = super::super::m2_tests::Vault::default();
+        let mut input = super::super::m2_tests::model();
+        input.name = "原服务".into();
+        let config = database
+            .save_provider(None, input, None, &vault)
+            .unwrap()
+            .provider;
+        let first = database
+            .begin_model_call(
+                None,
+                &config.input.model_name,
+                "connection_test",
+                &config.input.name,
+            )
+            .unwrap();
+        database
+            .finish_model_call(&first, "succeeded", 100, &Default::default(), None)
+            .unwrap();
+        let mut renamed = config.input;
+        renamed.name = "新服务".into();
+        let config = database
+            .save_provider(Some(&config.id), renamed, None, &vault)
+            .unwrap()
+            .provider;
+        let second = database
+            .begin_model_call(
+                None,
+                &config.input.model_name,
+                "connection_test",
+                &config.input.name,
+            )
+            .unwrap();
+        database
+            .finish_model_call(&second, "succeeded", 100, &Default::default(), None)
+            .unwrap();
+        database.delete_provider(&config.id, &vault).unwrap();
+        let backup = database
+            .create_backup(directory.path().to_str().unwrap())
+            .unwrap();
+        database.clear_model_calls(true).unwrap();
+        database.restore_backup(&backup).unwrap();
+        drop(database);
+
+        let database = Database::open(path);
+        let rows = database.list_model_calls(1, 20).unwrap().rows;
+        assert_eq!(rows.len(), 3);
+        assert_eq!(
+            rows.iter()
+                .find(|row| row.id == first)
+                .unwrap()
+                .provider_name
+                .as_deref(),
+            Some("原服务")
+        );
+        assert_eq!(
+            rows.iter()
+                .find(|row| row.id == second)
+                .unwrap()
+                .provider_name
+                .as_deref(),
+            Some("新服务")
+        );
+        assert!(rows
+            .iter()
+            .find(|row| row.id == "old-call")
+            .unwrap()
+            .provider_name
+            .is_none());
+    }
+
+    #[test]
     fn diagnostics_v24_migration_preserves_history_and_indexes_both_sort_columns() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("database.sqlite3");
@@ -438,7 +527,7 @@ mod tests {
         let db = Database::open(path.clone());
         assert!(db.list_model_calls(1, 20).unwrap().rows.is_empty());
         let id = db
-            .begin_model_call(None, "model", "connection_test")
+            .begin_model_call(None, "model", "connection_test", "测试服务")
             .unwrap();
         let backup = db.create_backup(dir.path().to_str().unwrap()).unwrap();
         db.finish_model_call(
@@ -452,6 +541,7 @@ mod tests {
         db.restore_backup(&backup).unwrap();
         let rows = serde_json::to_value(db.list_model_calls(1, 20).unwrap().rows).unwrap();
         assert_eq!(rows[0]["status"], "interrupted");
+        assert_eq!(rows[0]["providerName"], "测试服务");
         assert!(rows[0]["elapsedMs"].is_null());
         drop(db);
         let db = Database::open(path);

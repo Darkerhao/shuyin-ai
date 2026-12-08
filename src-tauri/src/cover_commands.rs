@@ -55,6 +55,7 @@ pub(crate) async fn execute_image_task(
         let request = ImageRequest {
             key: provider_key(&prepared.provider, vault)?,
             base_url: crate::ai::normalize_base_url(&prepared.provider.input.base_url).map_err(|e|AiError::new("configuration", &e))?,
+            provider_name: prepared.provider.input.name,
             model: prepared.provider.input.model_name,
             retry_count: prepared.provider.input.retry_count,
             prompt: prepared.prompt,

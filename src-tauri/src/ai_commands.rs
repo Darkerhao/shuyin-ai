@@ -94,6 +94,7 @@ pub(crate) fn request(
     Ok(TextRequest {
         base_url: crate::ai::normalize_base_url(&config.input.base_url)
             .map_err(|s| AiError::new("configuration", &s))?,
+        provider_name: config.input.name,
         model: config.input.model_name,
         reasoning_effort: config.input.reasoning_effort,
         retry_count: config.input.retry_count,
