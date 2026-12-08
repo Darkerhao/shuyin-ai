@@ -3,8 +3,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{ImageFormat, ImageReader, Limits};
 use std::{future::Future, io::Cursor, pin::Pin, time::Duration};
 
-pub const PROMPT_VERSION: &str = "cover-background-v2";
-pub const SYSTEM_PROMPT: &str = include_str!("../../../prompts/cover-background-v2.md");
+pub const PROMPT_VERSION: &str = "cover-background-v3";
+pub const SYSTEM_PROMPT: &str = include_str!("../../../prompts/cover-background-v3.md");
 pub const TIMEOUT: Duration = Duration::from_secs(180);
 pub const MAX_IMAGE_BYTES: usize = 15 * 1024 * 1024;
 

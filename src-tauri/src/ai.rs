@@ -9,8 +9,8 @@ pub(crate) mod preview;
 pub mod publishing;
 pub mod revision;
 mod stream;
-pub const PROMPT_VERSION: &str = "publishing-v14";
-pub const SYSTEM_PROMPT: &str = include_str!("../../prompts/publishing-v14.md");
+pub const PROMPT_VERSION: &str = "publishing-v15";
+pub const SYSTEM_PROMPT: &str = include_str!("../../prompts/publishing-v15.md");
 pub const TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

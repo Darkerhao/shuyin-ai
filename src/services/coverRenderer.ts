@@ -22,8 +22,10 @@ export function wrapText(text: string, width: number, measure: (line: string) =>
   return lines
 }
 
-function fitText(ctx: Context, text: string, family: string, requestedSize: number, width: number, height: number, weight: number) {
+function fitText(ctx: Context, text: string, family: string, requestedSize: number, width: number, height: number, weight: number, preserveLineBreaks = false) {
   if (!text.trim()) return { lines: [], size: requestedSize, lineHeight: 0, height: 0 }
+  const paragraphCount = text.replace(/\r\n?/g, '\n').split('\n').length
+  const lineLimit = preserveLineBreaks && paragraphCount > 1 ? paragraphCount : Infinity
   for (let size = requestedSize; size >= 20; size--) {
     ctx.font = `${weight} ${size}px ${family}`
     const lines = wrapText(text, width, line => {
@@ -31,7 +33,7 @@ function fitText(ctx: Context, text: string, family: string, requestedSize: numb
       return Math.max(metrics.width, metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight)
     })
     const lineHeight = size * 1.45
-    if (lines.length * lineHeight <= height) return { lines, size, lineHeight, height: lines.length * lineHeight }
+    if (lines.length <= lineLimit && lines.length * lineHeight <= height) return { lines, size, lineHeight, height: lines.length * lineHeight }
   }
   throw new Error('文字过多，已超出安全区域。请减少文字或手动调整换行。')
 }
@@ -84,7 +86,7 @@ export function renderCover(canvas: globalThis.HTMLCanvasElement, config: CoverC
   if (!config.title.trim()) throw new Error('请填写封面主标题。')
   const family = coverFonts[config.fontFamily]
   const padding = width * 0.09; const textWidth = width - padding * 2
-  const title = fitText(ctx, config.title, family, config.titleSize, textWidth, height * 0.42, 700)
+  const title = fitText(ctx, config.title, family, config.titleSize, textWidth, height * 0.42, 700, true)
   const subtitle = fitText(ctx, config.subtitle, family, config.subtitleSize, textWidth, height * 0.18, 400)
   const brand = fitText(ctx, config.brand, family, 32, textWidth, height * 0.09, 400)
   const gap = subtitle.lines.length ? 32 : 0

@@ -4,8 +4,8 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const PROMPT_VERSION: &str = "publishing-revision-v12";
-pub const SYSTEM_PROMPT: &str = include_str!("../../../prompts/publishing-revision-v12.md");
+pub const PROMPT_VERSION: &str = "publishing-revision-v13";
+pub const SYSTEM_PROMPT: &str = include_str!("../../../prompts/publishing-revision-v13.md");
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

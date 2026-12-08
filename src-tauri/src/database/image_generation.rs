@@ -37,8 +37,8 @@ pub struct PreparedImage {
 }
 pub const VIDEO_PROMPT_VERSION: &str = "video-illustration-v1";
 const VIDEO_PROMPT: &str = include_str!("../../../prompts/video-illustration-v1.md");
-const COMPLETE_PROMPT_VERSION: &str = "cover-complete-v2";
-const COMPLETE_PROMPT: &str = include_str!("../../../prompts/cover-complete-v2.md");
+const COMPLETE_PROMPT_VERSION: &str = "cover-complete-v3";
+const COMPLETE_PROMPT: &str = include_str!("../../../prompts/cover-complete-v3.md");
 
 impl Database {
     pub fn start_cover_generation(&self, input: ImageGenerationInput) -> Result<String, String> {

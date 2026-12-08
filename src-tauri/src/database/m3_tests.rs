@@ -84,7 +84,7 @@ fn complete_cover_finishes_with_required_lettering_after_legacy_visual_reference
         "水墨田野，暖色光线。只生成无字背景，不生成汉字、标题、标志；主副标题由后期排版添加。";
     for (width, height) in [(1440, 1080), (1080, 1440), (1920, 1080)] {
         let text = CoverText {
-            title: "轮回几世，何时放下".into(),
+            title: "轮回几世\n何时放下".into(),
             subtitle: "《生死疲劳》里的人间执念".into(),
             brand: "甲子 · 读书".into(),
         };
@@ -123,7 +123,7 @@ fn complete_cover_finishes_with_required_lettering_after_legacy_visual_reference
                     |row| row.get(0),
                 )
                 .unwrap();
-            assert_eq!(version, "cover-complete-v2");
+            assert_eq!(version, "cover-complete-v3");
             Ok(())
         })
         .unwrap();
@@ -178,7 +178,7 @@ fn complete_cover_freezes_text_prompt_and_restores_embedded_export() {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(version, "cover-complete-v2");
+        assert_eq!(version, "cover-complete-v3");
         Ok(())
     })
     .unwrap();

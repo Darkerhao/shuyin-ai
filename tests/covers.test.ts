@@ -318,11 +318,11 @@ describe('M3 cover workflow', () => {
     const slider = wrapper.get('[role=slider]')
     expect(slider.attributes('aria-label')).toBe('底色蒙层')
     await slider.trigger('keydown', { key: 'ArrowRight' })
-    expect(slider.attributes('aria-valuenow')).toBe('0.8')
+    expect(slider.attributes('aria-valuenow')).toBe('0.45')
     let finish!: (value: CoverVersion) => void
     vi.mocked(api.saveCover).mockReturnValue(new Promise(resolve => { finish = resolve }))
     await wrapper.get('#cover-edit-form').trigger('submit'); await flushPromises()
-    expect(api.saveCover).toHaveBeenCalledWith('p1', expect.objectContaining({ overlayOpacity: 0.8 }), null, null)
+    expect(api.saveCover).toHaveBeenCalledWith('p1', expect.objectContaining({ overlayOpacity: 0.45 }), null, null)
     expect(wrapper.get('#cover-background').element.matches(':disabled')).toBe(true)
     expect(wrapper.get('button[aria-label="深林"]').element.matches(':disabled')).toBe(true)
     expect(slider.attributes('data-disabled')).toBeDefined()

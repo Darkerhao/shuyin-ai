@@ -1,5 +1,9 @@
 # 书引 AI 开发计划与验收标准
 
+## 创作提示词与封面优化（2026-12-07）
+
+已切换六套新版提示词，统一具体文案、封面主体／配色与音频推进规则，并调整共享封面样式。前端相关230项、Rust371项通过（3项原有忽略）；lint、TypeScript／生产构建、fmt／Clippy通过。无数据库迁移或依赖变更，未调用真实模型、生成音频或制作安装包，实际点击／留存效果待发布验证。业务影响为fix／patch，不手动升版本。详情见[实现与验证](CONTENT-ATTRACTION-PROMPT-PLAN.md)。
+
 ## macOS 音乐权限测试编译修复（2026-12-07）
 
 `music_permissions.rs` 的两次 `generate_context!()` 在 macOS 生成重复 `_EMBED_INFO_PLIST` 符号。已收敛为单一构造函数，保留两项独立权限测试和全部断言；无业务、数据库或依赖变更，按 fix/patch 处理。锁定依赖的最小复现完成失败／通过对照；Windows `npm run check:rust` 通过，`npm run test:rust` 共 372 项通过、3 项既有忽略。macOS 双架构原生构建待包含修复的新 CI 验证，尚未提交或发布。详见[背景音乐验证](VIDEO-BACKGROUND-MUSIC.md)。
