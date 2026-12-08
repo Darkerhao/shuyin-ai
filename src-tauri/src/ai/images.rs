@@ -44,6 +44,7 @@ pub(crate) fn test_webp() -> Vec<u8> {
 #[derive(Clone)]
 pub struct ImageRequest {
     pub base_url: String,
+    pub provider_name: String,
     pub model: String,
     pub retry_count: u8,
     pub key: Option<String>,
@@ -100,7 +101,11 @@ impl ImageProvider for OpenAiCompatible<'_> {
 
 impl OpenAiCompatible<'_> {
     async fn generate_image_once(&self, request: ImageRequest) -> Result<Vec<u8>, AiError> {
-        let mut log = super::diagnostics::Call::start(self.diagnostics.as_ref(), &request.model)?;
+        let mut log = super::diagnostics::Call::start(
+            self.diagnostics.as_ref(),
+            &request.model,
+            &request.provider_name,
+        )?;
         let result=async {
             let size = format!("{}x{}", request.width, request.height);
             let data = self.post_json(&request.base_url, "images/generations", request.key,

@@ -1093,6 +1093,7 @@ mod tests {
         assert_eq!(db.video_job(&job.id).unwrap().stage, "proofreading");
         let request = TextRequest {
             base_url: "http://localhost/v1".into(),
+            provider_name: "测试文本服务".into(),
             model: "selected-model".into(),
             reasoning_effort: Some("high".into()),
             retry_count: 0,

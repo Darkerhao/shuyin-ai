@@ -29,7 +29,7 @@ vi.mock('../src/services/projects', async (original) => ({
 }))
 const saved: Project = { ...emptyProject(), id: 'p1', title: '活着', author: '余华', workspacePath: 'D:/books/p1', createdAt: '2026-10-23T00:00:00Z', updatedAt: '2026-10-23T00:00:00Z', archivedAt: null }
 const asset: Asset = { id: 'a1', projectId: 'p1', assetType: 'video', filePath: 'D:/视频.mp4', originalName: '视频.mp4', fileSize: 1000, modifiedAt: 1, existsStatus: 'missing', createdAt: saved.createdAt }
-const diagnostic: maintenance.ModelCall = { id: 'call-1', projectId: 'p1', title: '活着', taskId: null, model: 'test-model', stage: 'writing', status: 'succeeded', startedAt: saved.createdAt, elapsedMs: 1000, firstResponseMs: 100, inputTokens: 20, outputTokens: 10, totalTokens: 30, errorCode: null }
+const diagnostic: maintenance.ModelCall = { id: 'call-1', projectId: 'p1', title: '活着', taskId: null, providerName: '测试服务', model: 'test-model', stage: 'writing', status: 'succeeded', startedAt: saved.createdAt, elapsedMs: 1000, firstResponseMs: 100, inputTokens: 20, outputTokens: 10, totalTokens: 30, errorCode: null }
 const wrappers: ReturnType<typeof mount>[] = []
 async function render(path: string, { pendingNavigation = false } = {}) {
   const router = createRouter({ history: createMemoryHistory(), routes: [

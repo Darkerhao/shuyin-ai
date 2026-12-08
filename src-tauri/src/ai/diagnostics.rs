@@ -22,11 +22,15 @@ pub struct Call<'a> {
     finished: bool,
 }
 impl<'a> Call<'a> {
-    pub fn start(context: Option<&Context<'a>>, model: &str) -> Result<Self, AiError> {
+    pub fn start(
+        context: Option<&Context<'a>>,
+        model: &str,
+        provider_name: &str,
+    ) -> Result<Self, AiError> {
         let id = context
             .map(|ctx| {
                 ctx.database
-                    .begin_model_call(ctx.task.as_deref(), model, &ctx.stage)
+                    .begin_model_call(ctx.task.as_deref(), model, &ctx.stage, provider_name)
             })
             .transpose()
             .map_err(AiError::database)?;

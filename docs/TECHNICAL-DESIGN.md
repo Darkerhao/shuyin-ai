@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 模型调用诊断服务名称（2026-12-08）
+
+文本与图片请求从所选 Provider 配置携带 `provider_name`，统一诊断在请求开始时存入 `model_calls`，包括每次重试及连接测试。名称只用于本地诊断，不加入发给模型的请求正文；分页返回 `providerName`，UI 与模型、阶段同列显示。旧记录保持未知，不通过当前配置或同名模型推断历史服务。
+
 ## 创作提示词与封面层级（2026-12-07）
 
 当前入口更新为`publishing-v15`、`publishing-revision-v13`、`audio-template-v8`、`cover-background-v3`、`cover-complete-v3`和`content-check-v6`。沿用原JSON结构、共享音频组装和自动制作流程；整图配色通过独立视觉参考传递，仍以最后的逐字文案清单决定文字。共享`coverTemplates.json`调整新应用样式的副标题、蒙层和黑金标题色，本地渲染对明确换行的主标题按实际字宽缩小字号以保留分行；历史配置结构保持原实现。详见[方案与实现](CONTENT-ATTRACTION-PROMPT-PLAN.md)。

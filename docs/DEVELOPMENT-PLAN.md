@@ -1,5 +1,13 @@
 # 书引 AI 开发计划与验收标准
 
+## 模型调用诊断服务名称（2026-12-08）
+
+已在原诊断表格的“服务 / 模型 / 阶段”列显示服务名称，文本、图片、连接测试和每次重试复用统一请求诊断。迁移 v28 为旧记录保留 NULL，新请求记录所选服务名称快照；修改或删除配置、备份恢复及重启不改变历史名称。旧数据没有名称时显示“未记录”。需求、技术设计、数据库及用户指南已同步。
+
+实际验证：`npm run build`（含 TypeScript 检查）、`npm run lint`、`npx vitest run tests/modelDiagnostics.test.ts tests/maintenance.test.ts tests/projects.test.ts --maxWorkers=2` 均通过，前端相关测试 59 项通过。执行 `. ./.tools/env.ps1` 后，`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --quiet`（372 通过、3 项原有忽略）、`cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` 均通过；`git diff --check` 通过。
+
+首次 Rust 全量测试发现 4 项旧备份夹具未移除 v28 新列；已补齐旧版结构并复跑通过，保留原备份结构校验。构建仍有 bundle 大小提示，Rust 增量缓存目录有访问提示，均未阻断检查。验证使用测试数据库，未操作正式数据库、调用真实供应商或制作安装包；桌面视觉验收需使用包含本次改动的新构建。本次为兼容展示增强，不手工修改版本或提交发布。
+
 ## 创作提示词与封面优化（2026-12-07）
 
 已切换六套新版提示词，统一具体文案、封面主体／配色与音频推进规则，并调整共享封面样式。前端相关230项、Rust371项通过（3项原有忽略）；lint、TypeScript／生产构建、fmt／Clippy通过。无数据库迁移或依赖变更，未调用真实模型、生成音频或制作安装包，实际点击／留存效果待发布验证。业务影响为fix／patch，不手动升版本。详情见[实现与验证](CONTENT-ATTRACTION-PROMPT-PLAN.md)。

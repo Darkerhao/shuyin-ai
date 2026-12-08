@@ -156,6 +156,7 @@ pub fn normalize_base_url(value: &str) -> Result<String, String> {
 #[derive(Clone)]
 pub struct TextRequest {
     pub base_url: String,
+    pub provider_name: String,
     pub model: String,
     pub reasoning_effort: Option<String>,
     pub retry_count: u8,
@@ -270,7 +271,11 @@ where
 
 impl OpenAiCompatible<'_> {
     async fn generate_once(&self, request: TextRequest) -> Result<String, AiError> {
-        let mut log = diagnostics::Call::start(self.diagnostics.as_ref(), &request.model)?;
+        let mut log = diagnostics::Call::start(
+            self.diagnostics.as_ref(),
+            &request.model,
+            &request.provider_name,
+        )?;
         let result = async {
             let mut body = serde_json::json!({"model":request.model,"messages":[
                 {"role":"system","content":request.system}, {"role":"user","content":request.user}

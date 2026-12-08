@@ -190,7 +190,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearInterval(timer) })
             <th scope="col">
               时间 / 书籍
             </th><th scope="col">
-              模型 / 阶段
+              服务 / 模型 / 阶段
             </th><th scope="col">
               结果
             </th><th scope="col">
@@ -209,6 +209,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearInterval(timer) })
             <td class="p-3">
               {{ new Date(row.startedAt).toLocaleString() }}<span class="diagnostic-secondary">{{ row.title || '模型连接检查' }}</span>
             </td><td class="p-3 break-all">
+              <span class="block">{{ row.providerName ?? '未记录' }}</span>
               <strong class="diagnostic-model">{{ row.model }}</strong><span class="diagnostic-secondary">{{ stages[row.stage] || row.stage }}</span>
             </td><td class="p-3">
               <span

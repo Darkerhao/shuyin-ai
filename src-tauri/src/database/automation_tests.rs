@@ -1703,7 +1703,7 @@ fn freeze_model_call_index(connection: &Connection) {
 
 fn freeze_chapter_schema(connection: &Connection) {
     connection
-        .execute_batch("ALTER TABLE model_providers DROP COLUMN retry_count;")
+        .execute_batch("ALTER TABLE model_providers DROP COLUMN retry_count; ALTER TABLE model_calls DROP COLUMN provider_name;")
         .unwrap();
     // Historical fixtures must also restore the pre-v26 editor constraint exactly.
     let expected = Connection::open_in_memory().unwrap();
