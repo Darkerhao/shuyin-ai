@@ -84,6 +84,25 @@ it('stops both playing and scheduled audio immediately when disabled', async () 
   expect(sources).toHaveLength(2)
 })
 
+it('queues offline error and attention speech and drops alerts received while muted', async () => {
+  service.playVoiceReminder('attention')
+  service.playVoiceReminder('error')
+  await flushPromises()
+  expect(fetch).not.toHaveBeenCalled()
+  service.setVoiceReminders(true)
+  await flushPromises()
+  expect(sources).toHaveLength(1)
+  service.playVoiceReminder('attention')
+  service.playVoiceReminder('error')
+  await flushPromises()
+  expect(vi.mocked(fetch).mock.calls.map(call => String(call[0]))).toEqual([
+    expect.stringContaining('enabled.wav'), expect.stringContaining('attention.wav'), expect.stringContaining('error.wav'),
+  ])
+  expect(sources[2]!.start.mock.calls[0]![0]).toBeCloseTo(16.3)
+  service.setVoiceReminders(false)
+  expect(sources.every(source => source.stop.mock.calls.length === 1)).toBe(true)
+})
+
 it('exposes playback only after audio starts and clears it when the entire queue ends', async () => {
   expect(service.voiceReminders.playing.value).toBe(false)
   service.setVoiceReminders(true)
@@ -171,7 +190,7 @@ it('reports unavailable audio without rejecting the completion or blocking later
   vi.mocked(fetch).mockRejectedValueOnce(new Error('file unavailable'))
   expect(() => service.receiveWorkflowCompletion({ id: 'missing', kind: 'preview' })).not.toThrow()
   await flushPromises()
-  expect(service.voiceReminders.error.value).toContain('任务成果已保留')
+  expect(service.voiceReminders.error.value).toContain('具体任务状态请查看原页面')
   service.receiveWorkflowCompletion({ id: 'next', kind: 'video' })
   await flushPromises()
   expect(sources).toHaveLength(2)

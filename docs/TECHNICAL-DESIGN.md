@@ -210,6 +210,8 @@ CoversPage保持单份三尺寸编辑状态和原Canvas渲染，仅改变外部�
 
 ## 全局语音提醒（2026-11-10）
 
+2026-12-08扩展：`refreshAutomation`复用原全局1.5秒同步，在替换`automationRuns`前按ID比较前后状态、runId及error。已有流程进入waiting_user或带error的paused才播放attention；首次读取和相同快照不播。不新增轮询、状态副本或数据库事件。`OperationFeedback`以非immediate watcher播报新的error和warning，`VoiceReminderToggle`通过announce=false排除自身错误。两类提醒共用原开关、Web Audio串行队列、停止及代次隔离；新增attention/error离线WAV，并更新开启语音。此覆盖针对自动制作全局状态和已挂载的统一反馈；独立后台任务没有通过这两条通路报告的异常仍需对应任务页查看。
+
 Rust `completion.rs`向主窗口发送`workflow-completed`，载荷只含完成类型和任务/版本标识。通知放在原执行器成功写入结果之后，手动与自动文本/图片任务共用入口；音频归档、字幕/分镜/试片/视频、三尺寸封面导出、内容校核及发布流程按各自真实完成点触发。视频使用任务ID与运行代次，封面使用版本ID，抖音只在会话首次进入review时提示最终人工发布。错误或事件发送失败不会改写任务成果，不增加第二套业务状态或轮询。
 
 评审修正：发布任务包以本次实际导出目录作为完成标识，同一发布任务再次导出仍能提醒；新下载归档与缓存重试归档共用`AudioAutomation::audio_completed`。分镜/试片完成必须先让`end_video_job`原子UPDATE确实影响一行，取消、过期代次或重复完成返回错误，不再发送成功通知。

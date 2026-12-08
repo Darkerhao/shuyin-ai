@@ -2,8 +2,33 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { toast } from 'vue-sonner'
 import OperationFeedback from '../src/components/OperationFeedback.vue'
+import { playVoiceReminder } from '../src/services/voiceReminders'
 
-afterEach(() => { vi.restoreAllMocks() })
+vi.mock('../src/services/voiceReminders', () => ({ playVoiceReminder: vi.fn() }))
+
+afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks() })
+
+it('speaks new errors and actionable warnings, but not initial history or ordinary messages', async () => {
+  const wrapper = mount(OperationFeedback, { props: { error: '历史错误' } })
+  expect(playVoiceReminder).not.toHaveBeenCalled()
+  await wrapper.setProps({ error: '导出失败' })
+  await wrapper.setProps({ error: '导出失败' })
+  expect(playVoiceReminder).toHaveBeenCalledExactlyOnceWith('error')
+  await wrapper.setProps({ error: '', message: '保存成功' })
+  await wrapper.setProps({ message: '请核对账号', variant: 'warning' })
+  expect(playVoiceReminder).toHaveBeenLastCalledWith('attention')
+  expect(playVoiceReminder).toHaveBeenCalledTimes(2)
+  await wrapper.setProps({ error: '导出失败' })
+  expect(playVoiceReminder).toHaveBeenCalledTimes(3)
+  wrapper.unmount()
+})
+
+it('never tries to speak failures of the voice reminder itself', async () => {
+  const wrapper = mount(OperationFeedback, { props: { announce: false } })
+  await wrapper.setProps({ error: '语音提醒未能播放' })
+  expect(playVoiceReminder).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
 
 describe('unified operation notifications', () => {
   it('displays readable drive and network paths without changing notification props', () => {
