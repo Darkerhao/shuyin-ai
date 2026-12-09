@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 封面样式目录统一校验（2026-12-09）
+
+新增 `signal` 醒目黄预设。TypeScript `templateId` 从共享 JSON 的键推导，Rust `CoverConfig::validate` 通过既有 `template_style` 校验模板，删除重复白名单。UI、个人样式、自动制作与三比例导出沿用原链路，无迁移或依赖变更。详见[样式设计与验证](AUTOMATION-COVER-STYLE.md)。
+
 ## 模型调用诊断服务名称（2026-12-08）
 
 文本与图片请求从所选 Provider 配置携带 `provider_name`，统一诊断在请求开始时存入 `model_calls`，包括每次重试及连接测试。名称只用于本地诊断，不加入发给模型的请求正文；分页返回 `providerName`，UI 与模型、阶段同列显示。旧记录保持未知，不通过当前配置或同名模型推断历史服务。

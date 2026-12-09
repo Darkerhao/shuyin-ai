@@ -2396,11 +2396,15 @@ fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
     ] {
         let (_dir, db, run) =
             transcript_fixture_with_mode(chapter, detailed_ink, mode.clone(), video_mode);
-        let template = (mode == Overlay && video_mode == "static").then_some(if chapter {
-            "classic"
+        let template = if mode != Overlay {
+            None
+        } else if video_mode == "static" {
+            Some(if chapter { "classic" } else { "spotlight" })
+        } else if detailed_ink {
+            Some("signal")
         } else {
-            "spotlight"
-        });
+            None
+        };
         if let Some(template) = template {
             db.with_connection(|c| {
                 c.execute("UPDATE automation_runs SET input_json=json_set(input_json,'$.selection.coverTemplateId',?1) WHERE id=?2", rusqlite::params![template, run.id]).map_err(|e| e.to_string())?;
@@ -2494,15 +2498,11 @@ fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
             assert_eq!((config.width, config.height), (step.width, step.height));
             if let Some(template) = template {
                 assert_eq!(config.template_id, template);
-                assert_eq!(config.title_size, if chapter { 136 } else { 152 });
-                assert_eq!(
-                    config.text_color,
-                    if chapter { "#24362f" } else { "#fff4df" }
-                );
-                assert_eq!(config.subtitle_size, if chapter { 40 } else { 42 });
-                assert_eq!(config.overlay_opacity, if chapter { 0.55 } else { 0.4 });
-                assert_eq!(config.font_family, if chapter { "serif" } else { "sans" });
-                assert_eq!(config.align, if chapter { "left" } else { "center" });
+                let expected = covers::template_style(template).unwrap();
+                let actual = serde_json::to_value(&config).unwrap();
+                for (field, value) in expected.as_object().unwrap() {
+                    assert_eq!(&actual[field], value, "{template}.{field}");
+                }
             }
             assert!(db
                 .save_bound_cover_version(

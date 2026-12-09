@@ -36,14 +36,30 @@
     "description": "强烈反差 · 悬念提问",
     "style": {
       "backgroundColor": "#141414",
-      "textColor": "#fff4df",
-      "subtitleColor": "#d8c9a8",
+      "textColor": "#ffe45c",
+      "subtitleColor": "#ffffff",
       "accentColor": "#ff7547",
       "titleSize": 152,
       "subtitleSize": 42,
       "overlayOpacity": 0.4,
       "fontFamily": "sans",
       "align": "center",
+      "position": "center"
+    }
+  },
+  "signal": {
+    "label": "醒目黄",
+    "description": "明亮反差 · 问题聚焦",
+    "style": {
+      "backgroundColor": "#ffe234",
+      "textColor": "#14213d",
+      "subtitleColor": "#303b50",
+      "accentColor": "#851f1a",
+      "titleSize": 156,
+      "subtitleSize": 42,
+      "overlayOpacity": 0.8,
+      "fontFamily": "sans",
+      "align": "left",
       "position": "center"
     }
   },

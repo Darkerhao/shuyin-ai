@@ -2,7 +2,7 @@ import templates from "./coverTemplates.json"
 
 export interface CoverConfig {
   schemaVersion: 1
-  templateId: 'classic' | 'night' | 'spotlight' | 'ember' | 'ocean'
+  templateId: keyof typeof templates
   width: number
   height: number
   title: string
