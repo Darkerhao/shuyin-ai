@@ -1204,10 +1204,7 @@ fn automation_frontloaded_freezes_notes_and_saves_creation_when_paused() {
     let user: serde_json::Value = serde_json::from_str(&prepared.user).unwrap();
     assert_eq!(user["book"]["sourceNotes"], "原始资料");
     assert!(user.get("durationLimits").is_none());
-    assert_eq!(
-        user["audio"],
-        serde_json::json!({"seriesName":"读懂一本书"})
-    );
+    assert!(user.get("audio").is_none(), "生成输入不应注入固定系列名");
     assert_eq!(database.automation_ai_result(&id).unwrap().0, "running");
     database.control_automation(&run.id, "pause").unwrap();
     database

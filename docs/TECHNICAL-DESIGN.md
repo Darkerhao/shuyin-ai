@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 发布正文作品指向修复（2026-12-09）
+
+prepare_generation 删除固定 audio.seriesName 输入，书名和章节仍取原来源快照。一键生成／按项调整／后置校核入口切换为 publishing-v16／publishing-revision-v14／content-check-v7；沿用原解析、字段选择、版本保存及自动流程，不新增后处理替换或数据库迁移。详见[修复与验证](PUBLISHING-SERIES-FIX.md)。
+
 ## 封面样式目录统一校验（2026-12-09）
 
 新增 `signal` 醒目黄预设。TypeScript `templateId` 从共享 JSON 的键推导，Rust `CoverConfig::validate` 通过既有 `template_style` 校验模板，删除重复白名单。UI、个人样式、自动制作与三比例导出沿用原链路，无迁移或依赖变更。详见[样式设计与验证](AUTOMATION-COVER-STYLE.md)。

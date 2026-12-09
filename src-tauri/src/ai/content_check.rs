@@ -6,8 +6,8 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-pub const VERSION: &str = "content-check-v6";
-pub const PROMPT: &str = include_str!("../../../prompts/content-check-v6.md");
+pub const VERSION: &str = "content-check-v7";
+pub const PROMPT: &str = include_str!("../../../prompts/content-check-v7.md");
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
