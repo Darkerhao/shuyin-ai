@@ -1728,6 +1728,35 @@ fn freeze_chapter_schema(connection: &Connection) {
         ALTER TABLE publish_tasks DROP COLUMN chapter_id;
         ALTER TABLE assets DROP COLUMN chapter_id;
         DROP TABLE book_chapters;").unwrap();
+    // Restore the original CHECK constraint and exact column order for old backup fixtures.
+    let version = if connection.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('automation_runs') WHERE name='widescreen_task_id')", [], |r| r.get::<_, bool>(0)).unwrap() { 23 }
+        else if connection.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('automation_runs') WHERE name='duration_task_id')", [], |r| r.get::<_, bool>(0)).unwrap() { 22 } else { 21 };
+    freeze_automation_schema(connection, version);
+}
+
+fn freeze_automation_schema(connection: &Connection, version: usize) {
+    let expected = Connection::open_in_memory().unwrap();
+    for sql in MIGRATIONS.iter().take(version) {
+        expected.execute_batch(sql).unwrap();
+    }
+    let schema: String = expected
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name='automation_runs'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let columns: String = expected
+        .query_row(
+            "SELECT group_concat(name, ',') FROM pragma_table_info('automation_runs')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    connection.execute_batch("DROP INDEX automation_single_active; DROP INDEX automation_project; ALTER TABLE automation_runs RENAME TO automation_fixture;").unwrap();
+    connection.execute_batch(&schema).unwrap();
+    connection.execute_batch(&format!("INSERT INTO automation_runs ({columns}) SELECT {columns} FROM automation_fixture; DROP TABLE automation_fixture; CREATE UNIQUE INDEX automation_single_active ON automation_runs((1))
+WHERE status IN ('running','paused','waiting_user','awaiting_publish'); CREATE INDEX automation_project ON automation_runs(project_id,created_at);")).unwrap();
 }
 
 fn freeze_v20_schema(database: &Database, missing_markers: bool) {
@@ -2789,4 +2818,151 @@ fn automatic_audio_stop_prevents_late_source_and_generation_actions() {
     let stopped = database.audio_job(&audio.id).unwrap();
     assert_eq!(stopped.status, "cancelled");
     assert!(stopped.submitted_at.is_none());
+}
+
+fn queue_chapter(database: &Database, input: &StartAutomationInput, key: &str) -> AutomationRun {
+    let chapter = database
+        .save_chapter(
+            &input.project_id,
+            None,
+            chapters::ChapterInput {
+                title: key.into(),
+                content: format!("{key} 的完整章节正文。"),
+            },
+        )
+        .unwrap();
+    let mut next = input.clone();
+    next.request_key = key.into();
+    next.source = audio::AudioSourceInput::Chapter {
+        chapter_id: chapter.id,
+    };
+    database.create_automation(next, account()).unwrap()
+}
+
+#[test]
+fn automation_queue_is_fifo_and_preserves_frozen_chapter_input() {
+    let (_directory, database, input) = setup();
+    let first = database
+        .create_automation(input.clone(), account())
+        .unwrap();
+    // A running AI child must not prevent queueing another chapter of the same book.
+    let task = database.start_automation_generation(&first).unwrap();
+    let second = queue_chapter(&database, &input, "second");
+    let third = queue_chapter(&database, &input, "third");
+    assert_eq!(second.status, "queued");
+    assert_eq!(third.status, "queued");
+    assert!(second.writing_task_id.is_none());
+    assert_eq!(database.next_automation().unwrap().unwrap().id, first.id);
+    assert!(database.control_automation(&second.id, "resume").is_err());
+    assert!(database.control_automation(&second.id, "pause").is_err());
+    assert_eq!(
+        database
+            .create_automation(second.input.selection.clone(), account())
+            .unwrap()
+            .id,
+        second.id
+    );
+    let mut duplicate = second.input.selection.clone();
+    duplicate.request_key = "duplicate".into();
+    assert!(database.create_automation(duplicate, account()).is_err());
+    database
+        .save_chapter(
+            &input.project_id,
+            second.chapter_id.as_deref(),
+            chapters::ChapterInput {
+                title: "改名".into(),
+                content: "后来修改的正文".into(),
+            },
+        )
+        .unwrap();
+    database.control_automation(&first.id, "cancel").unwrap();
+    assert!(database.next_automation().unwrap().is_none()); // wait for the prior child
+    database
+        .end_generation(&task, "cancelled", "cancelled", "test")
+        .unwrap();
+    let claimed = database.next_automation().unwrap().unwrap();
+    assert_eq!(claimed.id, second.id);
+    assert_eq!(
+        claimed.input.chapter_source.unwrap().content,
+        "second 的完整章节正文。"
+    );
+    assert_eq!(database.automation_run(&third.id).unwrap().status, "queued");
+    database.control_automation(&second.id, "cancel").unwrap();
+    assert_eq!(database.next_automation().unwrap().unwrap().id, third.id);
+}
+
+#[test]
+fn automation_queue_waits_for_intervention_publish_and_restart() {
+    let (directory, database, input) = setup();
+    let first = database
+        .create_automation(input.clone(), account())
+        .unwrap();
+    let second = queue_chapter(&database, &input, "second");
+    let third = queue_chapter(&database, &input, "third");
+    for status in ["paused", "waiting_user", "awaiting_publish"] {
+        let running = database.automation_run(&first.id).unwrap();
+        database
+            .set_automation_status(&running, status, "test")
+            .unwrap();
+        assert!(database.next_automation().unwrap().is_none());
+        database.control_automation(&first.id, "resume").unwrap();
+    }
+    drop(database);
+    let database = Database::open(directory.path().join("data.sqlite3"));
+    database.recover_automation().unwrap();
+    assert_eq!(database.automation_run(&first.id).unwrap().status, "paused");
+    assert_eq!(
+        database.automation_run(&second.id).unwrap().status,
+        "queued"
+    );
+    assert!(database.next_automation().unwrap().is_none());
+    database.control_automation(&second.id, "cancel").unwrap();
+    assert!(database.next_automation().unwrap().is_none());
+    // This is the same terminal state written by recording the real publish result.
+    database
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE automation_runs SET status='completed' WHERE id=?1",
+                [&first.id],
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(database.next_automation().unwrap().unwrap().id, third.id);
+    assert_eq!(database.active_automation_runs().unwrap().len(), 1);
+}
+
+#[test]
+fn automation_queue_v28_migration_preserves_every_column_and_validates_backup() {
+    let (directory, database, input) = setup();
+    let first = database
+        .create_automation(input.clone(), account())
+        .unwrap();
+    database.control_automation(&first.id, "pause").unwrap();
+    let before = serde_json::to_value(database.automation_run(&first.id).unwrap()).unwrap();
+    database
+        .with_connection(|c| {
+            freeze_automation_schema(c, 28);
+            c.pragma_update(None, "user_version", 28).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    drop(database);
+    let database = Database::open(directory.path().join("data.sqlite3"));
+    assert_eq!(
+        serde_json::to_value(database.automation_run(&first.id).unwrap()).unwrap(),
+        before
+    );
+    let second = queue_chapter(&database, &input, "second");
+    let backup = database
+        .create_backup(directory.path().to_str().unwrap())
+        .unwrap();
+    database.control_automation(&second.id, "cancel").unwrap();
+    database.restore_backup(&backup).unwrap();
+    assert_eq!(
+        database.automation_run(&second.id).unwrap().status,
+        "queued"
+    );
+    assert!(database.next_automation().unwrap().is_none());
 }

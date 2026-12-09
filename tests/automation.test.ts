@@ -105,7 +105,7 @@ describe('automatic cover execution outside the cover page', () => {
     automationConsent.value = true
     automationAccount.value = { id: null, name: '已确认账号', key: 'identity' }
     vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source }) } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source }) } })
     await flushPromises()
     expect(wrapper.get('#automation-cover-template').text()).toBe('AI 推荐排版')
     const template = coverTemplates[templateId]
@@ -125,7 +125,7 @@ describe('automatic cover execution outside the cover page', () => {
     const saved = run({ status: 'paused' })
     saved.input.selection.coverTemplateId = template
     automationRuns.value = [saved]
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } })
     await flushPromises()
     expect(wrapper.get('#automation-cover-template').text()).toBe(template ? '黑金焦点' : 'AI 推荐排版')
     expect(wrapper.get('#automation-cover-template').attributes('disabled')).toBeDefined()
@@ -199,7 +199,7 @@ describe('automatic workflow setup', () => {
     automationConsent.value = true
     automationAccount.value = { id: null, name: '已确认账号', key: 'identity' }
     vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source }) } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source }) } })
     await flushPromises()
     expect(wrapper.get('#automation-video-mode').text()).toBe('动画视频')
     const options = await openSelect(wrapper, '#automation-video-mode')
@@ -228,7 +228,7 @@ describe('automatic workflow setup', () => {
     saved.input.selection.videoMode = 'static'
     saved.input.selection.videoSubtitle = videoSubtitle
     automationRuns.value = [saved]
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } })
     await flushPromises()
     expect(wrapper.get('#automation-subtitle-font-size').element).toHaveProperty('value', String(videoSubtitle?.fontSize ?? 72))
     expect(wrapper.get('#automation-subtitle-text-color').element).toHaveProperty('value', videoSubtitle?.textColor ?? '#ffffff')
@@ -266,7 +266,7 @@ describe('automatic workflow setup', () => {
     const saved = run({ status: 'paused' })
     saved.input.selection.videoMode = videoMode
     automationRuns.value = [saved]
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } })
     await flushPromises()
     expect(wrapper.get('#automation-video-mode').text()).toBe(videoMode === 'static' ? '背景图文视频' : '动画视频')
     expect(wrapper.get('#automation-video-mode').attributes('disabled')).toBeDefined()
@@ -281,7 +281,7 @@ describe('automatic workflow setup', () => {
     automationConsent.value = true
     automationAccount.value = { id: null, name: '已确认账号', key: 'identity' }
     vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source }) } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source }) } })
     await flushPromises()
     expect(wrapper.get('#automation-cover-mode').text()).toBe('AI 背景 + 本地排字')
     const options = await openSelect(wrapper, '#automation-cover-mode')
@@ -300,7 +300,7 @@ describe('automatic workflow setup', () => {
     const saved = run({ status: 'paused' })
     saved.input.selection.coverTextMode = mode
     automationRuns.value = [saved]
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } })
     await flushPromises()
     expect(wrapper.get('#automation-cover-mode').text()).toBe(mode === 'embedded' ? 'AI 整图封面' : 'AI 背景 + 本地排字')
     expect(wrapper.get('#automation-cover-mode').attributes('disabled')).toBeDefined()
@@ -375,7 +375,7 @@ describe('automatic workflow setup', () => {
 
   it('retries collection loading and keeps the input and saved options when a write fails', async () => {
     vi.mocked(douyinCollectionOptions).mockRejectedValueOnce('数据库读取失败').mockResolvedValue(['读书'])
-    const wrapper = mount(AutomationSetup, { attachTo: document.body, props: { saveSource: vi.fn() } })
+    const wrapper = mount(AutomationSetup, { attachTo: document.body, props: { projectId: 'book1', saveSource: vi.fn() } })
     await flushPromises()
     wrapper.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     const input = wrapper.get('#automation-collection-name')
@@ -424,7 +424,7 @@ describe('automatic workflow setup', () => {
     automationAccount.value = { id: null, name: '精讲账号', key: 'chapter-account' }
     vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
     const source = { projectId: 'book1', source: { kind: 'chapter' as const, chapterId: 'chapter-one' } }
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn().mockResolvedValue(source) } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn().mockResolvedValue(source) } })
     await flushPromises()
     expect(wrapper.get('#automation-image').text()).toContain('图片')
     expect(wrapper.text()).toContain('三尺寸封面和视频')
@@ -441,7 +441,7 @@ describe('automatic workflow setup', () => {
     automationAccount.value = { id: null, name: '精讲账号', key: 'classic-account' }
     vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
     const source = { projectId: 'book1', source: { kind: 'asset' as const, assetId: 'source1' } }
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn().mockResolvedValue(source) } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn().mockResolvedValue(source) } })
     await flushPromises()
     expect(wrapper.get('#automation-theme').text()).toBe('书卷手绘')
     const options = await openSelect(wrapper, '#automation-theme')
@@ -461,7 +461,7 @@ describe('automatic workflow setup', () => {
     active.input.selection.theme = 'ink'
     active.input.selection.detailedInk = true
     automationRuns.value = [active]
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } })
     await flushPromises()
     expect(wrapper.get('#automation-theme').text()).toBe('水墨宣纸（历史主题）')
     expect(wrapper.get('#automation-theme').attributes('disabled')).toBeDefined()
@@ -482,7 +482,7 @@ describe('automatic workflow setup', () => {
     active.input.selection.textProviderId = 'chosen-text'
     active.input.selection.imageProviderId = 'chosen-image'
     automationRuns.value = [active]
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } })
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } })
     await flushPromises()
     expect(wrapper.get('#automation-text').text()).toContain('本次文本')
     expect(wrapper.get('#automation-image').text()).toContain('本次图片')
@@ -543,7 +543,7 @@ describe('automatic workflow setup', () => {
   it('lets the user confirm the nickname at the start when the upload page cannot display it', async () => {
     const account = { id: null, name: '', key: 'identity' }
     vi.mocked(invoke).mockImplementation(async (command, args) => command === 'prepare_automation_account' ? account : command === 'confirm_automation_account' ? (args as { expected: typeof account }).expected : undefined)
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } }); await flushPromises()
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } }); await flushPromises()
     const button = (label: string) => wrapper.findAll('button').find(button => button.text() === label)!
     await button('打开抖音并读取账号').trigger('click'); await flushPromises()
     expect(button('确认使用此账号').attributes('disabled')).toBeDefined()
@@ -556,7 +556,7 @@ describe('automatic workflow setup', () => {
   it('clears stale account confirmation on a failed reread without discarding the collection', async () => {
     automationConsent.value = true
     automationAccount.value = { id: null, name: '原账号', key: 'old' }
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } }); await flushPromises()
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } }); await flushPromises()
     wrapper.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     await wrapper.get('#automation-collection-name').setValue('本次合集')
     vi.mocked(invoke).mockRejectedValue('请先登录')
@@ -604,7 +604,7 @@ describe('automatic workflow setup', () => {
     active.input.account = { id: null, name: '已保存账号', key: 'saved' }
     active.input.selection.collectionName = '已保存合集'
     automationRuns.value = [active]
-    const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn() } }); await flushPromises()
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } }); await flushPromises()
     expect(wrapper.get('#automation-account-name').element).toHaveProperty('value', '已保存账号')
     expect(wrapper.get('#automation-collection-name').element).toHaveProperty('value', '已保存合集')
     expect(wrapper.get('#automation-collection').attributes('disabled')).toBeDefined()
@@ -628,3 +628,25 @@ describe('automatic workflow setup', () => {
     wrapper.unmount()
   })
 })
+
+it('allows a different chapter to queue with its own settings and keeps the queued scope locked', async () => {
+  const current = run({ chapterId: 'chapter-first' });
+  current.input.account = { id: null, name: '队列账号', key: 'queue-account' };
+  automationRuns.value = [current];
+  automationConsent.value = true;
+  const source = { projectId: 'book1', source: { kind: 'chapter' as const, chapterId: 'chapter-second' } };
+  const saveSource = vi.fn().mockResolvedValue(source);
+  vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? automationRuns.value : run());
+  const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', chapterId: 'chapter-second', saveSource } });
+  await flushPromises();
+  await chooseSelect(wrapper, '#automation-video-mode', '背景图文视频');
+  const button = wrapper.findAll('button').find(item => item.text() === '加入自动制作队列')!;
+  expect(button.attributes('disabled')).toBeUndefined();
+  await button.trigger('click'); await flushPromises();
+  expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ ...source, videoMode: 'static' }) });
+  automationRuns.value = [current, run({ id: 'second', chapterId: 'chapter-second', status: 'queued' })];
+  await flushPromises();
+  expect(wrapper.text()).toContain('当前内容已加入队列');
+  expect(wrapper.get('#automation-video-mode').attributes('disabled')).toBeDefined();
+  wrapper.unmount();
+});

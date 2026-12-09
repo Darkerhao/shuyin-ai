@@ -28,7 +28,7 @@ export interface AutomationRun {
   chapterId?: string | null
   projectId: string
   input: { workflowVersion: number; title: string; author: string; chapterSource?: { chapterTitle: string }; selection: AutomationInput; account?: AutomationAccount; textProvider?: { name: string; modelName: string }; imageProvider?: { name: string; modelName: string } }
-  status: 'running' | 'paused' | 'waiting_user' | 'awaiting_publish' | 'completed' | 'cancelled'
+  status: 'queued' | 'running' | 'paused' | 'waiting_user' | 'awaiting_publish' | 'completed' | 'cancelled'
   stage: string
   runId: number
   error: string

@@ -115,3 +115,21 @@ it('keeps audio quality warnings visible while progressing and awaiting final pu
   await flushPromises()
   expect(wrapper.find('[aria-label="音频内容提醒"]').exists()).toBe(false)
 })
+
+it('shows FIFO positions and cancellation without offering to jump the queue', async () => {
+  const wrapper = await render(fixture());
+  automationRuns.value = [fixture(), fixture({ id: 'second', status: 'queued', stage: 'writing' }), fixture({ id: 'third', status: 'queued', stage: 'writing' })];
+  await flushPromises();
+  const waiting = wrapper.findAll('[data-status="queued"]');
+  expect(waiting).toHaveLength(2);
+  expect(waiting[0]!.text()).toContain('排队中 · 第 1 位');
+  expect(waiting[1]!.text()).toContain('排队中 · 第 2 位');
+  for (const item of waiting) {
+    expect(item.text()).toContain('取消排队');
+    expect(item.text()).not.toContain('继续流程');
+    expect(item.find('[aria-current="step"]').exists()).toBe(false);
+  }
+  automationRuns.value = [fixture(), fixture({ id: 'third', status: 'queued', stage: 'writing' })];
+  await flushPromises();
+  expect(wrapper.get('[data-status="queued"]').text()).toContain('排队中 · 第 1 位');
+});

@@ -140,6 +140,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0026_narration_drafts.sql"),
     include_str!("../migrations/0027_model_retry.sql"),
     include_str!("../migrations/0028_model_call_provider_name.sql"),
+    include_str!("../migrations/0029_automation_queue.sql"),
 ];
 
 impl Database {

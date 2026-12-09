@@ -546,7 +546,7 @@ impl Database {
     pub fn active_automation_runs(&self) -> Result<Vec<AutomationRun>, String> {
         self.with_connection(|connection| {
             let mut query = connection
-                .prepare("SELECT id FROM automation_runs WHERE status NOT IN ('completed','cancelled') ORDER BY created_at DESC,id DESC")
+                .prepare("SELECT id FROM automation_runs WHERE status NOT IN ('completed','cancelled') ORDER BY rowid ASC")
                 .map_err(|e| e.to_string())?;
             let ids = query
                 .query_map([], |row| row.get::<_, String>(0))
@@ -598,8 +598,14 @@ impl Database {
             }
             let transaction=connection.transaction().map_err(|error|error.to_string())?;
             let book=get(&transaction,&input.project_id)?;
-            if transaction.query_row("SELECT EXISTS(SELECT 1 FROM ai_tasks WHERE project_id=?1 AND status IN ('pending','running'))",[&input.project_id],|row|row.get::<_,bool>(0)).map_err(|error|error.to_string())? { return Err("本书还有正在生成的内容，请先等待完成或取消，再开始自动制作。".into()); }
-            if transaction.query_row("SELECT EXISTS(SELECT 1 FROM audio_jobs WHERE status NOT IN ('succeeded','cancelled')) OR EXISTS(SELECT 1 FROM video_jobs WHERE status='running') OR EXISTS(SELECT 1 FROM automation_runs WHERE status NOT IN ('completed','cancelled'))",[],|row|row.get::<_,bool>(0)).map_err(|error|error.to_string())? { return Err("已有未完成的自动、音频或视频任务，请先处理原任务。".into()); }
+            let chapter_id = match &input.source { super::audio::AudioSourceInput::Chapter { chapter_id } => Some(chapter_id.as_str()), _ => None };
+            if transaction.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE project_id=?1 AND chapter_id IS ?2 AND status NOT IN ('completed','cancelled'))",params![input.project_id,chapter_id],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())? {
+                return Err("当前书籍或章节已有自动流程，请处理原任务，不能重复加入队列。".into());
+            }
+            let queued = transaction.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE status NOT IN ('completed','cancelled'))",[],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())?;
+            if !queued && transaction.query_row("SELECT EXISTS(SELECT 1 FROM ai_tasks WHERE project_id=?1 AND status IN ('pending','running')) OR EXISTS(SELECT 1 FROM audio_jobs WHERE status NOT IN ('succeeded','cancelled')) OR EXISTS(SELECT 1 FROM video_jobs WHERE status='running')",[&input.project_id],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())? {
+                return Err("已有未完成的内容、音频或视频任务，请先处理原任务。".into());
+            }
             let chapter_source=match &input.source {
                 super::audio::AudioSourceInput::Chapter { chapter_id } => Some(super::chapters::snapshot(&transaction,&input.project_id,chapter_id)?),
                 super::audio::AudioSourceInput::Asset { .. } => None,
@@ -625,9 +631,30 @@ impl Database {
                 source_notes:if chapter_id.is_some() {String::new()} else {book.input.source_notes},
                 source_sha256,text_provider:text.input,image_provider:image.input,model_retry:ModelRetry {enabled:true,..Default::default()},selection:input.clone(),account,chapter_source,
             };
-            transaction.execute(&format!("INSERT INTO automation_runs(id,request_key,project_id,input_json,status,stage,created_at,updated_at,chapter_id) VALUES(?1,?2,?3,?4,'running',?5,{NOW},{NOW},?6)"),params![id,input.request_key,input.project_id,serde_json::to_string(&frozen).map_err(|error|error.to_string())?,"writing",chapter_id]).map_err(|error|error.to_string())?;
+            transaction.execute(&format!("INSERT INTO automation_runs(id,request_key,project_id,input_json,status,stage,created_at,updated_at,chapter_id) VALUES(?1,?2,?3,?4,?7,?5,{NOW},{NOW},?6)"),params![id,input.request_key,input.project_id,serde_json::to_string(&frozen).map_err(|error|error.to_string())?,"writing",chapter_id,if queued {"queued"} else {"running"}]).map_err(|error|error.to_string())?;
             transaction.commit().map_err(|error|error.to_string())?;
             load(connection,&id)
+        })
+    }
+    /// Called only while the runtime execution slot is held. The transaction preserves FIFO.
+    pub fn next_automation(&self) -> Result<Option<AutomationRun>, String> {
+        self.with_connection(|connection| {
+            let tx = connection.transaction().map_err(|e|e.to_string())?;
+            let active: Option<String> = tx.query_row("SELECT id FROM automation_runs WHERE status IN ('running','paused','waiting_user','awaiting_publish')",[],|row|row.get(0)).optional().map_err(|e|e.to_string())?;
+            if let Some(id) = active {
+                let run = load(&tx, &id)?;
+                return Ok((run.status == "running").then_some(run));
+            }
+            // A stopped workflow can still have a child winding down; don't overlap its work.
+            if tx.query_row("SELECT EXISTS(SELECT 1 FROM audio_jobs WHERE status NOT IN ('succeeded','cancelled')) OR EXISTS(SELECT 1 FROM video_jobs WHERE status='running') OR EXISTS(SELECT 1 FROM ai_tasks WHERE status IN ('pending','running'))",[],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())? {
+                return Ok(None);
+            }
+            let id: Option<String> = tx.query_row("SELECT id FROM automation_runs WHERE status='queued' ORDER BY rowid LIMIT 1",[],|row|row.get(0)).optional().map_err(|e|e.to_string())?;
+            let Some(id) = id else { return Ok(None); };
+            tx.execute(&format!("UPDATE automation_runs SET status='running',updated_at={NOW} WHERE id=?1 AND status='queued'"),[&id]).map_err(|e|e.to_string())?;
+            let run = load(&tx, &id)?;
+            tx.commit().map_err(|e|e.to_string())?;
+            Ok(Some(run))
         })
     }
     pub fn verify_automation_input(&self, run: &AutomationRun) -> Result<(), String> {
@@ -706,6 +733,7 @@ impl Database {
         self.with_connection(|connection| {
             let run = load(connection,id)?;
             if matches!(run.status.as_str(),"completed"|"cancelled") { return Err("该流程已经结束。".into()); }
+            if run.status == "queued" && action != "cancel" { return Err("排队任务会按顺序自动开始，可取消排队。".into()); }
             if action == "resume" { run.require_current_workflow()?; }
             let status = match action { "pause" => "paused", "resume" if run.status != "running" => "running", "cancel" => "cancelled", _ => return Err("当前流程不支持此操作。".into()) };
             connection.execute(&format!("UPDATE automation_runs SET status=?1,run_id=run_id+1,error='',input_json=CASE WHEN ?1='running' THEN json_set(input_json,'$.modelRetry.enabled',json('true')) ELSE input_json END,updated_at={NOW} WHERE id=?2"),params![status,id]).map_err(|e|e.to_string())?;
