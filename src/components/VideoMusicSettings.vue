@@ -110,7 +110,7 @@ onBeforeUnmount(() => { player.value?.pause(); emit('working', false); globalThi
       v-if="!music.length"
       class="muted"
     >
-      当前范围还没有关联音乐，选择本地音乐后会显示在这里，后续可直接复用。
+      本书还没有关联音乐，选择本地音乐后会显示在这里，整书和各章节均可复用。
     </p>
     <p class="muted">
       推荐舒缓古琴、古筝等无人声国风音乐，音量从 12% 开始。请使用有授权的曲目；导出自动循环并淡入淡出。

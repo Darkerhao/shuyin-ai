@@ -25,7 +25,7 @@ import { useOperation } from '../../composables/useOperation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
 import { requestConfirmation } from '../../composables/useConfirmation'
 import { readDraft, saveDraft } from '../../services/drafts'
-import { getChapter, getProject, isDesktop, linkAsset, listAssets, mediaSource, openAsset, openProjectDirectory } from '../../services/projects'
+import { getChapter, getProject, isDesktop, linkAsset, listAssets, listMusicAssets, mediaSource, openAsset, openProjectDirectory } from '../../services/projects'
 import { listProviders } from '../../services/ai'
 import * as api from '../../services/video'
 import type { Asset } from '../../types/project'
@@ -45,6 +45,7 @@ const busy = computed(() => operationBusy.value || musicWorking.value || imageWo
 const title = ref('')
 const loaded = ref(false)
 const assets = ref<Asset[]>([])
+const musicAssets = ref<Asset[]>([])
 const providers = ref<ModelProvider[]>([])
 const imageProviders = ref<ModelProvider[]>([])
 const jobs = ref<VideoJob[]>([])
@@ -189,11 +190,12 @@ function put(job: VideoJob) { jobs.value = [job, ...jobs.value.filter(j => j.id 
 const load = () => run(async () => {
   loaded.value = false; draftReady.value = false
   const projectId = props.id
-  const [book, files, models, settings, history, chapter] = await Promise.all([getProject(props.id), listAssets(props.id, chapterId.value), listProviders(), api.settings(), api.listJobs(props.id, chapterId.value), chapterId.value ? getChapter(props.id, chapterId.value) : null])
+  const [book, files, models, settings, history, chapter, musicFiles] = await Promise.all([getProject(props.id), listAssets(props.id, chapterId.value), listProviders(), api.settings(), api.listJobs(props.id, chapterId.value), chapterId.value ? getChapter(props.id, chapterId.value) : null, listMusicAssets(props.id)])
   if (disposed || projectId !== props.id) return
   if (route.query.job && !history.some(job => job.id === route.query.job)) throw new Error('视频任务不属于当前书籍或章节，请从对应成果入口打开。')
   if (route.query.audio && !files.some(asset => asset.id === route.query.audio && asset.assetType === 'audio')) throw new Error('音频不属于当前书籍或章节，请选择本章音频。')
   title.value = chapter ? `${book.title} · ${chapter.title}` : book.title; assets.value = files; providers.value = models.filter(p => p.modelKind === 'text' && p.isEnabled)
+  musicAssets.value = musicFiles
   imageProviders.value = models.filter(p => p.modelKind === 'image' && p.isEnabled)
   config.value = settings; savedConfig.value = JSON.stringify(settings)
   jobs.value = history
@@ -288,6 +290,10 @@ const preview = () => run(async () => {
   jobPanel.value?.scrollIntoView({ block: 'start' })
 })
 async function refreshImages() { assets.value = await listAssets(props.id, chapterId.value) }
+async function refreshMusic() {
+  const [files, musicFiles] = await Promise.all([listAssets(props.id, chapterId.value), listMusicAssets(props.id)])
+  assets.value = files; musicAssets.value = musicFiles
+}
 const reviseScene = (sceneIndex: number) => run(async () => {
   if (!selected.value || !editable.value || !completePlan.value || running.value || !providerId.value) return
   await autosave.flush()
@@ -639,9 +645,9 @@ onBeforeUnmount(() => {
             prefix="new"
             :project-id="id"
             :chapter-id="chapterId"
-            :assets="assets"
+            :assets="musicAssets"
             :disabled="running || busy"
-            @refresh-assets="refreshImages"
+            @refresh-assets="refreshMusic"
             @working="musicWorking = $event"
           />
           <AudioPlayer
@@ -1059,9 +1065,9 @@ onBeforeUnmount(() => {
                 prefix="edit"
                 :project-id="id"
                 :chapter-id="chapterId"
-                :assets="assets"
+                :assets="musicAssets"
                 :disabled="busy || running"
-                @refresh-assets="refreshImages"
+                @refresh-assets="refreshMusic"
                 @working="musicWorking = $event"
               />
             </section>

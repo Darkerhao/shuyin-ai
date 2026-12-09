@@ -16,7 +16,7 @@ import VideoSubtitleEditor from '../src/modules/video/VideoSubtitleEditor.vue'
 import * as drafts from '../src/services/drafts'
 vi.mock('../src/services/drafts', () => ({ readDraft: vi.fn(), saveDraft: vi.fn() }))
 vi.mock('../src/services/video', () => ({ originalCues: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), checkEnvironment: vi.fn(), listJobs: vi.fn(), startJob: vi.fn(), continueJob: vi.fn(), previewJob: vi.fn(), previewSource: vi.fn(), cancelJob: vi.fn(), savePlan: vi.fn(), subtitles: vi.fn(), exportSubtitles: vi.fn(), chooseRuntimePath: vi.fn(), chooseSubtitle: vi.fn(), chooseImage: vi.fn(), importImage: vi.fn(), readImage: vi.fn(), startIllustration: vi.fn(), executeIllustration: vi.fn() }))
-vi.mock('../src/services/projects', () => ({ isDesktop: () => true, getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), linkAsset: vi.fn(), listAssets: vi.fn(), mediaSource: vi.fn(), openAsset: vi.fn(), openProjectDirectory: vi.fn() }))
+vi.mock('../src/services/projects', () => ({ isDesktop: () => true, getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), linkAsset: vi.fn(), listAssets: vi.fn(), listMusicAssets: vi.fn(), mediaSource: vi.fn(), openAsset: vi.fn(), openProjectDirectory: vi.fn() }))
 vi.mock('../src/services/ai', () => ({ listProviders: vi.fn() }))
 vi.mock('../src/services/audioWaveform', () => ({ loadWaveform: vi.fn().mockResolvedValue([.2, .6, .8, .1]) }))
 const job: VideoJob = { id: 'j1', projectId: 'p1', audioAssetId: 'a1', sourceSubtitleId: null, providerId: 'm1', status: 'awaiting_confirmation', stage: 'storyboard', runId: 1, plan: { title: '原书', audioSha256: 'hash', duration: 8, cues: [{ start: 0, end: 7, text: '原声字幕' }], scenes: [{ first: 0, last: 0, kind: 'opening', title: '观点', beats: [{ cue: 0, object: 'book', action: 'draw', label: '一本书' }] }] }, error: '', subtitleAssetId: 's1', videoAssetId: null, createdAt: '', updatedAt: '' }
@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.mocked(api.originalCues).mockResolvedValue(job.plan.cues)
   vi.mocked(projects.getProject).mockResolvedValue({ ...emptyProject(), id: 'p1', title: '原书', workspacePath: 'D:/books', createdAt: '', updatedAt: '', archivedAt: null })
   vi.mocked(projects.listAssets).mockResolvedValue([{ id: 'a1', projectId: 'p1', assetType: 'audio', filePath: 'D:/原声.m4a', originalName: '原声.m4a', fileSize: 100, modifiedAt: 1, existsStatus: 'available', createdAt: '' }])
+  vi.mocked(projects.listMusicAssets).mockResolvedValue([{ id: 'a1', projectId: 'p1', assetType: 'audio', filePath: 'D:/原声.m4a', originalName: '原声.m4a', fileSize: 100, modifiedAt: 1, existsStatus: 'available', createdAt: '' }])
   vi.mocked(ai.listProviders).mockResolvedValue([{ id: 'm1', modelKind: 'text', name: '文本模型', modelName: 'text', reasoningEffort: null, retryCount: 3, baseUrl: 'http://localhost', isDefault: true, isEnabled: true, credentialStatus: 'available' }, { ...emptyProvider(), id: 'im1', modelKind: 'image', name: '水墨图片模型', modelName: 'ink-model', isEnabled: true, credentialStatus: 'available' }])
   vi.mocked(api.settings).mockResolvedValue({ engineRoot: 'D:/engine', nodePath: 'D:/node.exe', pythonPath: 'D:/python.exe', modelPath: 'D:/model' })
   vi.mocked(api.listJobs).mockResolvedValue([structuredClone(job)])
@@ -51,6 +52,19 @@ async function render(onStoryboardUpdate?: () => void, openSetup = true) {
 function staticJob(): VideoJob {
   return { ...structuredClone(job), providerId: null, stage: 'layout_ready', plan: { ...structuredClone(job.plan), mode: 'static', scenes: [], staticConfig: { ...emptyStaticConfig(), background: { assetId: 'im1', sha256: 'a'.repeat(64), fit: 'cover' } } } }
 }
+it('offers another chapter audio as music without adding it to the narration choices', async () => {
+  const music = { ...(await projects.listAssets('p1'))[0]!, id: 'shared-music', chapterId: 'other-chapter', originalName: '跨章节古琴.wav' }
+  vi.mocked(projects.listMusicAssets).mockResolvedValue([music])
+  const wrapper = await render()
+  expect(projects.listMusicAssets).toHaveBeenCalledWith('p1')
+  const narration = await openSelect(wrapper, '#video-audio')
+  expect(narration.text()).not.toContain(music.originalName)
+  await narration.get('[role="option"]').trigger('keydown', { key: 'Escape' }); await flushPromises()
+  expect(wrapper.get('#edit-music').text()).toContain(music.originalName)
+  await wrapper.get('#edit-music input[value="shared-music"]').setValue(true)
+  await wrapper.get('[data-test="preview-video"]').trigger('click'); await flushPromises()
+  expect(api.savePlan).toHaveBeenCalledWith('j1', expect.any(String), job.plan.scenes, undefined, { assetId: music.id, sha256: '', volume: 0.12 })
+})
 it('restores music drafts, saves volume for preview and explicitly disables music', async () => {
   const current = structuredClone(job)
   current.plan.backgroundMusic = { assetId: 'a1', sha256: 'a'.repeat(64), volume: 0.12 }

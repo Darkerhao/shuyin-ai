@@ -11,6 +11,7 @@ export const saveChapter = (projectId: string, id: string | null, input: Chapter
 export const saveProject = (id: string | null, input: ProjectInput, sourcePaths: string[] = []) => invoke<Project>('save_project', { id, input, sourcePaths })
 export const deleteProject = (id: string) => invoke<void>('delete_project', { id })
 export const listAssets = (projectId: string, chapterId: string | null = null) => invoke<Asset[]>('list_assets', { projectId, ...(chapterId ? { chapterId } : {}) })
+export const listMusicAssets = (projectId: string) => invoke<Asset[]>('list_music_assets', { projectId })
 export const linkAsset = (projectId: string, path: string, assetId: string | null = null, chapterId: string | null = null) => invoke<string>('link_asset', { projectId, path, assetId, ...(chapterId ? { chapterId } : {}) })
 export const linkMusicAsset = (projectId: string, path: string, chapterId: string | null = null) => invoke<string>('link_music_asset', { projectId, path, ...(chapterId ? { chapterId } : {}) })
 export const unlinkAsset = (id: string) => invoke<void>('unlink_asset', { id })

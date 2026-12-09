@@ -129,6 +129,7 @@ pub fn run() {
             commands::save_project,
             commands::delete_project,
             commands::list_assets,
+            commands::list_music_assets,
             commands::link_asset,
             commands::link_music_asset,
             commands::unlink_asset,

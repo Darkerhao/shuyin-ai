@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { isDesktop, listAssets } from '../services/projects'
+import { isDesktop, listMusicAssets } from '../services/projects'
 import { listProviders } from '../services/ai'
 import { douyinCollectionOptions, saveDouyinCollectionOptions } from '../services/publishing'
 import { automationRuns, automationConsent, automationAccount, startAutomation, refreshAutomation, prepareAccount, confirmAccount, type AutomationAccount } from '../services/automation'
@@ -37,7 +37,7 @@ const musicAssets = ref<Asset[]>([])
 const musicBusy = ref(false)
 async function refreshMusicAssets() {
   if (!props.projectId || !isDesktop()) return
-  try { musicAssets.value = await listAssets(props.projectId, props.chapterId ?? null) }
+  try { musicAssets.value = await listMusicAssets(props.projectId) }
   catch (cause) { error.value = `音乐素材读取失败：${String(cause)}` }
 }
 const videoSubtitle = ref(emptyStaticConfig().subtitle)

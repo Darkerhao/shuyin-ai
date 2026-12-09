@@ -170,7 +170,7 @@ pub(super) fn freeze_background_music(
     music: &mut crate::video::BackgroundMusic,
 ) -> Result<PathBuf, String> {
     music.validate()?;
-    super::chapters::asset_scope(c, project, &music.asset_id, chapter, false)?;
+    super::chapters::require_scope(c, project, chapter)?;
     let path = asset_path(c, project, &music.asset_id, "audio")?;
     let hash = crate::video_process::fingerprint(&path)?;
     if !music.sha256.is_empty() && music.sha256 != hash {
@@ -660,10 +660,25 @@ pub(crate) mod tests {
     #[test]
     fn background_music_is_frozen_restored_protected_and_can_be_disabled() {
         let (dir, db, mut input) = fixture();
+        let chapter = db
+            .save_chapter(
+                &input.project_id,
+                None,
+                super::super::chapters::ChapterInput {
+                    title: "第一章".into(),
+                    content: "章节正文".into(),
+                },
+            )
+            .unwrap();
         let path = dir.path().join("国风.wav");
         std::fs::write(&path, b"music fixture").unwrap();
         let id = db
-            .link_asset(&input.project_id, path.to_str().unwrap(), None, None)
+            .link_asset(
+                &input.project_id,
+                path.to_str().unwrap(),
+                None,
+                Some(&chapter.id),
+            )
             .unwrap();
         input.background_music = Some(crate::video::BackgroundMusic {
             asset_id: id.clone(),

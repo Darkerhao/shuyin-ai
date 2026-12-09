@@ -8,7 +8,7 @@ import { readBackground } from '../src/services/covers'
 import { coverPng, decodeBackground } from '../src/services/coverRenderer'
 import { coverTemplates, newCover } from '../src/types/cover'
 import { listProviders } from '../src/services/ai'
-import { listAssets, mediaSource } from '../src/services/projects'
+import { listMusicAssets, mediaSource } from '../src/services/projects'
 import { emptyStaticConfig, videoThemes } from '../src/types/video'
 import { douyinCollectionOptions, saveDouyinCollectionOptions } from '../src/services/publishing'
 import { mockResizeObserver, openSelect, chooseSelect } from './ui'
@@ -20,7 +20,7 @@ vi.mock('../src/services/voiceReminders', () => ({ playVoiceReminder: vi.fn() })
 vi.mock('../src/services/automationPresets', async importOriginal => ({ ...await importOriginal<typeof import('../src/services/automationPresets')>(), loadAutomationPresets: vi.fn() }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
-vi.mock('../src/services/projects', () => ({ isDesktop: () => true, listAssets: vi.fn(), mediaSource: vi.fn(), chooseAudio: vi.fn(), linkAsset: vi.fn() }))
+vi.mock('../src/services/projects', () => ({ isDesktop: () => true, listMusicAssets: vi.fn(), mediaSource: vi.fn(), chooseAudio: vi.fn(), linkAsset: vi.fn() }))
 vi.mock('../src/services/ai', () => ({ listProviders: vi.fn() }))
 vi.mock('../src/services/publishing', () => ({ douyinCollectionOptions: vi.fn(), saveDouyinCollectionOptions: vi.fn() }))
 vi.mock('../src/services/covers', () => ({ readBackground: vi.fn() }))
@@ -72,7 +72,7 @@ beforeEach(() => {
   vi.mocked(loadAutomationPresets).mockResolvedValue({ items: [], defaultId: null })
   vi.spyOn(automation, 'getAutomationAccountReuse').mockResolvedValue(true)
   vi.mocked(douyinCollectionOptions).mockResolvedValue([])
-  vi.mocked(listAssets).mockResolvedValue([])
+  vi.mocked(listMusicAssets).mockResolvedValue([])
   vi.mocked(mediaSource).mockResolvedValue('')
   vi.mocked(readBackground).mockResolvedValue(new ArrayBuffer(4))
   vi.mocked(decodeBackground).mockResolvedValue({} as globalThis.HTMLImageElement)
@@ -134,11 +134,12 @@ describe('automatic cover execution outside the cover page', () => {
   it('sends selected music and volume at start and freezes controls on an active task', async () => {
     automationConsent.value = true
     automationAccount.value = { id: null, name: '测试账号', key: 'music-account' }
-    vi.mocked(listAssets).mockResolvedValue([{ id: 'music1', projectId: 'book1', assetType: 'audio', originalName: '舒缓古琴.wav', filePath: 'D:/古琴.wav', existsStatus: 'available' } as Awaited<ReturnType<typeof listAssets>>[number]])
+    vi.mocked(listMusicAssets).mockResolvedValue([{ id: 'music1', projectId: 'book1', chapterId: 'other-chapter', assetType: 'audio', originalName: '舒缓古琴.wav', filePath: 'D:/古琴.wav', existsStatus: 'available' } as Awaited<ReturnType<typeof listMusicAssets>>[number]])
     vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
     const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source: { kind: 'asset', assetId: 'source1' } }) } })
     await flushPromises()
     expect(wrapper.get('#automation-music').text()).toContain('舒缓古琴.wav')
+    expect(listMusicAssets).toHaveBeenCalledWith('book1')
     await wrapper.get('#automation-music input[value="music1"]').setValue(true)
     await wrapper.get('#automation-music-volume').setValue('15')
     await wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!.trigger('click'); await flushPromises()
