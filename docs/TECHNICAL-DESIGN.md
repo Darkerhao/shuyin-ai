@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 自动制作队列调度（2026-12-09）
+
+应用级调度器每秒检查单执行槽，在 SQLite 事务中领取最早 queued 任务，复用原 drive 状态机；前端只读取快照。原单活动索引约束执行／暂停／待处理／待发布任务，排队不占执行位。范围锁定按书籍和章节匹配，入队沿用队列账号且不触碰当前上传页，发布仍执行身份核验。详见[自动制作队列](AUTOMATION-QUEUE.md)。
+
 ## 发布正文作品指向修复（2026-12-09）
 
 prepare_generation 删除固定 audio.seriesName 输入，书名和章节仍取原来源快照。一键生成／按项调整／后置校核入口切换为 publishing-v16／publishing-revision-v14／content-check-v7；沿用原解析、字段选择、版本保存及自动流程，不新增后处理替换或数据库迁移。详见[修复与验证](PUBLISHING-SERIES-FIX.md)。

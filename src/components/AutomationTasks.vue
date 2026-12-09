@@ -34,6 +34,8 @@ function outputs(run: AutomationRun) {
 }
 
 const active = computed(() => automationRuns.value.filter(run => !['completed', 'cancelled'].includes(run.status)))
+const queued = computed(() => active.value.filter(run => run.status === 'queued'))
+const queuePosition = (run: AutomationRun) => queued.value.findIndex(item => item.id === run.id) + 1
 const working = computed(() => active.value.some(run => run.status === 'running'))
 const busy = ref(false)
 const error = ref('')
@@ -53,7 +55,7 @@ async function poll() {
 }
 async function act(run: AutomationRun, action: 'pause' | 'resume' | 'cancel' | 'retry') {
   if (action === 'retry' && !await requestConfirmation('重新尝试当前失败阶段：临时请求失败按各模型设置自动重试，仍失败则自动切换其他已启用的同类模型，可能产生额外费用。已有成功结果保留，确认重试？')) return
-  if (action === 'cancel' && !await requestConfirmation('停止流程后保留全部成果。已开始的音频、生成或上传可能仍会完成，停止不等于撤稿。确定停止？')) return
+  if (action === 'cancel' && !await requestConfirmation(run.status === 'queued' ? '确定取消这项排队任务？其他任务顺序不变。' : '停止流程后保留全部成果，并继续队列中的下一项。已开始的音频、生成或上传可能仍会完成，停止不等于撤稿。确定停止？')) return
   busy.value = true; error.value = ''
   try { await controlAutomation(run.id, action); await refreshAutomation() }
   catch (cause) { error.value = String(cause) }
@@ -98,10 +100,10 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         ><span
           class="automation-status-dot"
           aria-hidden="true"
-        />{{ run.status === 'awaiting_publish' ? '等待最终发布' : `${run.status === 'running' ? '' : run.status === 'paused' ? '已暂停 · ' : '需要处理 · '}${run.stage === 'storyboard' && run.input.selection.videoMode === 'static' ? '准备背景图文画面' : stages[run.stage] ?? run.stage}` }}</span>
+        />{{ run.status === 'queued' ? `排队中 · 第 ${queuePosition(run)} 位` : run.status === 'awaiting_publish' ? '等待最终发布' : `${run.status === 'running' ? '' : run.status === 'paused' ? '已暂停 · ' : '需要处理 · '}${run.stage === 'storyboard' && run.input.selection.videoMode === 'static' ? '准备背景图文画面' : stages[run.stage] ?? run.stage}` }}</span>
       </div>
       <ol
-        v-if="phaseIndex(run) >= 0"
+        v-if="run.status !== 'queued' && phaseIndex(run) >= 0"
         class="automation-phases"
         aria-label="自动制作阶段"
       >
@@ -140,7 +142,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         role="status"
         :class="{ 'needs-attention': run.status === 'waiting_user' || run.status === 'paused' }"
       >
-        <AppIcon :name="run.status === 'running' ? 'info' : 'pause'" />{{ run.error || '保持应用运行，可切换页面。完成后请在抖音窗口检查并亲自发布。' }}
+        <AppIcon :name="run.status === 'running' ? 'info' : 'pause'" />{{ run.error || (run.status === 'queued' ? '设置已保存，等待前面的流程完成或停止后自动开始。请保持应用运行。' : '保持应用运行，可切换页面。完成后请在抖音窗口检查并亲自发布、记录结果，队列才会继续。') }}
       </p>
       <div
         v-if="run.contentCheckWarnings.length"
@@ -187,7 +189,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
           暂停后续步骤
         </Button>
         <Button
-          v-else-if="run.status !== 'awaiting_publish' && run.input.workflowVersion === 2"
+          v-else-if="['paused', 'waiting_user'].includes(run.status) && run.input.workflowVersion === 2"
           :disabled="busy"
           @click="act(run, 'resume')"
         >
@@ -213,7 +215,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
           :disabled="busy"
           @click="act(run, 'cancel')"
         >
-          停止流程
+          {{ run.status === 'queued' ? '取消排队' : '停止流程' }}
         </Button>
       </div>
     </article>

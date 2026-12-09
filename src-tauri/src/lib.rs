@@ -83,6 +83,7 @@ pub fn run() {
             app.manage(ai::ActiveTasks::default());
             app.manage(douyin::DouyinPublisher::default());
             app.manage(automation::AutomationRuntime::default());
+            automation::start_queue(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

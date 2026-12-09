@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 自动制作顺序队列（2026-12-09，v29）
+
+`0029_automation_queue.sql` 重建 automation_runs 状态约束以加入 queued，按列保留原始字段、子任务、成果和发布标记。原单活动唯一索引不包含 queued，其余约束不变；用 rowid 插入顺序领取并在同一事务更新状态。重开仍暂停执行项，queued 保留。备份恢复与历史版本迁移全量回归通过，详见[自动制作队列](AUTOMATION-QUEUE.md)。
+
 ## 模型调用诊断服务名称（2026-12-08，v28）
 
 迁移 `0028_model_call_provider_name.sql` 为 `model_calls` 添加可空 `provider_name TEXT`。新调用保存所选服务名称快照，不关联可修改或删除的配置；旧记录为 NULL。分页、清理和备份继续使用原表及现有机制，不保存服务密钥或请求正文。

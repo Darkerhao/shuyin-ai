@@ -45,7 +45,7 @@ const coverTextMode = ref<CoverConfig['textMode']>('overlay')
 const coverTemplateId = ref<CoverConfig['templateId'] | 'ai'>('ai')
 const selectedCoverTemplate = computed(() => activeRun.value ? activeRun.value.input.selection.coverTemplateId ?? 'ai' : coverTemplateId.value)
 const account = ref<AutomationAccount | null>(automationAccount.value ? { ...automationAccount.value } : null)
-const accountReady = computed(() => !!account.value && !!automationAccount.value
+const accountReady = computed(() => !!queueAccount.value || !!account.value && !!automationAccount.value
   && account.value.id === automationAccount.value.id && account.value.key === automationAccount.value.key
   && account.value.name === automationAccount.value.name)
 const collectionName = ref<string | null>(null)
@@ -87,7 +87,10 @@ function updateMusic(value: BackgroundMusic | null) {
   if (value) musicVolume.value = value.volume
   backgroundMusic.value = value
 }
-const activeRun = computed(() => automationRuns.value.find(run => !['completed', 'cancelled'].includes(run.status)))
+const unfinishedRuns = computed(() => automationRuns.value.filter(run => !['completed', 'cancelled'].includes(run.status)))
+const queueAccount = computed(() => unfinishedRuns.value[0]?.input.account ?? null)
+const activeRun = computed(() => unfinishedRuns.value.find(run => run.projectId === props.projectId && (run.chapterId ?? null) === (props.chapterId ?? null)))
+const willQueue = computed(() => unfinishedRuns.value.length > 0 && !activeRun.value)
 const active = computed(() => !!activeRun.value)
 const selectedMusic = computed(() => activeRun.value ? activeRun.value.input.selection.backgroundMusic ?? null : backgroundMusic.value)
 watch(() => [props.projectId, props.chapterId], () => { backgroundMusic.value = null; musicAssets.value = []; void refreshMusicAssets() }, { immediate: true })
@@ -105,7 +108,8 @@ watch([activeRun, providers], ([current]) => {
   textProvider.value = current?.input.selection.textProviderId ?? (textProvider.value || textModels.value.find(provider => provider.isDefault)?.id || textModels.value[0]?.id || '')
   imageProvider.value = current?.input.selection.imageProviderId ?? (imageProvider.value || imageModels.value.find(provider => provider.isDefault)?.id || imageModels.value[0]?.id || '')
 }, { immediate: true })
-watch(activeRun, current => {
+watch([activeRun, queueAccount], ([current, queuedAccount]) => {
+  if (!current && queuedAccount) { account.value = { ...queuedAccount }; return }
   if (!current) return
   account.value = current.input.account ? { ...current.input.account } : null
   collectionName.value = current.input.selection.collectionName ?? null
@@ -421,7 +425,7 @@ async function start() {
       <div class="flex flex-wrap items-center gap-3">
         <Button
           variant="outline"
-          :disabled="busy || presetBusy || active || !isDesktop()"
+          :disabled="busy || presetBusy || active || willQueue || !isDesktop()"
           @click="readAccount"
         >
           打开抖音并读取账号
@@ -561,12 +565,26 @@ async function start() {
     >
       {{ error }}
     </p>
+    <p
+      v-if="willQueue"
+      role="status"
+      class="text-sm text-muted-foreground"
+    >
+      加入后按顺序执行，沿用队列账号。前面的流程暂停、需要处理或等待最终发布时，后续任务继续等待。
+    </p>
+    <p
+      v-else-if="activeRun?.status === 'queued'"
+      role="status"
+      class="text-sm text-muted-foreground"
+    >
+      当前内容已加入队列，设置已保存；可在任务列表取消排队。
+    </p>
     <Button
       class="justify-self-start"
       :disabled="busy || presetBusy || preferenceBusy || musicBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !subtitleValid || !imageProvider || !isDesktop()"
       @click="start"
     >
-      {{ busy ? '正在准备…' : '自动制作并准备发布' }}
+      {{ busy ? '正在准备…' : willQueue ? '加入自动制作队列' : '自动制作并准备发布' }}
     </Button>
   </section>
 </template>

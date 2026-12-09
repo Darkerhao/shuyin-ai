@@ -67,20 +67,15 @@ pub async fn start_automation(
     input: StartAutomationInput,
 ) -> Result<AutomationRun, String> {
     local_main(&window)?;
-    if app
-        .state::<AutomationRuntime>()
-        .0
-        .lock()
-        .map_err(|e| e.to_string())?
-        .is_some()
-    {
-        return Err("上一个自动流程仍在结束当前阶段，请稍后再开始。".into());
-    }
     app.state::<AudioAutomation>().require_available()?;
-    let account =
-        douyin::flow::require_automation_account(&app, &window, &app.state::<DouyinPublisher>())
-            .await?;
     let database = app.state::<Database>();
+    // Queueing must not inspect or navigate the upload page owned by the current run.
+    let account = if let Some(current) = database.active_automation_runs()?.first() {
+        current.input.account.clone()
+    } else {
+        douyin::flow::require_automation_account(&app, &window, &app.state::<DouyinPublisher>())
+            .await?
+    };
     for id in [&input.text_provider_id, &input.image_provider_id] {
         ai_commands::provider_key(
             &database.get_provider(id)?,
@@ -100,9 +95,6 @@ pub async fn start_automation(
     .await
     .map_err(|e| e.to_string())??;
     let run = database.create_automation(input, account)?;
-    if run.status == "running" {
-        launch_or_pause(&app, &run)?;
-    }
     Ok(run)
 }
 
@@ -126,6 +118,9 @@ pub async fn control_automation(
             return Err("当前阶段仍在结束，请稍后继续。已完成结果会保留。".into());
         }
         let run = database.automation_run(&id)?;
+        if run.status == "queued" {
+            return Err("排队任务会按顺序自动开始，可取消排队。".into());
+        }
         run.require_current_workflow()?;
         if action == "retry" {
             database.retry_automation_generation(&run, true)?;
@@ -166,7 +161,6 @@ pub async fn control_automation(
             }
         }
         let run = database.control_automation(&id, "resume")?;
-        launch_or_pause(&app, &run)?;
         return Ok(run);
     }
     let run = database.control_automation(&id, &action)?;
@@ -294,30 +288,34 @@ pub fn fail_automation_cover(
     database.fail_automation_cover(&id, run_id, &stage)
 }
 
-fn launch_or_pause(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
-    if let Err(error) = launch(app, &run.id) {
-        app.state::<Database>()
-            .set_automation_status(run, "paused", &error)?;
-        return Err(error);
-    }
-    Ok(())
+/// One application-owned dispatcher; navigation and snapshot polling do not control execution.
+pub fn start_queue(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if app.get_webview_window("main").is_none() {
+                break;
+            }
+            if let Err(error) = launch_next(&app) {
+                eprintln!("自动任务队列调度失败：{error}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    });
 }
 
-fn launch(app: &AppHandle, id: &str) -> Result<(), String> {
+fn launch_next(app: &AppHandle) -> Result<(), String> {
     let runtime = app.state::<AutomationRuntime>();
     let mut active = runtime.0.lock().map_err(|e| e.to_string())?;
-    if let Some(existing) = &*active {
-        return if existing == id {
-            Ok(())
-        } else {
-            Err("已有自动流程正在运行。".into())
-        };
+    if active.is_some() {
+        return Ok(());
     }
-    *active = Some(id.into());
+    let Some(run) = app.state::<Database>().next_automation()? else {
+        return Ok(());
+    };
+    *active = Some(run.id.clone());
     let handle = app.clone();
-    let id = id.to_owned();
     tauri::async_runtime::spawn(async move {
-        drive(&handle, &id).await;
+        drive(&handle, &run.id).await;
         if let Ok(mut active) = handle.state::<AutomationRuntime>().0.lock() {
             *active = None;
         }
