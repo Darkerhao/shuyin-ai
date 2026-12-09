@@ -108,10 +108,7 @@ impl CoverConfig {
             return Err("完整封面需要选择图片。".into());
         }
         if self.schema_version != 1
-            || !matches!(
-                self.template_id.as_str(),
-                "classic" | "night" | "spotlight" | "ember" | "ocean"
-            )
+            || template_style(&self.template_id).is_err()
             || !matches!(
                 (self.width, self.height),
                 (1440, 1080) | (1080, 1440) | (1920, 1080)

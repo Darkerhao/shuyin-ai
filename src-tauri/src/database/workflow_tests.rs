@@ -97,6 +97,48 @@ fn draft_restarts_and_overwrites_only_the_same_editor_without_adding_history() {
 }
 
 #[test]
+fn cover_catalog_styles_save_and_survive_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("data.sqlite3");
+    let db = Database::open(path.clone());
+    let p = project(&db);
+    let templates: serde_json::Value =
+        serde_json::from_str(include_str!("../../../src/types/coverTemplates.json")).unwrap();
+    let mut expected = Vec::new();
+    for (id, template) in templates.as_object().unwrap() {
+        let mut value = template["style"].clone();
+        for (key, field) in serde_json::json!({
+            "schemaVersion": 1, "templateId": id, "width": 1440, "height": 1080,
+            "title": "为什么越努力\n越焦虑？", "subtitle": "读书示例", "brand": "甲子 · 读书",
+            "backgroundAssetId": null
+        })
+        .as_object()
+        .unwrap()
+        {
+            value[key] = field.clone();
+        }
+        let config: covers::CoverConfig = serde_json::from_value(value).unwrap();
+        db.save_cover_version(&p.id, config.clone(), None, None)
+            .unwrap();
+        db.save_cover_preset(id, config.clone()).unwrap();
+        expected.push(config);
+    }
+    let mut unknown = expected[0].clone();
+    unknown.template_id = "unknown".into();
+    assert!(db.save_cover_version(&p.id, unknown, None, None).is_err());
+    drop(db);
+    let db = Database::open(path);
+    let versions = db.list_cover_versions(&p.id, None).unwrap();
+    let presets = db.list_cover_presets().unwrap();
+    for config in expected {
+        assert!(versions.iter().any(|version| version.config == config));
+        assert!(presets
+            .iter()
+            .any(|preset| preset.style["templateId"] == config.template_id));
+    }
+}
+
+#[test]
 fn style_presets_contain_only_reusable_style_and_old_covers_default_to_center() {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::open(dir.path().join("data.sqlite3"));

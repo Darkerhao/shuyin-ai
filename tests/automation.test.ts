@@ -6,7 +6,7 @@ import { automationRuns, automationConsent, automationAccount, renderAutomationC
 import * as automation from '../src/services/automation'
 import { readBackground } from '../src/services/covers'
 import { coverPng, decodeBackground } from '../src/services/coverRenderer'
-import { newCover } from '../src/types/cover'
+import { coverTemplates, newCover } from '../src/types/cover'
 import { listProviders } from '../src/services/ai'
 import { listAssets, mediaSource } from '../src/services/projects'
 import { emptyStaticConfig, videoThemes } from '../src/types/video'
@@ -101,18 +101,19 @@ describe('automatic cover execution outside the cover page', () => {
   it.each([
     { kind: 'asset' as const, assetId: 'source1' },
     { kind: 'chapter' as const, chapterId: 'chapter1' },
-  ])('submits a fixed cover style for $kind and omits it for embedded images', async source => {
+  ].flatMap(source => (['spotlight', 'signal'] as const).map(templateId => ({ source, templateId }))))('submits $templateId for $source.kind and omits it for embedded images', async ({ source, templateId }) => {
     automationConsent.value = true
     automationAccount.value = { id: null, name: '已确认账号', key: 'identity' }
     vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
     const wrapper = mount(AutomationSetup, { props: { saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source }) } })
     await flushPromises()
     expect(wrapper.get('#automation-cover-template').text()).toBe('AI 推荐排版')
-    await chooseSelect(wrapper, '#automation-cover-template', '黑金焦点 · 强烈反差 · 悬念提问')
-    expect(wrapper.get('[aria-label="封面排版样式示意"]').text()).toContain('黑金焦点')
+    const template = coverTemplates[templateId]
+    await chooseSelect(wrapper, '#automation-cover-template', `${template.label} · ${template.description}`)
+    expect(wrapper.get('[aria-label="封面排版样式示意"]').text()).toContain(template.label)
     await wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!.trigger('click')
     await flushPromises()
-    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ source, coverTemplateId: 'spotlight' }) })
+    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ source, coverTemplateId: templateId }) })
     await chooseSelect(wrapper, '#automation-cover-mode', 'AI 整图封面')
     expect(wrapper.find('#automation-cover-template').exists()).toBe(false)
     await wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!.trigger('click')
