@@ -168,18 +168,15 @@ impl Database {
                 return Err("背景音乐请选择音频文件。".into());
             }
             inspect(&path)?;
-            let existing: Option<(String, Option<String>)> = connection
+            let existing: Option<String> = connection
                 .query_row(
-                    "SELECT id,chapter_id FROM assets WHERE project_id=?1 AND file_path=?2 AND asset_type='audio'",
+                    "SELECT id FROM assets WHERE project_id=?1 AND file_path=?2 AND asset_type='audio'",
                     params![project_id, path.to_string_lossy().as_ref()],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| row.get(0),
                 )
                 .optional()
                 .map_err(|e| e.to_string())?;
-            if let Some((id, scope)) = existing {
-                if scope.as_deref() != chapter_id {
-                    return Err("该音乐已关联到本书的其他创作范围，请切换到对应整书或章节使用。".into());
-                }
+            if let Some(id) = existing {
                 return Ok(id);
             }
             register_existing(connection, project_id, &path, Some("audio"), None, chapter_id)
@@ -262,13 +259,26 @@ impl Database {
         project_id: &str,
         chapter_id: Option<&str>,
     ) -> Result<Vec<Asset>, String> {
+        self.list_assets_for(project_id, chapter_id, false)
+    }
+
+    pub fn list_music_assets(&self, project_id: &str) -> Result<Vec<Asset>, String> {
+        self.list_assets_for(project_id, None, true)
+    }
+
+    fn list_assets_for(
+        &self,
+        project_id: &str,
+        chapter_id: Option<&str>,
+        music_only: bool,
+    ) -> Result<Vec<Asset>, String> {
         self.with_connection(|c| {
             super::chapters::require_scope(c,project_id,chapter_id)?;
             let mut query = c.prepare("SELECT id,project_id,asset_type,file_path,original_name,file_size,modified_at,created_at,chapter_id
                 FROM assets
-                WHERE project_id=?1 AND (chapter_id IS ?2 OR (?2 IS NOT NULL AND chapter_id IS NULL AND asset_type IN ('image','document')))
+                WHERE project_id=?1 AND ((?3 AND asset_type='audio') OR (NOT ?3 AND (chapter_id IS ?2 OR (?2 IS NOT NULL AND chapter_id IS NULL AND asset_type IN ('image','document')))))
                 ORDER BY created_at DESC,id").map_err(|e|e.to_string())?;
-            let rows = query.query_map(params![project_id,chapter_id], |r| Ok(Asset {
+            let rows = query.query_map(params![project_id,chapter_id,music_only], |r| Ok(Asset {
                 id: r.get(0)?,
                 project_id: r.get(1)?,
                 chapter_id: r.get(8)?,

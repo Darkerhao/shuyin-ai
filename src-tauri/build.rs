@@ -20,6 +20,7 @@ fn main() {
             "save_project",
             "delete_project",
             "list_assets",
+            "list_music_assets",
             "link_asset",
             "link_music_asset",
             "unlink_asset",

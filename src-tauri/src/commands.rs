@@ -253,6 +253,13 @@ pub fn list_assets(
     database.list_assets(&project_id, chapter_id.as_deref())
 }
 #[tauri::command]
+pub fn list_music_assets(
+    database: State<'_, Database>,
+    project_id: String,
+) -> Result<Vec<Asset>, String> {
+    database.list_music_assets(&project_id)
+}
+#[tauri::command]
 pub fn link_asset(
     database: State<'_, Database>,
     project_id: String,

@@ -60,10 +60,25 @@ fn account() -> Account {
 #[test]
 fn automation_background_music_is_frozen_and_protected_until_cancelled() {
     let (directory, database, mut input) = setup();
+    let chapter = database
+        .save_chapter(
+            &input.project_id,
+            None,
+            chapters::ChapterInput {
+                title: "第一章".into(),
+                content: "章节正文".into(),
+            },
+        )
+        .unwrap();
     let path = directory.path().join("配乐.wav");
     fs::write(&path, b"music").unwrap();
     let asset_id = database
-        .link_asset(&input.project_id, path.to_str().unwrap(), None, None)
+        .link_asset(
+            &input.project_id,
+            path.to_str().unwrap(),
+            None,
+            Some(&chapter.id),
+        )
         .unwrap();
     input.background_music = Some(crate::video::BackgroundMusic {
         asset_id: asset_id.clone(),

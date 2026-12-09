@@ -440,25 +440,123 @@ fn music_selection_checks_type_file_and_scope() {
             .unwrap(),
         id
     );
-    assert!(db
-        .link_music_asset(&project.id, music.to_str().unwrap(), None)
-        .unwrap_err()
-        .contains("其他创作范围"));
+    assert_eq!(
+        db.link_music_asset(&project.id, music.to_str().unwrap(), None)
+            .unwrap(),
+        id
+    );
+    let second = db
+        .save_chapter(
+            &project.id,
+            None,
+            chapters::ChapterInput {
+                title: "第二章".into(),
+                content: "另一章正文".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        db.link_music_asset(&project.id, music.to_str().unwrap(), Some(&second.id))
+            .unwrap(),
+        id
+    );
+    for scope in [None, Some(chapter.id.as_str()), Some(second.id.as_str())] {
+        let mut selection = crate::video::BackgroundMusic {
+            asset_id: id.clone(),
+            sha256: String::new(),
+            volume: 0.12,
+        };
+        db.with_connection(|c| {
+            super::video::freeze_background_music(c, &project.id, scope, &mut selection)?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(selection.sha256.len(), 64);
+    }
+    // Reusing music must not move the original narration asset to another chapter.
+    assert_eq!(db.list_assets(&project.id, None).unwrap().len(), 0);
+    assert_eq!(
+        db.list_assets(&project.id, Some(&second.id)).unwrap().len(),
+        0
+    );
+    assert_eq!(
+        db.list_assets(&project.id, Some(&chapter.id)).unwrap()[0]
+            .chapter_id
+            .as_deref(),
+        Some(chapter.id.as_str())
+    );
+    let whole_book_music = dir.path().join("整书配乐.wav");
+    fs::write(&whole_book_music, b"whole book music").unwrap();
+    let whole_book_id = db
+        .link_music_asset(&project.id, whole_book_music.to_str().unwrap(), None)
+        .unwrap();
+    assert_eq!(
+        db.link_music_asset(
+            &project.id,
+            whole_book_music.to_str().unwrap(),
+            Some(&chapter.id)
+        )
+        .unwrap(),
+        whole_book_id
+    );
+    let mut whole_book_selection = crate::video::BackgroundMusic {
+        asset_id: whole_book_id.clone(),
+        sha256: String::new(),
+        volume: 0.12,
+    };
+    db.with_connection(|c| {
+        super::video::freeze_background_music(
+            c,
+            &project.id,
+            Some(&second.id),
+            &mut whole_book_selection,
+        )?;
+        Ok(())
+    })
+    .unwrap();
     let other = db.save_project(None, input("另一本书")).unwrap();
     let other_id = db
         .link_music_asset(&other.id, music.to_str().unwrap(), None)
         .unwrap();
     assert_ne!(id, other_id);
+    assert_eq!(db.list_music_assets(&other.id).unwrap().len(), 1);
+    let mut foreign_selection = crate::video::BackgroundMusic {
+        asset_id: other_id,
+        sha256: String::new(),
+        volume: 0.12,
+    };
+    assert!(db
+        .with_connection(|c| {
+            super::video::freeze_background_music(c, &project.id, None, &mut foreign_selection)?;
+            Ok(())
+        })
+        .is_err());
     assert!(db
         .link_music_asset(&other.id, music.to_str().unwrap(), Some(&chapter.id))
         .is_err());
     let image = dir.path().join("图片.png");
     fs::write(&image, b"image").unwrap();
+    db.link_asset(&project.id, image.to_str().unwrap(), None, None)
+        .unwrap();
+    let music_assets = db.list_music_assets(&project.id).unwrap();
+    assert_eq!(music_assets.len(), 2);
+    assert!(music_assets.iter().all(|asset| asset.asset_type == "audio"));
+    assert!(music_assets.iter().any(|asset| asset.id == id));
+    assert!(music_assets.iter().any(|asset| asset.id == whole_book_id));
     assert!(db
         .link_music_asset(&project.id, image.to_str().unwrap(), None)
         .unwrap_err()
         .contains("音频文件"));
     fs::remove_file(&music).unwrap();
+    assert_eq!(
+        db.list_music_assets(&project.id)
+            .unwrap()
+            .iter()
+            .find(|asset| asset.id == id)
+            .unwrap()
+            .exists_status,
+        "missing"
+    );
     assert!(db
         .link_music_asset(&project.id, music.to_str().unwrap(), Some(&chapter.id))
         .is_err());
@@ -466,7 +564,7 @@ fn music_selection_checks_type_file_and_scope() {
         db.list_assets(&project.id, Some(&chapter.id))
             .unwrap()
             .len(),
-        1
+        2
     );
 }
 #[test]

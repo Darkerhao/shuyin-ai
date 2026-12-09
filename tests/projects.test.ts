@@ -24,7 +24,7 @@ import { emptyProject, type Asset, type Project } from '../src/types/project'
 vi.mock('../src/services/projects', async (original) => ({
   ...await original<typeof api>(),
   isDesktop: vi.fn(), listProjects: vi.fn(), getProject: vi.fn(), saveProject: vi.fn(), deleteProject: vi.fn(), getChapter: vi.fn(), saveChapter: vi.fn(), listChapters: vi.fn(),
-  listAssets: vi.fn(), linkAsset: vi.fn(), unlinkAsset: vi.fn(), chooseAsset: vi.fn(), chooseSourceDocument: vi.fn(),
+  listAssets: vi.fn(), listMusicAssets: vi.fn(), linkAsset: vi.fn(), unlinkAsset: vi.fn(), chooseAsset: vi.fn(), chooseSourceDocument: vi.fn(),
   workspaceSettings: vi.fn(), chooseDirectory: vi.fn(), setWorkspaceRoot: vi.fn(), chooseBackup: vi.fn(), createBackup: vi.fn(), restoreBackup: vi.fn(),
 }))
 const saved: Project = { ...emptyProject(), id: 'p1', title: '活着', author: '余华', workspacePath: 'D:/books/p1', createdAt: '2026-10-23T00:00:00Z', updatedAt: '2026-10-23T00:00:00Z', archivedAt: null }
@@ -56,6 +56,7 @@ beforeEach(() => {
   vi.mocked(api.listProjects).mockResolvedValue([saved])
   vi.mocked(api.getProject).mockResolvedValue(saved)
   vi.mocked(api.listAssets).mockResolvedValue([])
+  vi.mocked(api.listMusicAssets).mockResolvedValue([])
   vi.mocked(api.workspaceSettings).mockResolvedValue({ root: 'D:/books', databasePath: 'D:/data.sqlite3' })
 })
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.unstubAllGlobals() })
