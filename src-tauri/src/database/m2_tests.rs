@@ -198,10 +198,7 @@ fn generation_ignores_legacy_duration_and_backup_preserves_it() {
         .get("targetDurationSeconds")
         .is_none());
     let user: serde_json::Value = serde_json::from_str(&prepared.user).unwrap();
-    assert_eq!(
-        user["audio"],
-        serde_json::json!({"seriesName":"读懂一本书"})
-    );
+    assert!(user.get("audio").is_none(), "生成输入不应注入固定系列名");
     assert_eq!(user["book"]["sourceNotes"], p.input.source_notes);
     db.end_generation(&task, "cancelled", "cancelled", "cancelled")
         .unwrap();

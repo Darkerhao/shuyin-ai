@@ -357,7 +357,7 @@ fn chapter_generation_freezes_the_selected_text_and_duration_only_updates_that_c
     assert_eq!(sent["book"]["sourceNotes"], "冻结的第一章正文。");
     assert!(!prepared.user.contains("原始资料"));
     assert!(!prepared.user.contains("第二章正文不能混入"));
-    assert_eq!(sent["audio"], serde_json::json!({"seriesName":"读懂一章"}));
+    assert!(sent.get("audio").is_none(), "生成输入不应注入固定系列名");
     assert!(prepared
         .input
         .source_snapshot

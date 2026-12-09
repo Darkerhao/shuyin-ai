@@ -542,7 +542,6 @@ impl Database {
                 user["sourceScope"] = serde_json::json!({"kind":"chapter","chapterId":source.chapter_id,"chapterTitle":source.chapter_title});
                 book_title = source.book_title.clone();
             } else { user["sourceScope"] = serde_json::json!({"kind":"book"}); }
-            user["audio"] = serde_json::json!({"seriesName": if chapter_title.is_some() {"读懂一章"} else {"读懂一本书"}});
             if let Some(base) = &base {
                 user["currentContent"] = serde_json::to_value(&base.content).map_err(|e|e.to_string())?;
                 user["revision"] = serde_json::to_value(&input.revision).map_err(|e|e.to_string())?;
