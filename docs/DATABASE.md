@@ -194,7 +194,7 @@ save_project_with_documents/save_publish_task的同一事务在正式保存成�
 
 ## 本机主题偏好（2026-11-05，仍为v17）
 
-主题属于设备显示偏好，保存为当前应用 WebView 的 `localStorage.shuyin.theme`，值仅为 `light` / `dark`；不是业务数据，不写入 SQLite、编辑草稿或素材配置，不随数据库/完整资料备份恢复。清除应用 WebView 数据后回到默认深色，可再次选择。无表、列、索引和SQL迁移，SQLite继续作为结构化业务数据权威来源。见[浅色风格验收](LIGHT-THEME-VERIFICATION.md)。
+主题属于设备显示偏好，保存为当前应用 WebView 的 `localStorage.shuyin.theme`，值仅为 `light` / `dark`；不是业务数据，不写入 SQLite、编辑草稿或素材配置，不随数据库/完整资料备份恢复。首次打开、未设置或遇到无效值时默认为浅色；清除 WebView 数据后重新使用浅色，也可再次选择深色。无表、列、索引和SQL迁移；导航改组和任务折叠状态不增加持久化数据。SQLite继续作为结构化业务数据权威来源。见[浅色风格验收](LIGHT-THEME-VERIFICATION.md)及[工作台重构](UI-WORKBENCH-REDESIGN.md)。
 
 ## 第二版页面与选择导出（2026-11-05，仍为v17）
 

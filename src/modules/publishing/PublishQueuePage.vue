@@ -245,7 +245,7 @@ onMounted(() => { if (desktop) void load() })
 
 <style scoped>
 .queue-reminder { display: flex; align-items: center; gap: 6px; color: var(--info); font: 400 12px/16px var(--font-mono); }
-.queue-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel-surface); backdrop-filter: blur(16px); }
+.queue-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
 .queue-filters { display: flex; flex-wrap: wrap; gap: 4px; }
 .queue-filters button { border: 1px solid transparent; border-radius: 12px; font-size: 12px; color: var(--muted-foreground); }
 .queue-filters button[aria-pressed='true'] { color: var(--info); background: color-mix(in srgb, var(--info) 10%, transparent); border-color: color-mix(in srgb, var(--info) 30%, transparent); box-shadow: var(--info-glow); }

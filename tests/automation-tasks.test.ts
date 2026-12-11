@@ -25,6 +25,10 @@ async function render(run: AutomationRun) {
 }
 it('shows completed preceding stages without treating a created audio task as a completed audio result', async () => {
   const wrapper = await render(fixture())
+  expect(wrapper.get('summary.automation-studio-trigger').text()).toContain('进行中 · 按本次方案制作音频')
+  expect(wrapper.get('details.automation-studio').attributes('open')).toBeUndefined()
+  await wrapper.get('summary.automation-studio-trigger').trigger('click')
+  expect(wrapper.get('details.automation-studio').attributes('open')).toBeDefined()
   expect(wrapper.findAll('[data-state="done"]')).toHaveLength(1)
   expect(wrapper.get('[aria-current="step"]').text()).toBe('原声音频进行中')
   expect(wrapper.text()).not.toContain('实际音频')
@@ -42,6 +46,8 @@ it('announces automatic retries and displays the actual model after fallback', a
 })
 it('preserves paused and failed phase feedback and only exposes saved cover versions', async () => {
   const wrapper = await render(fixture({ status: 'paused', stage: 'portrait_image', error: '图片生成失败，已有结果保留', actualDurationSeconds: 625, landscapeCoverId: 'cover1' }))
+  expect(wrapper.get('details.automation-studio').attributes('open')).toBeDefined()
+  expect(wrapper.get('.automation-trigger-status').text()).toBe('需要处理')
   expect(wrapper.get('[aria-current="step"]').text()).toBe('三尺寸封面已暂停')
   expect(wrapper.text()).toContain('实际音频 10 分 25 秒')
   expect(wrapper.text()).not.toContain('目标')

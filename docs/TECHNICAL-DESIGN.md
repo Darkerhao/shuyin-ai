@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 创作工作台导航与共享主题（2026-12-11）
+
+`App.vue` 只维护两个一级创作入口和四个工具入口；书籍步骤继续由共享 `ProjectNavigation` 依书/章范围显示，带真实进度和既有快捷键。窄窗口通过 native `details/summary` 显示工具菜单，选择后收起。自动流程仍由原 `AutomationTasks` 和 SQLite 快照驱动，常态折叠；待处理、出错、内容提醒和等待发布时展开，不增加任务状态存储或计数来源。主题继续只保存于 `localStorage.shuyin.theme`；无值和无效值默认为浅色，明确的 `dark` / `light` 偏好继续还原。共享表面令牌收敛为中性实色、细分隔和低阴影；保留模块内语义色、封面图像、视频画面与播放器处理。变更范围不含业务服务、数据库、命令、文件权限或 Provider。设计与验证见[重构记录](UI-WORKBENCH-REDESIGN.md)。
+
 ## 背景音乐按书籍复用（2026-12-09）
 
 `link_music_asset` 按书籍和规范路径复用音频，`list_music_assets` 读取本书音频；`freeze_background_music` 校验书籍、类型、摘要及音量，不限制配乐所属章节。普通素材列表、旁白和字幕保持原范围校验，无 SQL 迁移。详见[背景音乐](VIDEO-BACKGROUND-MUSIC.md)。

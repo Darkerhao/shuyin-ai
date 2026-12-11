@@ -1455,7 +1455,7 @@ onBeforeUnmount(() => {
 .video-job-heading p { margin-top: 4px; padding-left: 15px; font-size: 12px; }
 .video-job-heading [role='combobox'] { width: auto; min-width: 0; max-width: 360px; }
 .video-task-workspace { scroll-margin-top: calc(var(--workspace-sticky-top) + 20px); }
-.video-section-nav { position: sticky; top: 72px; z-index: 20; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel-surface); backdrop-filter: blur(16px); box-shadow: var(--panel-shadow); }
+.video-section-nav { position: sticky; top: 72px; z-index: 20; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); box-shadow: var(--panel-shadow); }
 .video-section-links { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .video-section-links > span { padding-inline: 8px; font-size: 12px; color: var(--muted-foreground); }
 .video-section-links button { gap: 6px; }

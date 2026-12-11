@@ -2,7 +2,7 @@ import { readonly, ref } from 'vue'
 
 type Theme = 'dark' | 'light'
 const storageKey = 'shuyin.theme'
-const theme = ref<Theme>('dark')
+const theme = ref<Theme>('light')
 const error = ref('')
 
 function applyTheme(value: Theme) {
@@ -12,11 +12,11 @@ function applyTheme(value: Theme) {
 
 export function initializeTheme() {
   try {
-    applyTheme(globalThis.localStorage.getItem(storageKey) === 'light' ? 'light' : 'dark')
+    applyTheme(globalThis.localStorage.getItem(storageKey) === 'dark' ? 'dark' : 'light')
     error.value = ''
   } catch {
-    applyTheme('dark')
-    error.value = '主题偏好读取失败，本次使用深色风格。'
+    applyTheme('light')
+    error.value = '主题偏好读取失败，本次使用浅色风格。'
   }
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { isDesktop } from '../services/projects'
 import { automationRuns, automationError, refreshAutomation, renderAutomationCover, controlAutomation, stages, type AutomationRun } from '../services/automation'
@@ -37,8 +37,16 @@ const active = computed(() => automationRuns.value.filter(run => !['completed', 
 const queued = computed(() => active.value.filter(run => run.status === 'queued'))
 const queuePosition = (run: AutomationRun) => queued.value.findIndex(item => item.id === run.id) + 1
 const working = computed(() => active.value.some(run => run.status === 'running'))
+const runningStage = computed(() => {
+  const run = active.value.find(item => item.status === 'running')
+  return run ? run.stage === 'storyboard' && run.input.selection.videoMode === 'static' ? '准备背景图文画面' : stages[run.stage] ?? run.stage : ''
+})
 const busy = ref(false)
 const error = ref('')
+const needsAttention = computed(() => active.value.some(run => ['paused', 'waiting_user', 'awaiting_publish'].includes(run.status) || !!run.error || run.contentCheckWarnings.length > 0) || !!automationError.value || !!error.value)
+const summaryStatus = computed(() => needsAttention.value ? '需要处理' : working.value ? `进行中 · ${runningStage.value}` : queued.value.length ? `${queued.value.length} 项排队中` : '等待发布确认')
+const expanded = ref(false)
+watch(needsAttention, value => { if (value) expanded.value = true }, { immediate: true })
 function audioDuration(run: AutomationRun) {
   const seconds = Math.round(run.actualDurationSeconds ?? 0)
   return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
@@ -64,16 +72,33 @@ async function act(run: AutomationRun, action: 'pause' | 'resume' | 'cancel' | '
 async function showPublishing() {
   try { await openDouyinWindow() } catch (cause) { error.value = String(cause) }
 }
+function updateExpanded(event: globalThis.Event) {
+  expanded.value = (event.currentTarget as globalThis.HTMLDetailsElement).open
+}
 onMounted(() => { if (isDesktop()) void poll() })
 onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
 </script>
 
 <template>
-  <aside
+  <details
     v-if="active.length || automationError || error"
     class="automation-studio"
     aria-label="自动制作与发布"
+    :open="expanded"
+    @toggle="updateExpanded"
   >
+    <summary class="automation-studio-trigger">
+      <span class="automation-trigger-icon"><AppIcon name="bolt" /></span>
+      <span class="automation-trigger-title">自动制作 <span>{{ active.length }}</span></span>
+      <span
+        class="automation-trigger-status"
+        :data-tone="needsAttention ? 'attention' : working ? 'working' : 'neutral'"
+      ><i aria-hidden="true" />{{ summaryStatus }}</span>
+      <AppIcon
+        name="chevron"
+        class="automation-trigger-chevron"
+      />
+    </summary>
     <p
       v-if="automationError || error"
       role="alert"
@@ -219,12 +244,26 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         </Button>
       </div>
     </article>
-  </aside>
+  </details>
 </template>
 
 <style scoped>
-.automation-studio { margin-bottom: 24px; border: 1px solid var(--active-border); border-radius: 16px; background: var(--panel-surface); box-shadow: var(--panel-shadow); overflow: hidden; }
-.automation-studio > [role='alert'] { margin: 0; padding: 16px 20px; color: var(--destructive); }
+.automation-studio { margin-bottom: 20px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); box-shadow: var(--panel-shadow); overflow: hidden; }
+.automation-studio:not([open]) { position: sticky; top: 72px; z-index: 25; }
+.automation-studio[open] { border-color: color-mix(in srgb, var(--primary) 32%, var(--border)); }
+.automation-studio-trigger { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 8px 14px; list-style: none; cursor: pointer; }
+.automation-studio-trigger::-webkit-details-marker { display: none; }
+.automation-trigger-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: var(--accent); color: var(--primary); }
+.automation-trigger-title { color: var(--heading); font-size: 13px; font-weight: 650; }
+.automation-trigger-title > span { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: 4px; padding-inline: 5px; border-radius: 10px; background: var(--secondary); color: var(--text-secondary); font-size: 11px; }
+.automation-trigger-status { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: var(--muted-foreground); font-size: 12px; }
+.automation-trigger-status[data-tone='working'] { color: var(--info); }
+.automation-trigger-status[data-tone='attention'] { color: var(--warning); }
+.automation-trigger-status > i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.automation-trigger-status[data-tone='working'] > i { animation: task-breathe 2s ease-in-out infinite; }
+.automation-trigger-chevron { width: 14px; height: 14px; color: var(--muted-foreground); transform: rotate(90deg); transition: transform 150ms ease-out; }
+.automation-studio[open] .automation-trigger-chevron { transform: rotate(-90deg); }
+.automation-studio > [role='alert'] { margin: 0; padding: 14px 18px; border-top: 1px solid var(--border); color: var(--destructive); }
 .automation-run { --task-tone: var(--primary); min-width: 0; padding: 20px; }
 .automation-run + .automation-run { border-top: 1px solid var(--border); }
 .automation-run[data-status='paused'], .automation-run[data-status='waiting_user'] { --task-tone: var(--warning); }

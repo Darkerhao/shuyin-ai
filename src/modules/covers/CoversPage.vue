@@ -1816,7 +1816,7 @@ onMounted(async () => {
 .covers-page .typography-controls :deep([data-slot='input']), .covers-page .typography-controls :deep([data-slot='select-trigger']) { height: 30px; padding: 6px 10px; border-radius: 8px; font: inherit; }
 .covers-page .typography-controls :deep(input[type='number']) { text-align: center; }
 .covers-page .typography-controls :deep(input[type='color']) { height: 34px; padding: 2px; cursor: pointer; }
-.covers-page > .history-panel { margin-top: 24px; padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel-surface); }
+.covers-page > .history-panel { margin-top: 24px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-surface); }
 .history-trigger { display: flex; width: 100%; align-items: center; gap: 8px; font: 400 12px/16px var(--font-mono); }
 .history-trigger .app-icon { color: var(--cover-accent); }
 .history-trigger::after { margin-left: 0; color: var(--cover-accent); }
