@@ -680,7 +680,7 @@ onMounted(() => { if (desktop) void load() })
 .model-heading-status { border: 1px solid var(--active-border); border-radius: 999px; padding: 2px 10px; background: var(--accent); color: var(--primary); font: 400 10px/15px var(--font-mono); }
 .add-model-button { min-height: 40px; padding-inline: 20px; border-radius: 12px; background: var(--action-gradient); color: var(--primary-foreground); box-shadow: var(--primary-glow); }
 .model-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; gap: 24px; }
-.model-library, .model-editor { min-width: 0; border: 1px solid var(--border); box-shadow: var(--panel-shadow); border-radius: 16px; background: var(--panel-surface); backdrop-filter: blur(16px); }
+.model-library, .model-editor { min-width: 0; border: 1px solid var(--border); box-shadow: var(--panel-shadow); border-radius: 8px; background: var(--panel-surface); }
 .model-library { position: sticky; top: var(--workspace-sticky-top); padding: 16px; }
 .library-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .library-title h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; line-height: 16px; }
@@ -783,7 +783,7 @@ onMounted(() => { if (desktop) void load() })
 .models-footer a:hover { color: var(--info); }
 .models-load-error { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; padding: 16px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); font-size: 13px; }
 .models-load-error p { margin: 3px 0 0; color: var(--muted-foreground); font-size: 12px; }
-@media (prefers-reduced-transparency: reduce) { .model-library, .model-editor { backdrop-filter: none; background: var(--card); } }
+@media (prefers-reduced-transparency: reduce) { .model-library, .model-editor { background: var(--card); } }
 @media (max-width: 1180px) { .model-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } .reasoning-row { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
 @media (max-width: 1023px) { .model-layout { grid-template-columns: minmax(0, 1fr); } .model-library { position: static; } .provider-list { max-height: 280px; } .provider-group-items { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .models-heading { flex-wrap: wrap; gap: 16px; } .provider-group-items, .model-fields, .reasoning-row { grid-template-columns: minmax(0, 1fr); } .model-editor-heading, .model-section, .model-actions { padding: 16px; } .model-editor-heading { flex-wrap: wrap; } .editor-kind { margin-left: 0; } .model-section-heading > span { display: none; } .model-action-buttons { width: 100%; } .model-action-buttons > button { flex: 1; } .model-save-status { flex-basis: 100%; } .model-danger-zone, .models-load-error { flex-wrap: wrap; } .models-footer { justify-content: flex-start; } }

@@ -36,7 +36,10 @@ async function render(path: string, { pendingNavigation = false } = {}) {
     { path: '/', redirect: '/projects' },
     { path: '/projects', component: ProjectsPage }, { path: '/projects/new', component: ProjectPage },
     { path: '/settings/models', component: { template: '<p>模型设置</p>' } },
-    { path: '/projects/:id', component: ProjectPage, props: true }, { path: '/projects/:id/writing', component: { template: '<p>发布文案与音频提示词</p>' } }, { path: '/assets', component: ProjectAssets, props: { projectId: 'p1' } }, { path: '/settings', component: SettingsPage },
+    ...['/publishing', '/about'].map(path => ({ path, component: { template: '<p>页面</p>' } })),
+    ...['writing', 'covers', 'video', 'publishing'].map(step => ({ path: `/projects/:id/${step}`, component: { template: '<nav class="project-navigation"><a v-for="step in 5" :key="step">书籍流程 {{ step }}</a></nav>' } })),
+    { path: '/verification', component: { template: '<p>技术验证</p>' } },
+    { path: '/projects/:id', component: ProjectPage, props: true }, { path: '/assets', component: ProjectAssets, props: { projectId: 'p1' } }, { path: '/settings', component: SettingsPage },
   ] })
   if (pendingNavigation) router.options.history.replace(path)
   else await router.push(path)
@@ -258,6 +261,28 @@ describe('M1 projects and materials', () => {
     expect(document.activeElement).toBe(wrapper.get('#main-content').element)
     expect(router.currentRoute.value.path).toBe('/settings/models')
   })
+  it('keeps global navigation grouped, exposes every utility route, and shows book steps only in the book workspace', async () => {
+    const { wrapper, router } = await render('/projects')
+    const primary = wrapper.findAll('.sidebar-nav-group:first-child > a').map(link => link.attributes('href'))
+    const tools = wrapper.findAll('.sidebar-nav-group:last-of-type > a').map(link => link.attributes('href'))
+    expect(primary).toEqual(['/projects', '/publishing'])
+    expect(tools).toEqual(['/settings/models', '/settings', '/verification', '/about'])
+    expect(wrapper.find('.project-navigation').exists()).toBe(false)
+    await router.push('/projects/p1'); await flushPromises()
+    expect(wrapper.findAll('.project-navigation a')).toHaveLength(5)
+    expect(wrapper.findAll('.sidebar-nav-group a').map(link => link.text().trim())).toEqual(['我的书籍', '发布任务', '模型设置', '数据与备份', '技术验证', '关于与更新'])
+    expect(wrapper.get('.sidebar-nav-group a[aria-label="我的书籍"]').attributes('aria-current')).toBe('page')
+  })
+  it('opens the narrow-window tools menu and closes it after choosing a utility route', async () => {
+    const { wrapper, router } = await render('/projects')
+    const menu = wrapper.get('.mobile-tools-menu')
+    await menu.get('summary').trigger('click')
+    expect(menu.attributes('open')).toBeDefined()
+    await menu.get('a[aria-label="技术验证"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/verification')
+    expect(wrapper.get('.mobile-tools-menu').attributes('open')).toBeUndefined()
+  })
   it('previews imported notes and appends only after adoption, preserving existing notes and source', async () => {
     const imported = { text: '# 阅读笔记\n观点', sourceName: '笔记.md', sourcePath: 'D:/笔记.md' }
     vi.mocked(notes.chooseNote).mockResolvedValue('D:/笔记.md')
@@ -457,7 +482,7 @@ describe('M1 projects and materials', () => {
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(api.saveProject).toHaveBeenCalledWith(null, expect.objectContaining({ title: '活着' }), [])
     expect(router.currentRoute.value.path).toBe('/projects/p1/writing')
-    expect(wrapper.text()).toContain('发布文案与音频提示词')
+    expect(wrapper.findAll('.project-navigation a')).toHaveLength(5)
   })
   it('preserves edited input after save failure and prevents accidental route loss', async () => {
     const { wrapper, router } = await render('/projects/p1')

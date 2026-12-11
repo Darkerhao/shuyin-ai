@@ -54,7 +54,7 @@ async function render(path = '/projects') {
     { path: '/projects', component: ProjectsPage }, { path: '/projects/new', component: ProjectPage },
     { path: '/projects/:id', component: ProjectPage, props: true },
     ...['writing', 'covers', 'video', 'publishing'].map(step => ({ path: `/projects/:id/${step}`, component: Page, props: true })),
-    ...['/publishing', '/settings/models', '/settings', '/about'].map(path => ({ path, component: { template: '<p>设置</p>' } })),
+    ...['/publishing', '/settings/models', '/settings', '/verification', '/about'].map(path => ({ path, component: { template: '<p>设置</p>' } })),
   ] })
   await router.push(path); await router.isReady()
   const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } }); mounted.push(wrapper)
@@ -64,17 +64,17 @@ it('switches the whole interface and notifications without remounting or saving 
   const { wrapper, router } = await render('/projects/p1')
   await wrapper.get('#title').setValue('尚未保存的书名')
   const editor = wrapper.get('#title').element
-  await wrapper.get('button[aria-label="切换为浅色风格"]').trigger('click')
+  await wrapper.get('button[aria-label="切换为深色风格"]').trigger('click')
   await flushPromises()
-  expect(document.documentElement.classList.contains('dark')).toBe(false)
-  expect(localStorage.getItem('shuyin.theme')).toBe('light')
-  expect(wrapper.findComponent({ name: 'Toaster' }).props('theme')).toBe('light')
+  expect(document.documentElement.classList.contains('dark')).toBe(true)
+  expect(localStorage.getItem('shuyin.theme')).toBe('dark')
+  expect(wrapper.findComponent({ name: 'Toaster' }).props('theme')).toBe('dark')
   expect(wrapper.get('#title').element).toBe(editor)
   expect(editor).toHaveProperty('value', '尚未保存的书名')
   expect(projects.saveProject).not.toHaveBeenCalled()
   expect(router.currentRoute.value.path).toBe('/projects/p1')
-  await wrapper.get('button[aria-label="切换为深色风格"]').trigger('click')
-  expect(document.documentElement.classList.contains('dark')).toBe(true)
+  await wrapper.get('button[aria-label="切换为浅色风格"]').trigger('click')
+  expect(document.documentElement.classList.contains('dark')).toBe(false)
   expect(wrapper.get('#title').element).toHaveProperty('value', '尚未保存的书名')
 })
 it('navigates to each of the five real routes using Ctrl/Cmd while keeping exactly one current step', async () => {
@@ -86,13 +86,13 @@ it('navigates to each of the five real routes using Ctrl/Cmd while keeping exact
     expect(wrapper.findAll('.project-navigation a[aria-current="step"]')).toHaveLength(1)
   }
 })
-it('preserves chapter scope in the sidebar as well as keyboard step navigation', async () => {
+it('preserves chapter scope in the single book workflow navigation and keyboard step navigation', async () => {
   vi.mocked(projects.listChapters).mockResolvedValue([{ id: 'chapter-one', projectId: 'p1', title: '第一章精讲', targetDurationSeconds: 600, audioDurationSource: 'manual', createdAt: '', updatedAt: '' }])
   const { wrapper, router } = await render('/projects/p1/covers?chapter=chapter-one')
   for (const link of wrapper.findAll('a').filter(link => link.attributes('href')?.includes('/projects/p1'))) {
     expect(link.attributes('href')).toContain('chapter=chapter-one')
   }
-  await wrapper.get('.sidebar-navigation a[aria-label="内容创作"]').trigger('click'); await flushPromises()
+  await wrapper.get('.project-navigation a[aria-label^="内容创作"]').trigger('click'); await flushPromises()
   expect(router.currentRoute.value.fullPath).toBe('/projects/p1/writing?chapter=chapter-one')
   for (const key of ['3', '4', '5']) {
     globalThis.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true })); await flushPromises()

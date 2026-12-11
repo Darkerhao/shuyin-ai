@@ -73,20 +73,22 @@ function switchStep(event: globalThis.KeyboardEvent) {
   const suffix = ['', '/writing', '/covers', '/video', '/publishing'][Number(event.key) - 1]
   void router.push({ path: `/projects/${route.params.id}${suffix}`, query: chapterParams.value })
 }
+function closeMobileTools(event: globalThis.MouseEvent) {
+  (event.currentTarget as globalThis.HTMLAnchorElement).closest('details')?.removeAttribute('open')
+}
 onMounted(() => globalThis.addEventListener('keydown', switchStep))
 onBeforeUnmount(() => globalThis.removeEventListener('keydown', switchStep))
 const mainContent = ref<globalThis.HTMLElement | null>(null)
 const inProjects = computed(() => route.path.startsWith('/projects'))
-const navigation = computed(() => [
-  { to: '/projects', label: '我的书籍', icon: 'shelf', active: route.path === '/projects', step: 0, disabled: false },
-  { to: `/projects/${route.params.id ?? ''}`, label: '书籍资料', icon: 'book', active: !!route.params.id && route.path === `/projects/${route.params.id}`, step: 1, disabled: !route.params.id },
-  { to: `/projects/${route.params.id ?? ''}/writing`, label: '内容创作', icon: 'pen', active: route.path.endsWith('/writing'), step: 2, disabled: !route.params.id },
-  { to: `/projects/${route.params.id ?? ''}/covers`, label: '封面工坊', icon: 'image', active: route.path.endsWith('/covers'), step: 3, disabled: !route.params.id },
-  { to: `/projects/${route.params.id ?? ''}/video`, label: '视频制作', icon: 'video', active: route.path.endsWith('/video'), step: 4, disabled: !route.params.id },
-  { to: `/projects/${route.params.id ?? ''}/publishing`, label: '发布准备', icon: 'upload', active: route.path.endsWith('/publishing'), step: 5, disabled: !route.params.id },
-  { to: '/publishing', label: '发布任务', icon: 'upload', active: route.path === '/publishing', step: 0, disabled: false },
-  { to: '/settings/models', label: '模型设置', icon: 'settings', active: route.path === '/settings/models', step: 0, disabled: false },
-  { to: '/about', label: '关于与更新', icon: 'info', active: route.path === '/about', step: 0, disabled: false },
+const primaryNavigation = computed(() => [
+  { to: '/projects', label: '我的书籍', icon: 'shelf', active: inProjects.value },
+  { to: '/publishing', label: '发布任务', icon: 'upload', active: route.path === '/publishing' },
+] as const)
+const toolNavigation = computed(() => [
+  { to: '/settings/models', label: '模型设置', icon: 'settings', active: route.path === '/settings/models' },
+  { to: '/settings', label: '数据与备份', icon: 'folder', active: route.path === '/settings' },
+  { to: '/verification', label: '技术验证', icon: 'shield', active: route.path === '/verification' },
+  { to: '/about', label: '关于与更新', icon: 'info', active: route.path === '/about' },
 ] as const)
 const workspaceTitle = computed(() => {
   if (route.path === '/projects/new') return '添加一本书'
@@ -144,44 +146,80 @@ watch(router.currentRoute, async (to, from) => {
             <span class="block whitespace-nowrap text-[11px]">让阅读，成为创作。</span>
           </span>
         </RouterLink>
-        <p class="sidebar-caption sidebar-group-label hidden md:block">
-          工作空间 · WORKSPACE
-        </p>
         <nav
           class="sidebar-navigation"
           aria-label="主导航"
         >
-          <template
-            v-for="item in navigation"
-            :key="item.label"
-          >
+          <div class="sidebar-nav-group">
+            <p class="sidebar-group-label">
+              创作空间
+            </p>
             <RouterLink
-              v-if="!item.disabled && !(item.step > 1 && route.query.chapter === 'new')"
-              :to="item.step ? { path: item.to, query: chapterParams } : item.to"
+              v-for="item in primaryNavigation"
+              :key="item.label"
+              :to="item.to"
               :title="item.label"
               :aria-label="item.label"
               :aria-current="item.active ? 'page' : undefined"
               class="sidebar-nav-row"
             >
               <AppIcon :name="item.icon" />
-              <span class="hidden md:inline">{{ item.label }}</span>
+              <span>{{ item.label }}</span>
               <span
-                v-if="item.step"
-                class="sidebar-step hidden md:inline"
-              >Step {{ item.step }}</span>
-              <span
-                v-if="item.active && !item.step"
-                class="sidebar-current-dot hidden md:block"
+                v-if="item.active"
+                class="sidebar-current-dot"
+                aria-hidden="true"
               />
             </RouterLink>
-            <span
-              v-else
+          </div>
+          <div class="sidebar-nav-group sidebar-tools-group">
+            <p class="sidebar-group-label">
+              工具
+            </p>
+            <RouterLink
+              v-for="item in toolNavigation"
+              :key="item.label"
+              :to="item.to"
+              :title="item.label"
+              :aria-label="item.label"
+              :aria-current="item.active ? 'page' : undefined"
               class="sidebar-nav-row"
-              role="link"
-              aria-disabled="true"
-              :aria-label="`${item.label}，${route.query.chapter === 'new' ? '请先保存章节' : '请先选择一本书'}`"
-            ><AppIcon :name="item.icon" /><span class="hidden md:inline">{{ item.label }}</span><span class="sidebar-step hidden md:inline">Step {{ item.step }}</span></span>
-          </template>
+            >
+              <AppIcon :name="item.icon" />
+              <span>{{ item.label }}</span>
+              <span
+                v-if="item.active"
+                class="sidebar-current-dot"
+                aria-hidden="true"
+              />
+            </RouterLink>
+          </div>
+          <details class="mobile-tools-menu">
+            <summary class="mobile-tools-trigger">
+              <AppIcon name="more" />
+              <span>工具</span>
+              <AppIcon name="chevron" />
+            </summary>
+            <div class="mobile-tools-panel">
+              <RouterLink
+                v-for="item in toolNavigation"
+                :key="item.label"
+                :to="item.to"
+                :aria-label="item.label"
+                :aria-current="item.active ? 'page' : undefined"
+                class="sidebar-nav-row"
+                @click="closeMobileTools"
+              >
+                <AppIcon :name="item.icon" />
+                <span>{{ item.label }}</span>
+                <span
+                  v-if="item.active"
+                  class="sidebar-current-dot"
+                  aria-hidden="true"
+                />
+              </RouterLink>
+            </div>
+          </details>
         </nav>
       </div>
       <div class="sidebar-footer">
@@ -236,26 +274,15 @@ watch(router.currentRoute, async (to, from) => {
             </Button>
           </div>
         </div>
-        <div>
-          <RouterLink
-            to="/settings"
-            title="数据与备份"
-            aria-label="数据与备份"
-            :aria-current="route.path === '/settings' ? 'page' : undefined"
-            class="sidebar-backup-link"
-          >
-            <AppIcon name="folder" /><span class="hidden md:inline">数据与备份</span>
-          </RouterLink>
-          <div class="sidebar-system hidden md:flex">
-            <span><i class="status-dot" />本地保存，安心创作</span><span
+        <div class="sidebar-system-row">
+          <div class="sidebar-system">
+            <span><i class="status-dot" />本地保存</span><span
               v-if="appVersion"
               class="sidebar-version"
-            >
-              v{{ appVersion }}<span
-                v-if="update"
-                class="status-dot"
-              />
-            </span>
+            >v{{ appVersion }}<i
+              v-if="update"
+              class="status-dot"
+            /></span>
           </div>
         </div>
       </div>
@@ -277,52 +304,6 @@ watch(router.currentRoute, async (to, from) => {
           >{{ workspaceTitle }}</span>
         </div>
         <div class="topbar-actions">
-          <nav
-            class="workspace-shortcuts"
-            aria-label="页面快捷入口"
-          >
-            <span>页面导航：</span><RouterLink to="/projects">
-              1. 我的书籍
-            </RouterLink>
-            <RouterLink
-              v-if="route.params.id"
-              :to="{ path: `/projects/${route.params.id}`, query: chapterParams }"
-            >
-              2. 书籍资料
-            </RouterLink>
-            <RouterLink
-              v-if="route.params.id && route.query.chapter !== 'new'"
-              :to="{ path: `/projects/${route.params.id}/writing`, query: chapterParams }"
-            >
-              3. 内容创作
-            </RouterLink>
-            <RouterLink
-              v-if="route.params.id && route.query.chapter !== 'new'"
-              :to="{ path: `/projects/${route.params.id}/covers`, query: chapterParams }"
-              class="cover-shortcut"
-            >
-              4. 封面工坊
-            </RouterLink>
-            <RouterLink
-              v-if="route.params.id && route.query.chapter !== 'new'"
-              :to="{ path: `/projects/${route.params.id}/video`, query: chapterParams }"
-              class="video-shortcut"
-            >
-              5. 视频制作
-            </RouterLink>
-            <RouterLink
-              v-if="route.params.id && route.query.chapter !== 'new'"
-              :to="{ path: `/projects/${route.params.id}/publishing`, query: chapterParams }"
-            >
-              6. 发布准备
-            </RouterLink>
-            <RouterLink to="/publishing">
-              7. 发布任务
-            </RouterLink>
-            <RouterLink to="/settings/models">
-              8. 模型设置
-            </RouterLink>
-          </nav>
           <VoiceReminderToggle />
           <Button
             variant="outline"
