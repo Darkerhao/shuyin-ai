@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { invoke } from '@tauri-apps/api/core'
 import AutomationSetup from '../src/components/AutomationSetup.vue'
+import { DateTimePicker } from '../src/components/ui/date-time-picker'
 import { automationRuns, automationConsent, automationAccount, renderAutomationCover, type AutomationRun } from '../src/services/automation'
 import * as automation from '../src/services/automation'
 import { readBackground } from '../src/services/covers'
@@ -85,7 +86,7 @@ beforeEach(() => {
 
 describe('automatic cover execution outside the cover page', () => {
   it('applies a default across books, keeps authorization separate and rejects unavailable models', async () => {
-    const settings = { textProviderId: 'deleted-model', imageProviderId: 'image1', videoMode: 'static' as const, theme: 'classic' as const, coverTextMode: 'overlay' as const, coverTemplateId: 'spotlight' as const, videoSubtitle: { ...emptyStaticConfig().subtitle, fontSize: 96 }, musicVolume: 0.3, collectionName: '读书' }
+    const settings = { textProviderId: 'deleted-model', imageProviderId: 'image1', videoMode: 'static' as const, theme: 'classic' as const, coverTextMode: 'overlay' as const, coverTemplateId: 'spotlight' as const, videoSubtitle: { ...emptyStaticConfig().subtitle, fontSize: 96 }, musicVolume: 0.3, collectionName: '读书', allowDownload: false }
     vi.mocked(loadAutomationPresets).mockResolvedValue({ defaultId: 'preset1', items: [{ id: 'preset1', name: '我的常用', settings }] })
     const wrapper = mount(AutomationSetup, { props: { projectId: 'another-book', saveSource: vi.fn() } })
     await flushPromises()
@@ -339,7 +340,7 @@ describe('automatic workflow setup', () => {
     const wrapper = mount(AutomationSetup, { attachTo: document.body, props: { saveSource } })
     const popup = () => new DOMWrapper(document.querySelector<HTMLElement>('[data-saved-options="automation-collection-name"]')!)
     await flushPromises()
-    wrapper.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named'); await flushPromises()
+    wrapper.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     const input = wrapper.get('#automation-collection-name')
     expect(input.attributes('autocomplete')).toBe('off')
     await wrapper.get('[aria-label="展开合集选项"]').trigger('click'); await flushPromises()
@@ -366,7 +367,7 @@ describe('automatic workflow setup', () => {
     expect(popup().text()).toContain('不会创建、重命名或删除抖音上的合集')
     wrapper.unmount()
     const reopened = mount(AutomationSetup, { attachTo: document.body, props: { saveSource } }); await flushPromises()
-    reopened.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named'); await flushPromises()
+    reopened.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     await reopened.get('[aria-label="展开合集选项"]').trigger('click'); await flushPromises()
     expect(popup().findAll('[data-option-select]').map(option => option.text())).toEqual(saved)
     expect(saveSource).not.toHaveBeenCalled()
@@ -378,7 +379,7 @@ describe('automatic workflow setup', () => {
     vi.mocked(douyinCollectionOptions).mockRejectedValueOnce('数据库读取失败').mockResolvedValue(['读书'])
     const wrapper = mount(AutomationSetup, { attachTo: document.body, props: { projectId: 'book1', saveSource: vi.fn() } })
     await flushPromises()
-    wrapper.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named'); await flushPromises()
+    wrapper.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     const input = wrapper.get('#automation-collection-name')
     expect(input.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('合集选项读取失败')
@@ -405,7 +406,7 @@ describe('automatic workflow setup', () => {
     vi.mocked(saveDouyinCollectionOptions).mockImplementation(() => new Promise(resolve => { finish = resolve }))
     const saveSource = vi.fn()
     const wrapper = mount(AutomationSetup, { attachTo: document.body, props: { saveSource } }); await flushPromises()
-    wrapper.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named'); await flushPromises()
+    wrapper.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     const input = wrapper.get('#automation-collection-name')
     await input.setValue('读书合集'); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
     expect(input.attributes('disabled')).toBeDefined()
@@ -430,10 +431,12 @@ describe('automatic workflow setup', () => {
     expect(wrapper.get('#automation-image').text()).toContain('图片')
     expect(wrapper.text()).toContain('三尺寸封面和视频')
     expect(wrapper.text()).toContain('本次发布账号与合集')
+    expect(wrapper.get('#automation-publish-mode').text()).toContain('定时发布')
+    expect(wrapper.findComponent(DateTimePicker).exists()).toBe(true)
     const start = wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!
     expect(start.attributes('disabled')).toBeUndefined()
     await start.trigger('click'); await flushPromises()
-    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ ...source, imageProviderId: 'image1', textProviderId: 'text1', theme: 'classic', collectionName: null }) })
+    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ ...source, imageProviderId: 'image1', textProviderId: 'text1', theme: 'classic', collectionName: null, allowDownload: false, publishMode: 'scheduled', scheduledAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\+08:00$/) }) })
     wrapper.unmount()
   })
 
@@ -525,11 +528,11 @@ describe('automatic workflow setup', () => {
     const button = (label: string) => wrapper.findAll('button').find(button => button.text() === label)!
     await button('打开抖音并读取账号').trigger('click'); await flushPromises()
     await button('确认使用此账号').trigger('click'); await flushPromises()
-    wrapper.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named')
+    wrapper.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named')
     await flushPromises()
     expect(button('自动制作并准备发布').attributes('disabled')).toBeDefined()
     await wrapper.get('#automation-collection-name').setValue('  甲子读书 | 读懂一本书  ')
-    wrapper.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named'); await flushPromises()
+    wrapper.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     expect(wrapper.get('#automation-collection-name').element).toHaveProperty('value', '  甲子读书 | 读懂一本书  ')
     await button('自动制作并准备发布').trigger('click'); await flushPromises()
     expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ collectionName: '甲子读书 | 读懂一本书' }) })
@@ -558,7 +561,7 @@ describe('automatic workflow setup', () => {
     automationConsent.value = true
     automationAccount.value = { id: null, name: '原账号', key: 'old' }
     const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } }); await flushPromises()
-    wrapper.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named'); await flushPromises()
+    wrapper.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     await wrapper.get('#automation-collection-name').setValue('本次合集')
     vi.mocked(invoke).mockRejectedValue('请先登录')
     await wrapper.findAll('button').find(button => button.text() === '打开抖音并读取账号')!.trigger('click'); await flushPromises()
@@ -583,7 +586,7 @@ describe('automatic workflow setup', () => {
     const saveSource = vi.fn().mockResolvedValue({ projectId: 'book1', source: { kind: 'asset', assetId: 'source1' } })
     const wrapper = mount(AutomationSetup, { props: { saveSource } }); await flushPromises()
     const button = (label: string) => wrapper.findAll('button').find(button => button.text() === label)!
-    wrapper.findAllComponents({ name: 'UiSelect' }).at(-1)!.vm.$emit('update:modelValue', 'named'); await flushPromises()
+    wrapper.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     await wrapper.get('#automation-collection-name').setValue('本次合集')
     await button('打开抖音并读取账号').trigger('click'); await flushPromises()
     await button('确认使用此账号').trigger('click'); await flushPromises()
@@ -644,10 +647,11 @@ it('allows a different chapter to queue with its own settings and keeps the queu
   const button = wrapper.findAll('button').find(item => item.text() === '加入自动制作队列')!;
   expect(button.attributes('disabled')).toBeUndefined();
   await button.trigger('click'); await flushPromises();
-  expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ ...source, videoMode: 'static' }) });
+  expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ ...source, videoMode: 'static', scheduleFromRunId: current.id }) });
   automationRuns.value = [current, run({ id: 'second', chapterId: 'chapter-second', status: 'queued' })];
   await flushPromises();
   expect(wrapper.text()).toContain('当前内容已加入队列');
   expect(wrapper.get('#automation-video-mode').attributes('disabled')).toBeDefined();
+  expect(wrapper.find('#automation-publish-mode').exists()).toBe(false);
   wrapper.unmount();
 });

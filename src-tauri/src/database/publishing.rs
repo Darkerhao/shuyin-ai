@@ -53,7 +53,7 @@ fn default_allow_download() -> bool {
     true
 }
 
-fn validate_schedule(
+pub(super) fn validate_schedule(
     c: &Connection,
     scheduled_at: Option<&str>,
     require_future: bool,
@@ -68,8 +68,8 @@ fn validate_schedule(
     if canonical.as_deref() != Some(value) || seconds.is_none() {
         return Err("请选择有效的定时发布时间（北京时间，精确到分钟）。".into());
     }
-    if require_future && seconds.is_some_and(|s| s <= 0) {
-        return Err("定时发布时间已过，请重新选择未来时间。".into());
+    if require_future && seconds.is_some_and(|s| s < 2 * 60 * 60) {
+        return Err("定时发布时间至少需要在当前时间两小时后。".into());
     }
     Ok(())
 }

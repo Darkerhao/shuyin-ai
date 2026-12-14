@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 自动制作发布设置
+
+保存权限、发布时间模式和首条定时时间随 `automation_runs.input_json.selection` 冻结；自动发布任务仍使用 `publish_tasks.allow_download` 与 `scheduled_at` 作为当前值，编辑后后续队列从前一任务的当前定时时间顺延一天。`NULL` 仍代表立即发布。无表结构变更或迁移。
+
 ## 自动制作顺序队列（2026-12-09，v29）
 
 `0029_automation_queue.sql` 重建 automation_runs 状态约束以加入 queued，按列保留原始字段、子任务、成果和发布标记。原单活动唯一索引不包含 queued，其余约束不变；用 rowid 插入顺序领取并在同一事务更新状态。重开仍暂停执行项，queued 保留。备份恢复与历史版本迁移全量回归通过，详见[自动制作队列](AUTOMATION-QUEUE.md)。

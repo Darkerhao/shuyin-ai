@@ -22,6 +22,10 @@ export interface AutomationInput {
   coverTemplateId?: CoverConfig['templateId'] | null
   detailedInk?: boolean
   collectionName?: string | null
+  allowDownload?: boolean
+  publishMode?: 'immediate' | 'scheduled'
+  scheduledAt?: string | null
+  scheduleFromRunId?: string | null
 }
 export interface AutomationRun {
   id: string

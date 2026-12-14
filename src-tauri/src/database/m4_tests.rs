@@ -144,17 +144,29 @@ fn publish_settings_reject_invalid_or_expired_times_without_overwriting_the_task
     let p = project(&db);
     let original = input(&db, &p);
     let task = db.save_publish_task(None, original.clone()).unwrap();
+    let within_two_hours = db
+        .with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00','now','+1 hour')",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .map_err(|error| error.to_string())
+        })
+        .unwrap();
     for value in [
-        "",
-        "invalid",
-        "2026-02-30T12:00:00+08:00",
-        "2020-01-01T12:00:00+08:00",
-        "2099-01-05T18:30:00Z",
-        "2099-01-05T18:30:15+08:00",
+        "".to_string(),
+        "invalid".to_string(),
+        "2026-02-30T12:00:00+08:00".to_string(),
+        "2020-01-01T12:00:00+08:00".to_string(),
+        "2099-01-05T18:30:00Z".to_string(),
+        "2099-01-05T18:30:15+08:00".to_string(),
+        within_two_hours,
     ] {
         let mut i = original.clone();
         i.title = "不应写入".into();
-        i.scheduled_at = Some(value.into());
+        i.scheduled_at = Some(value.clone());
         assert!(db.save_publish_task(Some(&task.id), i).is_err(), "{value}");
         assert_eq!(
             db.list_publish_tasks(&p.id, None).unwrap()[0].input,

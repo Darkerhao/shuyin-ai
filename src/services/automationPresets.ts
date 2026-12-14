@@ -12,6 +12,7 @@ export interface AutomationPresetSettings {
   videoSubtitle: StaticVideoConfig['subtitle']
   musicVolume: number
   collectionName: string | null
+  allowDownload: boolean
 }
 export interface AutomationPreset { id: string; name: string; settings: AutomationPresetSettings }
 export interface AutomationPresets { items: AutomationPreset[]; defaultId: string | null }
@@ -23,7 +24,7 @@ export function presetSignature(settings: AutomationPresetSettings): string {
   const subtitle = settings.videoSubtitle
   return JSON.stringify([
     settings.textProviderId, settings.imageProviderId, settings.videoMode, settings.theme,
-    settings.coverTextMode, settings.coverTemplateId, settings.musicVolume, settings.collectionName,
+    settings.coverTextMode, settings.coverTemplateId, settings.musicVolume, settings.collectionName, settings.allowDownload,
     subtitle.fontSize, subtitle.position, subtitle.textColor, subtitle.effectColor, subtitle.style, subtitle.bold,
   ])
 }

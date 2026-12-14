@@ -117,7 +117,7 @@ describe('M4 publish preparation', () => {
     const { wrapper } = await render()
     await chooseSelect(wrapper, '#publish-mode', '定时发布')
     wrapper.getComponent(DateTimePicker).vm.$emit('update:modelValue', '2020-01-01T12:00'); await flushPromises()
-    expect(wrapper.get('#publish-schedule-error').text()).toContain('已过')
+    expect(wrapper.get('#publish-schedule-error').text()).toContain('两小时')
     expect(button(wrapper, '确认并开始辅助发布').element.disabled).toBe(true)
     expect(button(wrapper, '确认并导出任务包').element.disabled).toBe(true)
     await wrapper.get('form').trigger('submit'); await flushPromises()
@@ -159,9 +159,9 @@ describe('M4 publish preparation', () => {
   it('validates real calendar dates and the exact instant independently of device timezone', () => {
     const instant = Date.parse('2026-11-06T12:00:00+08:00')
     expect(publishScheduleError(null, instant)).toBe('')
-    expect(publishScheduleError('2026-11-06T12:01:00+08:00', instant)).toBe('')
+    expect(publishScheduleError('2026-11-06T14:00:00+08:00', instant)).toBe('')
     for (const value of ['', '2026-02-30T12:00:00+08:00', '2026-11-06T12:01:00Z', '2026-11-06T12:01:30+08:00']) expect(publishScheduleError(value, instant)).not.toBe('')
-    expect(publishScheduleError('2026-11-06T12:00:00+08:00', instant)).toContain('已过')
+    expect(publishScheduleError('2026-11-06T13:59:00+08:00', instant)).toContain('两小时')
   })
   it('counts the current text and distinguishes unsaved edits from saved checks', async () => {
     const { wrapper } = await render()

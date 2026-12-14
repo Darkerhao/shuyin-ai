@@ -46,6 +46,10 @@ fn setup() -> (tempfile::TempDir, Database, StartAutomationInput) {
             cover_template_id: None,
             detailed_ink: false,
             collection_name: None,
+            allow_download: false,
+            publish_mode: "scheduled".into(),
+            scheduled_at: None,
+            schedule_from_run_id: None,
         },
     )
 }
@@ -55,6 +59,73 @@ fn account() -> Account {
         name: "测试账号".into(),
         key: "window-account-identity".into(),
     }
+}
+
+#[test]
+fn queued_automation_schedule_follows_only_its_predecessor_and_uses_edited_time() {
+    let (directory, database, mut input) = setup();
+    input.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
+    let first = database
+        .create_automation(input.clone(), account())
+        .unwrap();
+
+    let first_project = database.get_project(&input.project_id).unwrap();
+    let mut publish = m4_tests::input(&database, &first_project);
+    publish.scheduled_at = input.scheduled_at.clone();
+    let task = database.save_publish_task(None, publish).unwrap();
+    database
+        .with_connection(|connection| {
+            connection
+                .execute(
+                    "UPDATE automation_runs SET publish_task_id=?1 WHERE id=?2",
+                    rusqlite::params![task.id, first.id],
+                )
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        })
+        .unwrap();
+
+    let second_project = m4_tests::project(&database);
+    let source_path = directory.path().join("原书.txt");
+    let source_asset_id = database
+        .link_asset(
+            &second_project.id,
+            source_path.to_str().unwrap(),
+            None,
+            None,
+        )
+        .unwrap();
+    let mut second_input = input.clone();
+    second_input.project_id = second_project.id;
+    second_input.source = audio::AudioSourceInput::Asset {
+        asset_id: source_asset_id,
+    };
+    second_input.request_key = "start-second".into();
+    second_input.scheduled_at = Some("2099-02-10T11:00:00+08:00".into());
+    second_input.schedule_from_run_id = Some(first.id);
+    let second = database
+        .create_automation(second_input.clone(), account())
+        .unwrap();
+    assert_eq!(
+        database.automation_schedule(&second).unwrap().as_deref(),
+        Some("2099-01-06T18:30:00+08:00")
+    );
+
+    database
+        .with_connection(|connection| {
+            connection
+                .execute(
+                    "UPDATE publish_tasks SET scheduled_at='2099-01-07T20:15:00+08:00' WHERE id=?1",
+                    [&task.id],
+                )
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        database.automation_schedule(&second).unwrap().as_deref(),
+        Some("2099-01-08T20:15:00+08:00")
+    );
 }
 
 #[test]

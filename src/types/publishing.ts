@@ -38,5 +38,5 @@ export function publishScheduleError(scheduledAt: string | null, now = Date.now(
   const time = Date.parse(scheduledAt)
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\+08:00$/.test(scheduledAt) || !Number.isFinite(time)
     || new Date(time + 8 * 3600000).toISOString().slice(0, 16) !== scheduledAt.slice(0, 16)) return '请选择有效的定时发布时间。'
-  return time <= now ? '定时发布时间已过，请重新选择未来时间。' : ''
+  return time < now + 2 * 60 * 60 * 1000 ? '定时发布时间至少需要在当前时间两小时后。' : ''
 }
