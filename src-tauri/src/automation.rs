@@ -625,8 +625,8 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                             portrait_cover_id: run.portrait_cover_id.clone(),
                             title_confirmed: false,
                             covers_confirmed: false,
-                            allow_download: false,
-                            scheduled_at: Some(database.next_automation_schedule()?),
+                            allow_download: run.input.selection.allow_download,
+                            scheduled_at: database.automation_schedule(run)?,
                         },
                         Some(&run.binding(Slot::Publish)),
                     )?;

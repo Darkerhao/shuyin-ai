@@ -40,6 +40,18 @@ pub struct StartAutomationInput {
     pub detailed_ink: bool,
     #[serde(default)]
     pub collection_name: Option<String>,
+    #[serde(default)]
+    pub allow_download: bool,
+    #[serde(default = "scheduled_publish_mode")]
+    pub publish_mode: String,
+    #[serde(default)]
+    pub scheduled_at: Option<String>,
+    #[serde(default)]
+    pub schedule_from_run_id: Option<String>,
+}
+
+fn scheduled_publish_mode() -> String {
+    "scheduled".into()
 }
 
 fn classic_theme() -> String {
@@ -468,8 +480,48 @@ impl Database {
             Ok(())
         })
     }
+    #[cfg(test)]
     pub fn next_automation_schedule(&self) -> Result<String, String> {
         self.with_connection(|connection| next_schedule(connection, "now"))
+    }
+    pub fn automation_schedule(&self, run: &AutomationRun) -> Result<Option<String>, String> {
+        self.with_connection(|connection| {
+            let previous: Option<(bool, Option<String>)> =
+                match run.input.selection.schedule_from_run_id.as_deref() {
+                    Some(id) => connection
+                        .query_row(
+                            "SELECT previous.publish_task_id IS NOT NULL, p.scheduled_at
+                         FROM automation_runs previous
+                         LEFT JOIN publish_tasks p ON p.id=previous.publish_task_id
+                         WHERE previous.id=?1",
+                            [id],
+                            |row| Ok((row.get(0)?, row.get(1)?)),
+                        )
+                        .optional()
+                        .map_err(|error| error.to_string())?,
+                    None => None,
+                };
+            match previous {
+                Some((true, Some(value))) => {
+                    let next_day: String = connection
+                        .query_row(
+                            "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00',?1,'+8 hours','+1 day')",
+                            [&value],
+                            |row| row.get(0),
+                        )
+                        .map_err(|error| error.to_string())?;
+                    ensure_schedule_lead_time(connection, &next_day).map(Some)
+                }
+                Some((true, None)) => Ok(None),
+                Some((false, _)) | None if run.input.selection.publish_mode == "immediate" => {
+                    Ok(None)
+                }
+                Some((false, _)) | None => match run.input.selection.scheduled_at.as_deref() {
+                    Some(value) => ensure_schedule_lead_time(connection, value).map(Some),
+                    None => next_schedule(connection, "now").map(Some),
+                },
+            }
+        })
     }
     pub fn retry_automation_generation(
         &self,
@@ -568,6 +620,12 @@ impl Database {
             return Err("自动任务标识或音频形式无效。".into());
         }
         crate::video::validate_new_theme(&input.theme)?;
+        if !matches!(input.publish_mode.as_str(), "immediate" | "scheduled") {
+            return Err("请选择有效的发布时间方式。".into());
+        }
+        if input.publish_mode == "immediate" && input.scheduled_at.is_some() {
+            return Err("立即发布不能同时设置定时时间。".into());
+        }
         if let Some(template) = &input.cover_template_id {
             if input.cover_text_mode != CoverTextMode::Overlay {
                 return Err("封面排版样式仅适用于 AI 背景 + 本地排字。".into());
@@ -587,6 +645,9 @@ impl Database {
             *name = super::publishing::normalize_collection_name(name)?;
         }
         self.with_connection(|connection| {
+            if input.publish_mode == "scheduled" {
+                super::publishing::validate_schedule(connection, input.scheduled_at.as_deref(), true)?;
+            }
             if let Some(music) = &mut input.background_music {
                 let chapter = match &input.source { super::audio::AudioSourceInput::Chapter { chapter_id } => Some(chapter_id.as_str()), _ => None };
                 super::video::freeze_background_music(connection, &input.project_id, chapter, music)?;
@@ -597,6 +658,19 @@ impl Database {
                 return Ok(run);
             }
             let transaction=connection.transaction().map_err(|error|error.to_string())?;
+            if let Some(predecessor_id) = &input.schedule_from_run_id {
+                let latest: Option<String> = transaction
+                    .query_row(
+                        "SELECT id FROM automation_runs WHERE status NOT IN ('completed','cancelled') ORDER BY rowid DESC LIMIT 1",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(|error| error.to_string())?;
+                if latest.as_deref() != Some(predecessor_id) {
+                    return Err("自动发布时间队列已变化，请刷新后重试。".into());
+                }
+            }
             let book=get(&transaction,&input.project_id)?;
             let chapter_id = match &input.source { super::audio::AudioSourceInput::Chapter { chapter_id } => Some(chapter_id.as_str()), _ => None };
             if transaction.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE project_id=?1 AND chapter_id IS ?2 AND status NOT IN ('completed','cancelled'))",params![input.project_id,chapter_id],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())? {
@@ -1021,7 +1095,23 @@ fn plan_digest(plan: &crate::video::VideoPlan) -> Result<String, String> {
 }
 
 pub(super) fn next_schedule(connection: &Connection, now: &str) -> Result<String, String> {
-    connection.query_row("SELECT strftime('%Y-%m-%dT01:11:00+08:00',?1,'+8 hours',CASE WHEN time(?1,'+8 hours') < '01:11:00' THEN '+0 days' ELSE '+1 day' END)",[now],|row|row.get(0)).map_err(|e|e.to_string())
+    connection.query_row("SELECT strftime('%Y-%m-%dT01:11:00+08:00',?1,'+8 hours',CASE WHEN time(?1,'+8 hours') > '23:11:00' THEN '+2 days' ELSE '+1 day' END)",[now],|row|row.get(0)).map_err(|e|e.to_string())
+}
+
+fn ensure_schedule_lead_time(connection: &Connection, value: &str) -> Result<String, String> {
+    connection
+        .query_row(
+            "WITH RECURSIVE candidates(value) AS (
+                 VALUES(?1)
+                 UNION ALL
+                 SELECT strftime('%Y-%m-%dT%H:%M:00+08:00',value,'+8 hours','+1 day')
+                 FROM candidates WHERE unixepoch(value)-unixepoch('now') < 7200
+             )
+             SELECT value FROM candidates WHERE unixepoch(value)-unixepoch('now') >= 7200 LIMIT 1",
+            [value],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -1031,13 +1121,42 @@ mod tests {
     fn next_schedule_uses_beijing_across_day_month_year_boundaries() {
         let connection = Connection::open_in_memory().unwrap();
         for (now, expected) in [
-            ("2026-11-07T00:30:00+08:00", "2026-11-07T01:11:00+08:00"),
+            ("2026-11-07T00:30:00+08:00", "2026-11-08T01:11:00+08:00"),
             ("2026-11-07T01:11:00+08:00", "2026-11-08T01:11:00+08:00"),
             ("2026-11-07T10:00:00+08:00", "2026-11-08T01:11:00+08:00"),
             ("2026-12-31T18:00:00Z", "2027-01-02T01:11:00+08:00"),
-            ("2026-11-30T17:10:00Z", "2026-12-01T01:11:00+08:00"),
+            ("2026-11-30T17:10:00Z", "2026-12-02T01:11:00+08:00"),
         ] {
             assert_eq!(next_schedule(&connection, now).unwrap(), expected);
         }
+        let next: String = connection
+            .query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00','2026-12-14T01:11:00+08:00','+8 hours','+1 day')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(next, "2026-12-15T01:11:00+08:00");
+    }
+
+    #[test]
+    fn selected_schedule_moves_forward_by_days_until_two_hour_lead_time_is_met() {
+        let connection = Connection::open_in_memory().unwrap();
+        let soon: String = connection
+            .query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00','now','+8 hours','+1 hour')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let adjusted = ensure_schedule_lead_time(&connection, &soon).unwrap();
+        let expected: String = connection
+            .query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00',?1,'+8 hours','+1 day')",
+                [&soon],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(adjusted, expected);
     }
 }

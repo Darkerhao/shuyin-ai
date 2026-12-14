@@ -20,9 +20,17 @@ import VideoSubtitleSettings from './VideoSubtitleSettings.vue'
 import VideoMusicSettings from './VideoMusicSettings.vue'
 import type { Asset } from '../types/project'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
+import { publishScheduleError } from '../types/publishing'
 
 const props = defineProps<{ projectId?: string; chapterId?: string | null; saveSource: () => Promise<{ projectId: string; source: AudioSourceInput }>; disabled?: boolean }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
+function defaultSchedule() {
+  const now = new Date(Date.now() + 8 * 60 * 60 * 1000)
+  now.setUTCHours(1, 11, 0, 0)
+  while (Date.parse(`${now.toISOString().slice(0, 16)}+08:00`) < Date.now() + 2 * 60 * 60 * 1000) now.setUTCDate(now.getUTCDate() + 1)
+  return `${now.toISOString().slice(0, 16)}:00+08:00`
+}
 const providers = ref<ModelProvider[]>([])
 const textProvider = ref('')
 const imageProvider = ref('')
@@ -52,6 +60,14 @@ const collectionName = ref<string | null>(null)
 const collectionOptions = ref<string[]>([])
 const collectionOptionsReady = ref(false)
 const collectionOptionsError = ref('')
+const allowDownload = ref(false)
+const publishMode = ref<'immediate' | 'scheduled'>('scheduled')
+const scheduledAt = ref(defaultSchedule())
+const scheduledTime = computed({
+  get: () => scheduledAt.value?.slice(0, 16) ?? '',
+  set: (value: string | number) => { scheduledAt.value = value ? `${value}:00+08:00` : '' },
+})
+const scheduleError = computed(() => publishMode.value === 'scheduled' ? publishScheduleError(scheduledAt.value) : '')
 const collectionMode = computed({
   get: () => collectionName.value === null ? 'none' : 'named',
   set: (value: string) => { collectionName.value = value === 'none' ? null : collectionName.value ?? '' },
@@ -71,6 +87,7 @@ const presetSettings = computed<AutomationPresetSettings>(() => ({
   coverTemplateId: coverTemplateId.value === 'ai' ? null : coverTemplateId.value,
   videoSubtitle: { ...videoSubtitle.value }, musicVolume: backgroundMusic.value?.volume ?? musicVolume.value,
   collectionName: collectionName.value?.trim() ?? null,
+  allowDownload: allowDownload.value,
 }))
 function applyPreset(settings: AutomationPresetSettings) {
   if (active.value) return
@@ -81,6 +98,7 @@ function applyPreset(settings: AutomationPresetSettings) {
   coverTextMode.value = settings.coverTextMode; coverTemplateId.value = settings.coverTemplateId ?? 'ai'
   videoSubtitle.value = { ...settings.videoSubtitle }; collectionName.value = settings.collectionName
   musicVolume.value = settings.musicVolume
+  allowDownload.value = settings.allowDownload ?? false
   if (backgroundMusic.value) backgroundMusic.value = { ...backgroundMusic.value, volume: settings.musicVolume }
 }
 function updateMusic(value: BackgroundMusic | null) {
@@ -113,6 +131,9 @@ watch([activeRun, queueAccount], ([current, queuedAccount]) => {
   if (!current) return
   account.value = current.input.account ? { ...current.input.account } : null
   collectionName.value = current.input.selection.collectionName ?? null
+  allowDownload.value = current.input.selection.allowDownload ?? false
+  publishMode.value = current.input.selection.publishMode ?? 'scheduled'
+  scheduledAt.value = current.input.selection.scheduledAt ?? ''
 }, { immediate: true })
 onMounted(async () => {
   if (!isDesktop()) return
@@ -152,11 +173,11 @@ async function acceptAccount() {
   finally { busy.value = false }
 }
 async function start() {
-  if (busy.value || presetBusy.value || preferenceBusy.value || musicBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !isDesktop()) return
+  if (busy.value || presetBusy.value || preferenceBusy.value || musicBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !!scheduleError.value || !isDesktop()) return
   busy.value = true; error.value = ''
   try {
     const source = await props.saveSource()
-    await startAutomation({ ...source, ...(backgroundMusic.value ? { backgroundMusic: { ...backgroundMusic.value } } : {}), textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), coverTextMode: coverTextMode.value, coverTemplateId: coverTextMode.value === 'overlay' && coverTemplateId.value !== 'ai' ? coverTemplateId.value : null, collectionName: collectionName.value?.trim() ?? null })
+    await startAutomation({ ...source, ...(backgroundMusic.value ? { backgroundMusic: { ...backgroundMusic.value } } : {}), textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), coverTextMode: coverTextMode.value, coverTemplateId: coverTextMode.value === 'overlay' && coverTemplateId.value !== 'ai' ? coverTemplateId.value : null, collectionName: collectionName.value?.trim() ?? null, allowDownload: allowDownload.value, publishMode: publishMode.value, scheduledAt: publishMode.value === 'scheduled' ? scheduledAt.value : null, scheduleFromRunId: willQueue.value ? unfinishedRuns.value.at(-1)?.id ?? null : null })
     requestKey.value = globalThis.crypto.randomUUID()
     await refreshAutomation()
   } catch (cause) { error.value = String(cause) }
@@ -527,6 +548,74 @@ async function start() {
             候选保存在本地，可跨书籍复用。请选择当前账号已有的完整合集名称；上传后自动匹配官方唯一同名合集，无法匹配时会暂停提示。
           </p>
         </template>
+      </div>
+      <div class="grid min-w-0 gap-3 border-t border-border pt-4 sm:col-span-2 sm:grid-cols-2">
+        <div class="grid content-start gap-2">
+          <label class="flex items-center gap-3 text-sm">
+            <Checkbox
+              v-model="allowDownload"
+              :disabled="busy || presetBusy || active"
+            />
+            <span>允许保存视频</span>
+          </label>
+          <p class="text-xs text-muted-foreground">
+            控制抖音是否允许其他用户保存本条作品。
+          </p>
+        </div>
+        <div
+          v-if="!willQueue && activeRun?.status !== 'queued'"
+          class="grid gap-2"
+        >
+          <label
+            for="automation-publish-mode"
+            class="m-0"
+          >发布时间</label>
+          <Select
+            :model-value="publishMode"
+            :disabled="busy || presetBusy || active"
+            @update:model-value="publishMode = $event as 'immediate' | 'scheduled'"
+          >
+            <SelectTrigger id="automation-publish-mode">
+              <SelectValue>{{ publishMode === 'scheduled' ? '定时发布' : '立即发布' }}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="immediate">
+                立即发布
+              </SelectItem>
+              <SelectItem value="scheduled">
+                定时发布
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <template v-if="publishMode === 'scheduled'">
+            <DateTimePicker
+              id="automation-scheduled-at"
+              v-model="scheduledTime"
+              :disabled="busy || presetBusy || active"
+              aria-describedby="automation-schedule-help automation-schedule-error"
+            />
+            <p
+              id="automation-schedule-help"
+              class="text-xs text-muted-foreground"
+            >
+              按北京时间设置，至少提前两小时。后续排队作品自动按上一条定时发布时间顺延一天；制作耗时过长时会顺延到满足间隔的日期。发布详情仍可修改。
+            </p>
+            <p
+              v-if="scheduleError"
+              id="automation-schedule-error"
+              role="alert"
+              class="text-xs text-destructive"
+            >
+              {{ scheduleError }}
+            </p>
+          </template>
+        </div>
+        <p
+          v-else
+          class="m-0 self-center text-xs text-muted-foreground"
+        >
+          发布时间会沿用队列前一条作品；定时发布自动顺延一天，立即发布继续立即发布。生成后可在发布详情修改。
+        </p>
       </div>
     </div>
     <AutomationAccountPreference

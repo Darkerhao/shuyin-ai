@@ -7,7 +7,7 @@ import { emptyStaticConfig } from '../src/types/video'
 import { mockResizeObserver, chooseSelect } from './ui'
 
 vi.mock('../src/services/automationPresets', async importOriginal => ({ ...await importOriginal<typeof import('../src/services/automationPresets')>(), loadAutomationPresets: vi.fn(), saveAutomationPresets: vi.fn() }))
-const settings = (): AutomationPresetSettings => ({ textProviderId: 'text', imageProviderId: 'image', videoMode: 'static', theme: 'classic', coverTextMode: 'overlay', coverTemplateId: 'spotlight', videoSubtitle: emptyStaticConfig().subtitle, musicVolume: 0.15, collectionName: null })
+const settings = (): AutomationPresetSettings => ({ textProviderId: 'text', imageProviderId: 'image', videoMode: 'static', theme: 'classic', coverTextMode: 'overlay', coverTemplateId: 'spotlight', videoSubtitle: emptyStaticConfig().subtitle, musicVolume: 0.15, collectionName: null, allowDownload: false })
 const initial = (): Presets => ({ items: [{ id: 'one', name: '黑金图文', settings: settings() }, { id: 'two', name: '日常动画', settings: { ...settings(), videoMode: 'animation', musicVolume: 0.2 } }], defaultId: 'one' })
 const body = () => new DOMWrapper(document.body)
 async function click(text: string, root = body()) {
