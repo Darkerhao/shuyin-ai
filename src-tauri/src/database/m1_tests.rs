@@ -376,6 +376,74 @@ fn missing_relocate_duplicate_and_delete_never_touch_source() {
 }
 
 #[test]
+fn music_list_only_includes_files_selected_as_background_music() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("data.sqlite3");
+    let db = Database::open(path.clone());
+    let project = db.save_project(None, input("音乐列表")).unwrap();
+    let audio = dir.path().join("生成的旁白.m4a");
+    fs::write(&audio, b"narration").unwrap();
+    let audio_id = db
+        .link_asset(&project.id, audio.to_str().unwrap(), None, None)
+        .unwrap();
+    assert!(db.list_music_assets(&project.id).unwrap().is_empty());
+    let music = dir.path().join("本地配乐.mp3");
+    fs::write(&music, b"music").unwrap();
+    let id = db
+        .link_music_asset(&project.id, music.to_str().unwrap(), None)
+        .unwrap();
+    assert_eq!(db.list_music_assets(&project.id).unwrap()[0].id, id);
+    assert_eq!(db.list_music_assets(&project.id).unwrap().len(), 1);
+    drop(db);
+    let db = Database::open(path);
+    assert_eq!(db.list_music_assets(&project.id).unwrap().len(), 1);
+    // An existing audio asset becomes a candidate only after explicit selection.
+    assert_eq!(
+        db.link_music_asset(&project.id, audio.to_str().unwrap(), None)
+            .unwrap(),
+        audio_id
+    );
+    assert_eq!(db.list_music_assets(&project.id).unwrap().len(), 2);
+    assert_eq!(db.list_assets(&project.id, None).unwrap().len(), 2);
+    db.unlink_asset(&id).unwrap();
+    assert_eq!(db.list_music_assets(&project.id).unwrap().len(), 1);
+    assert_eq!(fs::read(&music).unwrap(), b"music");
+}
+
+#[test]
+fn background_music_migration_keeps_used_tracks_without_importing_narration() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("data.sqlite3");
+    let db = Database::open(path.clone());
+    let project = db.save_project(None, input("旧音乐数据")).unwrap();
+    let music_path = dir.path().join("已选配乐.mp3");
+    let narration_path = dir.path().join("生成旁白.m4a");
+    fs::write(&music_path, b"music").unwrap();
+    fs::write(&narration_path, b"narration").unwrap();
+    let music_id = db
+        .link_asset(&project.id, music_path.to_str().unwrap(), None, None)
+        .unwrap();
+    db.link_asset(&project.id, narration_path.to_str().unwrap(), None, None)
+        .unwrap();
+    db.with_connection(|connection| {
+        connection.execute(
+            "INSERT INTO video_jobs(id,project_id,status,stage,plan_json,created_at,updated_at) VALUES('old-job',?1,'draft','preparing',?2,'now','now')",
+            rusqlite::params![project.id, format!(r#"{{"backgroundMusic":{{"assetId":"{music_id}","sha256":"hash","volume":0.12}}}}"#)],
+        ).map_err(|error| error.to_string())?;
+        connection.execute_batch("DROP TABLE background_music_assets; PRAGMA user_version=29;")
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }).unwrap();
+    drop(db);
+
+    let db = Database::open(path);
+    let listed = db.list_music_assets(&project.id).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, music_id);
+    assert_eq!(listed[0].original_name, "已选配乐.mp3");
+}
+
+#[test]
 fn music_selection_reuses_existing_audio_and_preserves_source() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("data.sqlite3");

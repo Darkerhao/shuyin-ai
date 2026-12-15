@@ -30,7 +30,7 @@
 
 ## 视频背景音乐（2026-12-07）
 
-无 SQL 迁移或 schema 变更。音乐保存于 `video_jobs.plan_json.backgroundMusic`、原编辑草稿 JSON 和 `automation_runs.input_json.selection.backgroundMusic`，包含素材 ID、SHA-256、音量；旧任务缺省无音乐。引用素材受取消关联和运行中重定位保护。备份沿用已有素材体系。 详细范围和实际命令见[背景音乐实现与验证](VIDEO-BACKGROUND-MUSIC.md)。
+配乐本身保存于 `video_jobs.plan_json.backgroundMusic`、原编辑草稿 JSON 和 `automation_runs.input_json.selection.backgroundMusic`，包含素材 ID、SHA-256、音量；另由 v30 的 `background_music_assets` 记录显式从背景音乐入口选过的音频。迁移从视频计划、自动任务和视频草稿回填已有配乐引用，避免旁白音频进入曲目列表。新选曲和用途标记在同一事务提交；删除素材时标记级联删除。引用素材仍受取消关联和运行中重定位保护，备份沿用 SQLite 结构与已有素材体系。详细范围和实际命令见[背景音乐实现与验证](VIDEO-BACKGROUND-MUSIC.md)。
 
 ## 自动制作背景图文视频（2026-12-06，当前规则）
 
