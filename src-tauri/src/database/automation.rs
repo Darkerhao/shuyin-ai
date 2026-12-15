@@ -486,37 +486,38 @@ impl Database {
     }
     pub fn automation_schedule(&self, run: &AutomationRun) -> Result<Option<String>, String> {
         self.with_connection(|connection| {
-            let previous: Option<(bool, Option<String>)> =
-                match run.input.selection.schedule_from_run_id.as_deref() {
-                    Some(id) => connection
-                        .query_row(
-                            "SELECT previous.publish_task_id IS NOT NULL, p.scheduled_at
-                         FROM automation_runs previous
-                         LEFT JOIN publish_tasks p ON p.id=previous.publish_task_id
-                         WHERE previous.id=?1",
-                            [id],
-                            |row| Ok((row.get(0)?, row.get(1)?)),
-                        )
-                        .optional()
-                        .map_err(|error| error.to_string())?,
-                    None => None,
-                };
+            let previous = run
+                .input
+                .selection
+                .schedule_from_run_id
+                .as_deref()
+                .map(|id| load(connection, id))
+                .transpose()?;
             match previous {
-                Some((true, Some(value))) => {
-                    let next_day: String = connection
-                        .query_row(
-                            "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00',?1,'+8 hours','+1 day')",
-                            [&value],
-                            |row| row.get(0),
-                        )
-                        .map_err(|error| error.to_string())?;
-                    ensure_schedule_lead_time(connection, &next_day).map(Some)
+                Some(previous) => {
+                    let (scheduled_at, has_publish_task) =
+                        if let Some(task_id) = previous.publish_task_id.as_deref() {
+                            let value = connection
+                                .query_row(
+                                    "SELECT scheduled_at FROM publish_tasks WHERE id=?1",
+                                    [task_id],
+                                    |row| row.get(0),
+                                )
+                                .map_err(|error| error.to_string())?;
+                            (value, true)
+                        } else if previous.input.selection.publish_mode == "immediate" {
+                            return Ok(None);
+                        } else {
+                            (previous.input.selection.scheduled_at.clone(), false)
+                        };
+                    match scheduled_at {
+                        Some(value) => next_day_schedule(connection, &value).map(Some),
+                        None if has_publish_task => Ok(None),
+                        None => next_schedule(connection, "now").map(Some),
+                    }
                 }
-                Some((true, None)) => Ok(None),
-                Some((false, _)) | None if run.input.selection.publish_mode == "immediate" => {
-                    Ok(None)
-                }
-                Some((false, _)) | None => match run.input.selection.scheduled_at.as_deref() {
+                None if run.input.selection.publish_mode == "immediate" => Ok(None),
+                None => match run.input.selection.scheduled_at.as_deref() {
                     Some(value) => ensure_schedule_lead_time(connection, value).map(Some),
                     None => next_schedule(connection, "now").map(Some),
                 },
@@ -1096,6 +1097,17 @@ fn plan_digest(plan: &crate::video::VideoPlan) -> Result<String, String> {
 
 pub(super) fn next_schedule(connection: &Connection, now: &str) -> Result<String, String> {
     connection.query_row("SELECT strftime('%Y-%m-%dT01:11:00+08:00',?1,'+8 hours',CASE WHEN time(?1,'+8 hours') > '23:11:00' THEN '+2 days' ELSE '+1 day' END)",[now],|row|row.get(0)).map_err(|e|e.to_string())
+}
+
+fn next_day_schedule(connection: &Connection, value: &str) -> Result<String, String> {
+    let next_day: String = connection
+        .query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00',?1,'+8 hours','+1 day')",
+            [value],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    ensure_schedule_lead_time(connection, &next_day)
 }
 
 fn ensure_schedule_lead_time(connection: &Connection, value: &str) -> Result<String, String> {

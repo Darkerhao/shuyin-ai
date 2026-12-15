@@ -2,7 +2,7 @@
 
 ## 自动制作发布设置
 
-保存权限、发布时间模式和首条定时时间随 `automation_runs.input_json.selection` 冻结；自动发布任务仍使用 `publish_tasks.allow_download` 与 `scheduled_at` 作为当前值，编辑后后续队列从前一任务的当前定时时间顺延一天。`NULL` 仍代表立即发布。无表结构变更或迁移。
+保存权限、发布时间模式和首条定时时间随 `automation_runs.input_json.selection` 冻结；前序尚无发布任务时，后续队列以该快照中的定时时间顺延一天；发布任务创建后，以 `publish_tasks.scheduled_at` 当前值顺延一天，编辑后立即影响后续队列。顺延保留时分。`NULL` 仍代表立即发布。无表结构变更或迁移。
 
 ## 自动制作顺序队列（2026-12-09，v29）
 
