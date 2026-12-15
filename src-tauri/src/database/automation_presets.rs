@@ -15,6 +15,8 @@ pub struct PresetSettings {
     pub video_subtitle: StaticSubtitle,
     pub music_volume: f64,
     pub collection_name: Option<String>,
+    #[serde(default)]
+    pub allow_download: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -123,9 +125,30 @@ mod tests {
             "items": [{ "id": "one", "name": " 黑金图文 ", "settings": {
                 "textProviderId": "text", "imageProviderId": "image", "videoMode": "static",
                 "theme": "classic", "coverTextMode": "overlay", "coverTemplateId": "spotlight",
-                "videoSubtitle": StaticSubtitle::default(), "musicVolume": 0.12, "collectionName": null
+                "videoSubtitle": StaticSubtitle::default(), "musicVolume": 0.12, "collectionName": null,
+                "allowDownload": false
             }}]
         })).unwrap()
+    }
+
+    #[test]
+    fn automation_presets_round_trip_download_permission() {
+        let database = Database::open(":memory:".into());
+        let mut input = serde_json::to_value(sample()).unwrap();
+        input["items"][0]["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("allowDownload");
+        let old_preset: AutomationPresets = serde_json::from_value(input.clone()).unwrap();
+        assert!(!old_preset.items[0].settings.allow_download);
+
+        for allowed in [true, false] {
+            input["items"][0]["settings"]["allowDownload"] = serde_json::json!(allowed);
+            let presets = serde_json::from_value(input.clone()).unwrap();
+            database.save_automation_presets(presets).unwrap();
+            let saved = serde_json::to_value(database.automation_presets().unwrap()).unwrap();
+            assert_eq!(saved["items"][0]["settings"]["allowDownload"], allowed);
+        }
     }
 
     #[test]
