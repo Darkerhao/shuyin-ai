@@ -162,13 +162,14 @@ impl Database {
         chapter_id: Option<&str>,
     ) -> Result<String, String> {
         self.with_connection(|connection| {
-            super::chapters::require_scope(connection, project_id, chapter_id)?;
+            let transaction = connection.transaction().map_err(|e| e.to_string())?;
+            super::chapters::require_scope(&transaction, project_id, chapter_id)?;
             let path = std::fs::canonicalize(path).map_err(|e| format!("素材文件不可用：{e}"))?;
             if asset_type(&path)? != "audio" {
                 return Err("背景音乐请选择音频文件。".into());
             }
             inspect(&path)?;
-            let existing: Option<String> = connection
+            let existing: Option<String> = transaction
                 .query_row(
                     "SELECT id FROM assets WHERE project_id=?1 AND file_path=?2 AND asset_type='audio'",
                     params![project_id, path.to_string_lossy().as_ref()],
@@ -177,9 +178,20 @@ impl Database {
                 .optional()
                 .map_err(|e| e.to_string())?;
             if let Some(id) = existing {
+                transaction.execute(
+                    "INSERT OR IGNORE INTO background_music_assets(asset_id) VALUES(?1)",
+                    [&id],
+                ).map_err(|e| e.to_string())?;
+                transaction.commit().map_err(|e| e.to_string())?;
                 return Ok(id);
             }
-            register_existing(connection, project_id, &path, Some("audio"), None, chapter_id)
+            let id = register_existing(&transaction, project_id, &path, Some("audio"), None, chapter_id)?;
+            transaction.execute(
+                "INSERT INTO background_music_assets(asset_id) VALUES(?1)",
+                [&id],
+            ).map_err(|e| e.to_string())?;
+            transaction.commit().map_err(|e| e.to_string())?;
+            Ok(id)
         })
     }
 
@@ -274,10 +286,11 @@ impl Database {
     ) -> Result<Vec<Asset>, String> {
         self.with_connection(|c| {
             super::chapters::require_scope(c,project_id,chapter_id)?;
-            let mut query = c.prepare("SELECT id,project_id,asset_type,file_path,original_name,file_size,modified_at,created_at,chapter_id
-                FROM assets
-                WHERE project_id=?1 AND ((?3 AND asset_type='audio') OR (NOT ?3 AND (chapter_id IS ?2 OR (?2 IS NOT NULL AND chapter_id IS NULL AND asset_type IN ('image','document')))))
-                ORDER BY created_at DESC,id").map_err(|e|e.to_string())?;
+            let mut query = c.prepare("SELECT a.id,a.project_id,a.asset_type,a.file_path,a.original_name,a.file_size,a.modified_at,a.created_at,a.chapter_id
+                FROM assets a
+                LEFT JOIN background_music_assets m ON m.asset_id=a.id
+                WHERE a.project_id=?1 AND ((?3 AND a.asset_type='audio' AND m.asset_id IS NOT NULL) OR (NOT ?3 AND (a.chapter_id IS ?2 OR (?2 IS NOT NULL AND a.chapter_id IS NULL AND a.asset_type IN ('image','document')))))
+                ORDER BY a.created_at DESC,a.id").map_err(|e|e.to_string())?;
             let rows = query.query_map(params![project_id,chapter_id,music_only], |r| Ok(Asset {
                 id: r.get(0)?,
                 project_id: r.get(1)?,

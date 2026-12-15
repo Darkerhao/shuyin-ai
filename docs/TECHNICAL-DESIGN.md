@@ -10,7 +10,7 @@
 
 ## 背景音乐按书籍复用（2026-12-09）
 
-`link_music_asset` 按书籍和规范路径复用音频，`list_music_assets` 读取本书音频；`freeze_background_music` 校验书籍、类型、摘要及音量，不限制配乐所属章节。普通素材列表、旁白和字幕保持原范围校验，无 SQL 迁移。详见[背景音乐](VIDEO-BACKGROUND-MUSIC.md)。
+`link_music_asset` 按书籍和规范路径复用音频，并在事务内登记背景音乐用途；`list_music_assets` 只读取被此入口选过的本书音频，生成旁白不会自动列入。`freeze_background_music` 校验书籍、类型、摘要及音量，不限制配乐所属章节。普通素材列表、旁白和字幕保持原范围校验。详见[背景音乐](VIDEO-BACKGROUND-MUSIC.md)。
 
 ## 自动制作队列调度（2026-12-09）
 
@@ -46,7 +46,7 @@ prepare_generation 删除固定 audio.seriesName 输入，书名和章节仍取�
 
 ## 视频背景音乐（2026-12-07）
 
-`VideoMusicSettings` 共用于手动新建、编辑和自动制作，背景音乐由资产 ID、摘要、音量表示。Rust 校验范围／类型并冻结摘要，渲染前后复核；Node 在完整旁白时间轴上准备配乐混音，再复用原双遍响度、峰值检查与试片裁切。动画和静态共用 `muxVideoAudio`，字幕识别仍只读取旁白。 详细范围和实际命令见[背景音乐实现与验证](VIDEO-BACKGROUND-MUSIC.md)。
+`VideoMusicSettings` 共用于手动新建、编辑和自动制作，背景音乐列表通过独立素材关联表筛选用户在选曲入口选过的音频，避免混入生成旁白；数据库升级从任务和草稿中保留已有配乐引用。背景音乐由资产 ID、摘要、音量表示。Rust 校验书籍／类型并冻结摘要，渲染前后复核；Node 在完整旁白时间轴上准备配乐混音，再复用原双遍响度、峰值检查与试片裁切。动画和静态共用 `muxVideoAudio`，字幕识别仍只读取旁白。详细范围和实际命令见[背景音乐实现与验证](VIDEO-BACKGROUND-MUSIC.md)。
 
 ## 自动制作背景图文视频（2026-12-06，当前规则）
 
