@@ -16,7 +16,7 @@ import { getChapter, getProject, isDesktop, listAssets, openAsset, videoAssetMet
 import { listVersions } from '../../services/ai'
 import { listCovers, readCoverExport } from '../../services/covers'
 import { listJobs as listVideoJobs } from '../../services/video'
-import { publishInput, publishScheduleError, publishStatuses, type PublishInput, type PublishQueueItem, type PublishTask } from '../../types/publishing'
+import { publishInput, publishScheduleError, publishStatuses, publishPlatforms, type PublishInput, type PublishQueueItem, type PublishTask } from '../../types/publishing'
 import type { Asset } from '../../types/project'
 import type { CoverVersion } from '../../types/cover'
 import type { WritingVersion } from '../../types/ai'
@@ -56,6 +56,9 @@ const writing = ref<WritingVersion[]>([])
 const draft = ref<PublishInput>({ projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: null, audioAssetId: null, landscapeCoverId: null, portraitCoverId: null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, scheduledAt: null })
 const original = ref(JSON.stringify(draft.value))
 const dirty = computed(() => JSON.stringify(draft.value) !== original.value)
+const platform = computed(() => draft.value.platform ?? 'douyin')
+const platformLabel = computed(() => publishPlatforms[platform.value])
+const isKuaishou = computed(() => platform.value === 'kuaishou')
 const published = computed(() => selected.value?.status === 'published')
 const publishMode = computed({
   get: () => draft.value.scheduledAt === null ? 'immediate' : 'scheduled',
@@ -65,7 +68,7 @@ const scheduledTime = computed({
   get: () => draft.value.scheduledAt?.slice(0, 16) ?? '',
   set: (value: string | number) => { draft.value.scheduledAt = value ? `${value}:00+08:00` : '' },
 })
-const scheduleError = computed(() => published.value ? '' : publishScheduleError(draft.value.scheduledAt))
+const scheduleError = computed(() => published.value ? '' : publishScheduleError(draft.value.scheduledAt, Date.now(), platform.value))
 const videos = computed(() => assets.value.filter(a => a.assetType === 'video'))
 const audios = computed(() => assets.value.filter(a => a.assetType === 'audio'))
 const landscape = computed(() => covers.value.filter(c => c.exportedPath && c.config.width === 1440 && c.config.height === 1080))
@@ -92,7 +95,25 @@ const titleCount = computed(() => [...draft.value.title].length)
 const descriptionCount = computed(() => [...draft.value.description].length)
 const savedChecksPassed = computed(() => !!selected.value?.checklist.length && selected.value.checklist.every(item => item.passed))
 const videoReady = computed(() => video.value?.existsStatus === 'available' && !!videoInfo.value?.hasAudio && videoInfo.value.width > 0 && videoInfo.value.height > 0 && videoInfo.value.durationSeconds > 0)
-const canReview = computed(() => !scheduleError.value && titleCount.value > 0 && titleCount.value <= 30 && descriptionCount.value > 0 && descriptionCount.value <= 1000 && audio.value?.existsStatus === 'available' && videoReady.value && !!selectedLandscape.value && !!selectedPortrait.value)
+const coverIds = computed(() => [draft.value.landscapeCoverId, draft.value.portraitCoverId].filter((id): id is string => !!id))
+const canReview = computed(() => {
+  if (scheduleError.value || !videoReady.value || !draft.value.description.trim() || descriptionCount.value > 1000 || titleCount.value > 30) return false
+  if (isKuaishou.value) return (!draft.value.audioAssetId || audio.value?.existsStatus === 'available') && (!draft.value.landscapeCoverId || !!selectedLandscape.value) && (!draft.value.portraitCoverId || !!selectedPortrait.value)
+  return !!draft.value.title.trim() && audio.value?.existsStatus === 'available' && !!selectedLandscape.value && !!selectedPortrait.value
+})
+const materialsHelp = computed(() => isKuaishou.value ? '请填写作品描述，选择含音轨的成片，并检查已选素材。' : '请补齐文案、有效音视频与双封面，再开始发布准备。')
+const kuaishouAccount = ref<api.KuaishouAccount | null>(null)
+const kuaishouStatus = ref('')
+const kuaishouCover = ref<api.KuaishouCover>('frame')
+watch([draft, () => selected.value?.id], () => {
+  kuaishouAccount.value = null
+  kuaishouStatus.value = ''
+}, { deep: true })
+function changePlatform(next: NonNullable<PublishInput['platform']>) {
+  if (selected.value || next === platform.value) return
+  Object.assign(draft.value, { platform: next, scheduledAt: null, visibility: 'public', allowDownload: true })
+  resetReview()
+}
 const recordOpen = ref(false)
 const assetsOpen = ref(false)
 const record = ref({ publishedAt: '', postUrl: '', notes: '' })
@@ -106,11 +127,11 @@ const draftOwner = computed(() => selected.value ? `${props.id}:${selected.value
 const draftReady = computed(() => loaded.value && !published.value && !restoringDraft.value)
 const autosave = useEditorDraft(() => draftOwner.value, 'publishing', draft, () => selected.value?.updatedAt ?? null, dirty, draftReady, prepareLeave)
 
-const taskLabel = (task: PublishTask) => `${task.title || '未填写标题'} · ${publishStatuses[task.status]} · ${new Date(task.createdAt).toLocaleString()}`
+const taskLabel = (task: PublishTask) => `${task.title || (task.platform === 'kuaishou' && task.description.slice(0, 30)) || '未填写标题'} · ${publishStatuses[task.status]} · ${new Date(task.createdAt).toLocaleString()}` + ' · ' + publishPlatforms[task.platform ?? 'douyin']
 const assetLabel = (asset: Asset) => `${asset.originalName}${asset.existsStatus !== 'available' ? '（文件不可用）' : ''}`
 
 function defaults(): PublishInput {
-  return { projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: videos.value.find(v => v.existsStatus === 'available')?.id ?? null, audioAssetId: audios.value.find(v => v.existsStatus === 'available')?.id ?? null, landscapeCoverId: landscape.value[0]?.id ?? null, portraitCoverId: portrait.value[0]?.id ?? null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, scheduledAt: null }
+  return { platform: 'douyin', visibility: 'public', projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: videos.value.find(v => v.existsStatus === 'available')?.id ?? null, audioAssetId: audios.value.find(v => v.existsStatus === 'available')?.id ?? null, landscapeCoverId: landscape.value[0]?.id ?? null, portraitCoverId: portrait.value[0]?.id ?? null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, scheduledAt: null }
 }
 async function selectWriting(id: string | null) {
   if (id === draft.value.writingVersionId) return
@@ -182,7 +203,8 @@ async function loadTask() {
     delete query.assist
     await router.replace({ path: route.path, query })
     await nextTick()
-    await assistant.value?.start()
+    if (isKuaishou.value) await startKuaishou()
+    else await assistant.value?.start()
   }
 }
 watch(() => props.taskId, () => {
@@ -207,6 +229,18 @@ async function syncTaskUrl(id: string | null) {
   finally { syncingTask = false }
 }
 function newTask() { void switchTask(null) }
+async function newPlatformTask() {
+  if (!await canLeave()) return
+  const source = { ...draft.value }
+  await run(async () => {
+    const pending = await readDraft<PublishInput>(chapterOwner(props.id, chapterId.value) + ':new', 'publishing')
+    if (pending && !await requestConfirmation('已有未保存的新任务，使用当前素材替换这份暂存？', 'replace-new-publish-draft')) return
+    accept(null)
+    autosave.reset()
+    draft.value = { ...source, allowDownload: true, platform: source.platform === 'kuaishou' ? 'douyin' : 'kuaishou', visibility: 'public', scheduledAt: null, titleConfirmed: false, coversConfirmed: false }
+    await syncTaskUrl(null)
+  })
+}
 async function switchTask(id: string | null) {
   if (!await canLeave()) return
   await run(async () => {
@@ -216,7 +250,7 @@ async function switchTask(id: string | null) {
   })
 }
 async function persist() {
-  const invalid = publishScheduleError(draft.value.scheduledAt)
+  const invalid = publishScheduleError(draft.value.scheduledAt, Date.now(), platform.value)
   if (invalid) throw new Error(invalid)
   if (!selected.value || dirty.value) {
     await autosave.flush()
@@ -229,16 +263,16 @@ async function persist() {
 }
 async function persistReviewed() {
   await videoInfoRequest
-  const invalid = publishScheduleError(draft.value.scheduledAt)
+  const invalid = publishScheduleError(draft.value.scheduledAt, Date.now(), platform.value)
   if (invalid) throw new Error(invalid)
-  if (!canReview.value) throw new Error('请先补齐文案、有效原声和成片，以及两张发布封面。')
+  if (!canReview.value) throw new Error(materialsHelp.value)
   const snapshot = JSON.stringify(draft.value)
-  await Promise.all([readCoverExport(props.id, draft.value.landscapeCoverId!), readCoverExport(props.id, draft.value.portraitCoverId!)])
+  await Promise.all(coverIds.value.map(id => readCoverExport(props.id, id)))
   if (JSON.stringify(draft.value) !== snapshot) throw new Error('本次文字或素材已变化，请重新核对后开始。')
   draft.value.titleConfirmed = true; draft.value.coversConfirmed = true
   return persist()
 }
-function isConfirmationCheck(key: string) { return key === 'covers' || (key === 'title' && !!draft.value.title.trim()) }
+function isConfirmationCheck(key: string) { return key === 'covers' || (key === 'title' && (isKuaishou.value || !!draft.value.title.trim())) }
 function locateMissing(key: string) {
   const fields: Record<string, string> = { title: 'publish-title', description: 'publish-description', audio: 'publish-audio', video: 'publish-video', landscape: 'publish-landscape', portrait: 'publish-portrait', package: 'publish-export', schedule: 'publish-scheduled-at' }
   const confirmation = isConfirmationCheck(key)
@@ -254,9 +288,9 @@ async function showAssets() {
   globalThis.document.getElementById('publish-assets')?.scrollIntoView({ block: 'start' })
   globalThis.document.querySelector<globalThis.HTMLButtonElement>('#publish-assets button')?.focus({ preventScroll: true })
 }
-async function prepareDouyinTask() {
+async function prepareAssistantTask() {
   await videoInfoRequest
-  if (!canReview.value) throw new Error('请先补齐文案、有效原声和成片，以及两张发布封面。')
+  if (!canReview.value) throw new Error(materialsHelp.value)
   if (selected.value && !dirty.value && (selected.value.status === 'ready' || automaticMaterialsChecked.value)) {
     if (selected.value.status !== 'ready') update(await api.preparePublishTask(selected.value.id))
     return selected.value!
@@ -265,6 +299,34 @@ async function prepareDouyinTask() {
   if (selected.value?.status !== 'ready') update(await api.preparePublishTask(id))
   return selected.value!
 }
+const startKuaishou = () => run(async () => {
+  kuaishouAccount.value = null
+  const task = await prepareAssistantTask()
+  if (task.platform !== 'kuaishou') throw new Error('请先选择快手发布任务。')
+  kuaishouStatus.value = '正在读取快手账号…'
+  kuaishouCover.value = selectedLandscape.value ? 'landscape' : selectedPortrait.value ? 'portrait' : 'frame'
+  try {
+    kuaishouAccount.value = await api.openKuaishouWindow()
+    kuaishouStatus.value = kuaishouAccount.value ? '' : '在快手窗口点「视频上传」并扫码登录，进入「上传视频」后重新读取账号。'
+  } catch (cause) {
+    kuaishouStatus.value = ''
+    throw cause
+  }
+})
+const uploadKuaishou = () => run(async () => {
+  const account = kuaishouAccount.value
+  const task = selected.value
+  if (!account || task?.platform !== 'kuaishou' || task.status !== 'ready' || dirty.value) return
+  kuaishouAccount.value = null
+  kuaishouStatus.value = '正在上传并填写作品，请在快手窗口查看进度。关闭快手窗口可中止辅助操作。'
+  try {
+    await api.startKuaishouTask(task.id, account, kuaishouCover.value)
+    kuaishouStatus.value = '填写完成。请核对转码、话题、封面、可见范围与发布时间，按需填写作者声明并亲自发布。'
+  } catch (cause) {
+    kuaishouStatus.value = '请在快手窗口检查当前作品。' + String(cause)
+    throw cause
+  }
+})
 const save = () => run(async () => { await persist(); message.value = '发布草稿已保存。' })
 const prepare = () => run(async () => {
   const id = automaticMaterialsChecked.value && selected.value ? selected.value.id : await persistReviewed()
@@ -276,7 +338,8 @@ const open = (item: Parameters<typeof api.openPublishItem>[1]) => run(async () =
 })
 async function copy(field: 'title' | 'description' | 'tags' | 'all') {
   error.value = ''; message.value = ''
-  const text = field === 'all' ? [draft.value.title, draft.value.description, draft.value.tags].filter(Boolean).join('\n\n') : draft.value[field]
+  const fields = isKuaishou.value ? [draft.value.description, draft.value.tags] : [draft.value.title, draft.value.description, draft.value.tags]
+  const text = field === 'all' ? fields.filter(Boolean).join(isKuaishou.value ? '\n' : '\n\n') : draft.value[field]
   await clipboard.copy(text, field)
   error.value = clipboard.error.value
 }
@@ -372,6 +435,36 @@ onMounted(() => { if (desktop) void loadTask() })
           >
             {{ selected ? publishStatuses[selected.status] : '新任务' }}
           </Badge>
+        </div>
+        <div class="form-grid mb-4">
+          <div>
+            <label for="publish-platform">发布平台</label>
+            <Select
+              :model-value="platform"
+              :disabled="busy || recordOpen || !!selected"
+              @update:model-value="changePlatform"
+            >
+              <SelectTrigger id="publish-platform">
+                <SelectValue>{{ platformLabel }}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="douyin">
+                  抖音
+                </SelectItem>
+                <SelectItem value="kuaishou">
+                  快手
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            v-if="selected"
+            variant="outline"
+            :disabled="busy || recordOpen"
+            @click="newPlatformTask"
+          >
+            用当前素材新建{{ isKuaishou ? '抖音' : '快手' }}任务
+          </Button>
         </div>
         <label
           v-if="tasks.length"
@@ -476,7 +569,7 @@ onMounted(() => { if (desktop) void loadTask() })
               选择后带入标题、内容和标签，仍可编辑；保存任务后固定文字快照与来源版本。
             </p>
             <div class="publish-field-label">
-              <label for="publish-title">发布标题</label>
+              <label for="publish-title">{{ isKuaishou ? '任务标题（选填，仅书引显示）' : '发布标题' }}</label>
               <span id="publish-title-count">{{ titleCount }} / 30</span>
             </div>
             <Input
@@ -488,7 +581,7 @@ onMounted(() => { if (desktop) void loadTask() })
               @input="draft.titleConfirmed = false"
             />
             <div class="publish-field-label">
-              <label for="publish-description">发布内容</label>
+              <label for="publish-description">{{ isKuaishou ? '作品描述' : '发布内容' }}</label>
               <span id="publish-description-count">{{ descriptionCount }} / 1000</span>
             </div>
             <Textarea
@@ -512,7 +605,7 @@ onMounted(() => { if (desktop) void loadTask() })
               id="publish-tags-help"
               class="muted"
             >
-              从所选文案版本带入，多个 #标签 用空格分隔；辅助发布时自动追加到抖音内容末尾。旧文案可在内容创作中按项生成标签，也可留空。
+              从所选文案版本带入，多个 #标签 用空格分隔。{{ isKuaishou ? '话题会追加到作品描述，建议选 1–3 个并在快手核对。' : '辅助发布时自动追加到抖音内容末尾。' }}也可留空。
             </p>
             <div
               class="publish-actions"
@@ -541,7 +634,7 @@ onMounted(() => { if (desktop) void loadTask() })
                   label="一键复制全部"
                   class="publish-copy-all"
                   :copied="copiedField === 'all'"
-                  :disabled="!draft.title || !draft.description"
+                  :disabled="(!isKuaishou && !draft.title) || !draft.description"
                   @click="copy('all')"
                 />
               </div>
@@ -554,13 +647,13 @@ onMounted(() => { if (desktop) void loadTask() })
           </section>
           <section class="panel publish-media-panel">
             <div class="delivery-section-heading">
-              <span class="delivery-section-icon"><AppIcon name="video" /></span><div><h2>作品素材</h2><p>核对原声、最终成片与发布封面</p></div>
+              <span class="delivery-section-icon"><AppIcon name="video" /></span><div><h2>作品素材</h2><p>{{ isKuaishou ? '选择成片，封面可在快手截取' : '核对原声、最终成片与发布封面' }}</p></div>
             </div>
             <div class="delivery-asset-heading">
-              <AppIcon name="headphones" /><span>制作原声</span><span
+              <AppIcon name="headphones" /><span>制作原声{{ isKuaishou ? '（选填）' : '' }}</span><span
                 class="delivery-asset-status"
                 :class="{ 'is-ready': audio?.existsStatus === 'available' }"
-              >{{ audio?.existsStatus === 'available' ? '文件可用' : audio ? '文件不可用' : '待选择' }}</span>
+              >{{ audio?.existsStatus === 'available' ? '文件可用' : audio ? '文件不可用' : isKuaishou ? '可省略' : '待选择' }}</span>
             </div>
             <label for="publish-audio">音频成品</label>
             <Select
@@ -611,12 +704,12 @@ onMounted(() => { if (desktop) void loadTask() })
               音频文件不可用，请点击「关联或重新定位素材」。
             </p>
             <p
-              v-if="!audios.length"
+              v-if="!isKuaishou && !audios.length"
               class="muted"
             >
               先在 <RouterLink :to="{ path: `/projects/${id}/writing`, query: { ...chapterQuery(chapterId), tab: 'audio' } }">
                 音频制作
-              </RouterLink> 导入音频成品；音频仅用于制作记录，不会上传抖音。
+              </RouterLink> 导入音频成品；音频仅用于制作记录，不会上传平台。
             </p>
             <div class="delivery-asset-heading">
               <AppIcon name="video" /><span>最终成片</span><span
@@ -700,7 +793,7 @@ onMounted(() => { if (desktop) void loadTask() })
               关联或重新定位素材
             </Button>
             <div class="delivery-asset-heading delivery-cover-heading">
-              <AppIcon name="image" /><span>封面展示台</span><span class="delivery-asset-status">已选 {{ Number(!!selectedLandscape) + Number(!!selectedPortrait) }} / 2</span>
+              <AppIcon name="image" /><span>封面展示台</span><span class="delivery-asset-status">{{ isKuaishou ? '可选图片或视频帧' : '已选 ' + coverIds.length + ' / 2' }}</span>
             </div>
             <div
               class="publish-cover-gallery"
@@ -778,7 +871,7 @@ onMounted(() => { if (desktop) void loadTask() })
               </div>
             </div>
             <p
-              v-if="!landscape.length || !portrait.length"
+              v-if="!isKuaishou && (!landscape.length || !portrait.length)"
               class="muted"
             >
               请先在 <RouterLink :to="{ path: `/projects/${id}/covers`, query: chapterQuery(chapterId) }">
@@ -791,10 +884,35 @@ onMounted(() => { if (desktop) void loadTask() })
             aria-labelledby="publish-settings-heading"
           >
             <h2 id="publish-settings-heading">
-              抖音发布设置
+              {{ platformLabel }}发布设置
             </h2>
             <div class="form-grid">
-              <div>
+              <div v-if="isKuaishou">
+                <label for="publish-visibility">可见范围</label>
+                <Select
+                  v-model="draft.visibility"
+                  :disabled="busy || published || recordOpen"
+                >
+                  <SelectTrigger id="publish-visibility">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="public">
+                      公开
+                    </SelectItem>
+                    <SelectItem value="friends">
+                      好友可见
+                    </SelectItem>
+                    <SelectItem value="private">
+                      私密
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <p class="muted">
+                  私密对应快手的「仅自己可见」。正式发布前请核对查看权限。
+                </p>
+              </div>
+              <div v-else>
                 <label
                   class="check-label"
                   for="publish-allow-download"
@@ -853,7 +971,7 @@ onMounted(() => { if (desktop) void loadTask() })
                   id="publish-schedule-help"
                   class="muted"
                 >
-                  设置随本次任务保存并填入官方页，定时范围以当前抖音账号为准。请亲自核对并提交；定时作品实际发布后再记录成功。
+                  {{ isKuaishou ? '辅助上传后请在快手核对设置。' : '设置随本次任务保存并填入官方页。' }}定时范围以当前{{ platformLabel }}账号为准；定时作品实际发布后再记录成功。
                 </p>
               </div>
             </div>
@@ -903,7 +1021,7 @@ onMounted(() => { if (desktop) void loadTask() })
           </span>
         </div>
         <dl class="preflight-summary">
-          <div>
+          <div v-if="!isKuaishou">
             <dt><AppIcon name="pen" />发布标题</dt><dd>
               {{ titleCount }} / 30 字 · {{ draft.titleConfirmed ? '已核对' : automaticMaterialsChecked ? '自动流程已校验' : '待核对' }}<Button
                 v-if="!draft.title.trim() && !published"
@@ -930,12 +1048,16 @@ onMounted(() => { if (desktop) void loadTask() })
             </dd>
           </div>
           <div>
-            <dt><AppIcon name="download" />保存权限</dt><dd>{{ draft.allowDownload ? '允许保存视频' : '不允许保存视频' }}</dd>
+            <dt><AppIcon name="download" />{{ isKuaishou ? '可见范围' : '保存权限' }}</dt><dd v-if="isKuaishou">
+              {{ draft.visibility === 'private' ? '私密' : draft.visibility === 'friends' ? '好友可见' : '公开' }}
+            </dd><dd v-else>
+              {{ draft.allowDownload ? '允许保存视频' : '不允许保存视频' }}
+            </dd>
           </div>
           <div>
             <dt><AppIcon name="clock" />发布时间</dt><dd>{{ draft.scheduledAt ? `${scheduledTime.replace('T', ' ')}（北京时间）` : publishMode === 'scheduled' ? '待选择定时时间' : '立即发布' }}</dd>
           </div>
-          <div>
+          <div v-if="!isKuaishou || draft.audioAssetId">
             <dt><AppIcon name="headphones" />制作原声</dt><dd>
               <span>{{ audio ? assetLabel(audio) : '尚未选择' }}</span><Button
                 v-if="audio?.existsStatus !== 'available' && !published"
@@ -978,9 +1100,10 @@ onMounted(() => { if (desktop) void loadTask() })
           </div>
           <div>
             <dt><AppIcon name="image" />发布封面</dt><dd :class="{ 'preflight-ready': draft.coversConfirmed || automaticCoversChecked }">
-              已选 {{ Number(!!selectedLandscape) + Number(!!selectedPortrait) }} / 2 · {{ draft.coversConfirmed ? '已核对' : automaticCoversChecked ? '自动流程已校验，发布前请检查' : '待核对横竖两张图' }}
+              <span v-if="isKuaishou">{{ coverIds.length ? '上传前选择一张封面或使用视频帧' : '在快手截取视频帧' }}</span>
+              <span v-else>已选 {{ Number(!!selectedLandscape) + Number(!!selectedPortrait) }} / 2 · {{ draft.coversConfirmed ? '已核对' : automaticCoversChecked ? '自动流程已校验，发布前请检查' : '待核对横竖两张图' }}</span>
               <Button
-                v-if="(!selectedLandscape || !selectedPortrait) && !published"
+                v-if="!isKuaishou && (!selectedLandscape || !selectedPortrait) && !published"
                 variant="link"
                 size="sm"
                 :disabled="busy || recordOpen"
@@ -1007,23 +1130,30 @@ onMounted(() => { if (desktop) void loadTask() })
             :class="automaticMaterialsChecked ? 'text-sm text-muted-foreground' : 'notice'"
             tabindex="-1"
           >
-            <template v-if="automaticMaterialsChecked">
+            <template v-if="isKuaishou">
+              <strong class="block">快手辅助发布</strong>
+              先核对账号，再上传成片并填写描述、话题、查看权限与时间。请在快手核对预览和作者声明后亲自发布。
+            </template>
+            <template v-else-if="automaticMaterialsChecked">
               <strong class="block">发布材料已通过自动流程校验</strong>
-              标题、内容、成片与横竖两张封面沿用本次自动任务，无需再次确认。完成上传和填写后，请在抖音页面检查并发布。
+              标题、内容、成片与横竖两张封面沿用本次自动任务，无需再次确认。完成上传和填写后，请在{{ platformLabel }}页面检查并发布。
             </template>
             <template v-else>
               <strong class="block">确认发布标题和两张封面</strong>
               核对本次标题、内容、成片与横竖两张封面后，点击「确认并开始辅助发布」或「确认并导出任务包」，即可一并确认并保存。
             </template>
           </p>
-          <p class="muted">
+          <p
+            v-if="!isKuaishou"
+            class="muted"
+          >
             应用辅助上传和填写，最终由你在抖音页面发布。
           </p>
           <p
             v-if="!canReview"
             class="text-sm text-muted-foreground"
           >
-            {{ scheduleError || '请补齐文案、有效音视频与双封面，再开始发布准备。' }}
+            {{ scheduleError || materialsHelp }}
             <template v-if="scheduleError && selected?.status === 'ready'">
               若作品已经实际发布，可直接记录发布成功。
             </template>
@@ -1034,9 +1164,9 @@ onMounted(() => { if (desktop) void loadTask() })
               class="publish-primary-action"
               aria-describedby="publish-confirmation-help"
               :disabled="busy || recordOpen || !canReview"
-              @click="assistant?.start()"
+              @click="isKuaishou ? startKuaishou() : assistant?.start()"
             >
-              <AppIcon name="upload" />{{ automaticMaterialsChecked ? '继续辅助发布' : '确认并开始辅助发布' }}
+              <AppIcon name="upload" />{{ isKuaishou ? (kuaishouStatus || kuaishouAccount ? '重新读取快手账号' : '确认材料并打开快手发布') : automaticMaterialsChecked ? '继续辅助发布' : '确认并开始辅助发布' }}
             </Button>
             <Button
               id="publish-export"
@@ -1048,13 +1178,66 @@ onMounted(() => { if (desktop) void loadTask() })
               <AppIcon name="download" />{{ automaticMaterialsChecked ? '导出任务包' : '确认并导出任务包' }}
             </Button>
           </div>
+          <div
+            v-if="isKuaishou"
+            class="notice mt-4"
+          >
+            <p
+              v-if="kuaishouStatus"
+              role="status"
+            >
+              {{ kuaishouStatus }}
+            </p>
+            <template v-if="kuaishouAccount">
+              <strong>快手账号 · {{ kuaishouAccount.name }}</strong>
+              <p class="break-all">
+                {{ video?.originalName }}
+              </p>
+              <label for="kuaishou-cover">本次上传封面</label>
+              <Select
+                v-model="kuaishouCover"
+                :disabled="busy || recordOpen"
+              >
+                <SelectTrigger id="kuaishou-cover">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-if="selectedLandscape"
+                    value="landscape"
+                  >
+                    横版 4:3
+                  </SelectItem>
+                  <SelectItem
+                    v-if="selectedPortrait"
+                    value="portrait"
+                  >
+                    竖版 3:4
+                  </SelectItem>
+                  <SelectItem value="frame">
+                    在快手截取视频帧
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <Button
+                id="kuaishou-upload"
+                class="my-2"
+                :disabled="busy || recordOpen || dirty || !canReview"
+                @click="uploadKuaishou"
+              >
+                确认账号并上传到快手
+              </Button>
+            </template>
+            <p>发布后到「内容管理 → 作品管理」回查。审核中请等待，不要重复上传。作品状态正常后再登记链接。</p>
+          </div>
           <DouyinVerification
+            v-else
             ref="assistant"
             class="publish-assistant"
             :desktop="desktop"
             :task="selected"
             :disabled="operationBusy || recordOpen || published"
-            :prepare-task="prepareDouyinTask"
+            :prepare-task="prepareAssistantTask"
             :hide-start="true"
             @working="douyinBusy = $event"
           >
@@ -1127,7 +1310,7 @@ onMounted(() => { if (desktop) void loadTask() })
             打开视频
           </Button>
           <Button
-            v-if="selected?.taskDirectory"
+            v-if="selected?.taskDirectory && selected.landscapeCoverId"
             :disabled="busy"
             variant="outline"
             type="button"
@@ -1136,7 +1319,7 @@ onMounted(() => { if (desktop) void loadTask() })
             查看横版封面
           </Button>
           <Button
-            v-if="selected?.taskDirectory"
+            v-if="selected?.taskDirectory && selected.portraitCoverId"
             :disabled="busy"
             variant="outline"
             type="button"
@@ -1145,13 +1328,14 @@ onMounted(() => { if (desktop) void loadTask() })
             查看竖版封面
           </Button>
           <Button
+            v-if="selected"
             :disabled="busy"
             variant="outline"
             class="publish-portal"
             type="button"
             @click="open('portal')"
           >
-            打开抖音创作者中心
+            {{ isKuaishou ? '打开快手创作者服务平台' : '打开抖音创作者中心' }}
           </Button>
         </div>
         <p class="muted">
@@ -1199,12 +1383,14 @@ onMounted(() => { if (desktop) void loadTask() })
         confirm-label="确认已发布并保存"
         form="publish-record-form"
         :destructive="false"
-        :disabled="!record.publishedAt"
+        :disabled="!record.publishedAt || (isKuaishou && !record.postUrl.trim())"
         :busy="busy"
         @cancel="recordOpen = false"
       >
         <p class="publish-record-description">
-          请在抖音看到作品发布成功后再保存，记录本次发布结果。
+          请在{{ platformLabel }}看到作品发布成功后再保存。审核中或定时等待中，请等待实际发布；<template v-if="isKuaishou">
+            快手任务需要填写作品链接。
+          </template>
         </p>
         <form
           id="publish-record-form"
@@ -1224,7 +1410,10 @@ onMounted(() => { if (desktop) void loadTask() })
               />
             </div>
             <div class="publish-record-field">
-              <label for="post-url">作品链接 <span class="optional">选填</span></label>
+              <label for="post-url">作品链接 <span
+                v-if="!isKuaishou"
+                class="optional"
+              >选填</span><span v-else>（必填）</span></label>
               <Input
                 id="post-url"
                 v-model="record.postUrl"
@@ -1265,7 +1454,7 @@ onMounted(() => { if (desktop) void loadTask() })
                     :key="task.id"
                     :value="task.id"
                   >
-                    {{ task.projectTitle }} · {{ task.title }}
+                    {{ task.projectTitle }} · {{ task.title || task.description.slice(0, 30) }}{{ task.platform === 'kuaishou' ? ' · 快手' : '' }}
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -1285,7 +1474,7 @@ onMounted(() => { if (desktop) void loadTask() })
             type="button"
             form="publish-record-form"
             variant="outline"
-            :disabled="busy || !nextTaskId || !record.publishedAt"
+            :disabled="busy || !nextTaskId || !record.publishedAt || (isKuaishou && !record.postUrl.trim())"
             @click="($event.currentTarget as globalThis.HTMLButtonElement).form?.reportValidity() && recordSuccess(true)"
           >
             确认记录并准备下一篇

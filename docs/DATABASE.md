@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 快手发布准备（2026-12-16）
+
+0031_publish_platforms.sql 为 publish_tasks 增加 platform（douyin/kuaishou，默认 douyin）与 visibility（public/friends/private，默认 public）。历史快照缺省值沿用抖音和公开。快手任务可省略制作原声和封面，完整备份仅收录相应的封面文件。数据库版本为 v31。详见[快手接入与验证](KUAISHOU-PUBLISHING.md)。
+
 ## 自动制作音频与封面并行（2026-12-16）
 
 无 SQL 迁移。图片任务继续使用 automation_runs 三个封面任务 ID 及绑定的 `ai_tasks`／`assets`；自动任务 JSON 新增带默认值的 `imageModelRetry`，独立记录图片模型的有限重试与模型切换上下文。快照返回的音频／图片进度由现有任务状态读取计算，不另存重复状态。候选素材与正式 `*_cover_id` 分开；内容校核后按序列化生图输入核对，旧任务取消并用当前绑定代次防迟到写入。详见[方案与验证](AUTOMATION-AUDIO-COVER-PARALLEL-PLAN.md)。

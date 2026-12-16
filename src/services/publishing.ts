@@ -1,6 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { PublishInput, PublishQueueItem, PublishRecord, PublishTask } from '../types/publishing'
 
+export interface KuaishouAccount { id: string; name: string }
+export type KuaishouCover = 'frame' | 'landscape' | 'portrait'
+export const openKuaishouWindow = () => invoke<KuaishouAccount | null>('open_kuaishou_window')
+export const startKuaishouTask = (id: string, account: KuaishouAccount, cover: KuaishouCover) => invoke<void>('start_kuaishou_task', { id, account, cover })
+
 export const douyinCollectionOptions = () => invoke<string[]>('douyin_collection_options')
 export const saveDouyinCollectionOptions = (values: string[]) => invoke<string[]>('save_douyin_collection_options', { values })
 export const listPublishTasks = (projectId: string, chapterId: string | null = null) => invoke<PublishTask[]>('list_publish_tasks', { projectId, ...(chapterId ? { chapterId } : {}) })

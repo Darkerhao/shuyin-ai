@@ -28,6 +28,8 @@ pub(super) fn normalize_collection_name(value: &str) -> Result<String, String> {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublishInput {
+    #[serde(default = "default_platform", skip_serializing_if = "is_douyin")]
+    pub platform: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapter_id: Option<String>,
     #[serde(default)]
@@ -47,6 +49,24 @@ pub struct PublishInput {
     pub allow_download: bool,
     #[serde(default)]
     pub scheduled_at: Option<String>,
+    #[serde(default = "default_visibility", skip_serializing_if = "is_public")]
+    pub visibility: String,
+}
+
+fn is_douyin(value: &str) -> bool {
+    value == "douyin"
+}
+
+fn is_public(value: &str) -> bool {
+    value == "public"
+}
+
+fn default_platform() -> String {
+    "douyin".into()
+}
+
+fn default_visibility() -> String {
+    "public".into()
 }
 
 fn default_allow_download() -> bool {
@@ -57,6 +77,7 @@ pub(super) fn validate_schedule(
     c: &Connection,
     scheduled_at: Option<&str>,
     require_future: bool,
+    platform: &str,
 ) -> Result<(), String> {
     let Some(value) = scheduled_at else {
         return Ok(());
@@ -68,8 +89,18 @@ pub(super) fn validate_schedule(
     if canonical.as_deref() != Some(value) || seconds.is_none() {
         return Err("请选择有效的定时发布时间（北京时间，精确到分钟）。".into());
     }
-    if require_future && seconds.is_some_and(|s| s < 2 * 60 * 60) {
-        return Err("定时发布时间至少需要在当前时间两小时后。".into());
+    let minimum = if platform == "kuaishou" {
+        1
+    } else {
+        2 * 60 * 60
+    };
+    if require_future && seconds.is_some_and(|s| s < minimum) {
+        return Err(if platform == "kuaishou" {
+            "定时发布时间必须晚于当前时间，具体范围请在快手页面核对。"
+        } else {
+            "定时发布时间至少需要在当前时间两小时后。"
+        }
+        .into());
     }
     Ok(())
 }
@@ -163,8 +194,8 @@ struct Manifest {
     video: FileReference,
     #[serde(default)]
     audio: Option<FileReference>,
-    landscape: FileReference,
-    portrait: FileReference,
+    landscape: Option<FileReference>,
+    portrait: Option<FileReference>,
 }
 
 fn reference(path: &str) -> Result<FileReference, String> {
@@ -249,8 +280,8 @@ fn cover_in_scope(
 }
 
 fn load(c: &Connection, id: &str) -> Result<PublishTask, String> {
-    let mut task = c.query_row("SELECT id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,task_directory,created_at,updated_at,writing_version_id,allow_download,scheduled_at,chapter_id FROM publish_tasks WHERE id=?1", [id], |r| Ok(PublishTask {
-        id: r.get(0)?, input: PublishInput { chapter_id:r.get(18)?, project_id:r.get(1)?, title:r.get(2)?, description:r.get(3)?, tags:r.get(4)?, video_asset_id:r.get(5)?, audio_asset_id:r.get(6)?, landscape_cover_id:r.get(7)?, portrait_cover_id:r.get(8)?, title_confirmed:r.get(9)?, covers_confirmed:r.get(10)?, writing_version_id:r.get(15)?, allow_download:r.get(16)?, scheduled_at:r.get(17)? }, status:r.get(11)?, task_directory:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, checklist:Vec::new(), record:None, douyin_collection:None
+    let mut task = c.query_row("SELECT id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,task_directory,created_at,updated_at,writing_version_id,allow_download,scheduled_at,chapter_id,platform,visibility FROM publish_tasks WHERE id=?1", [id], |r| Ok(PublishTask {
+        id: r.get(0)?, input: PublishInput { chapter_id:r.get(18)?, platform:r.get(19)?, visibility:r.get(20)?, project_id:r.get(1)?, title:r.get(2)?, description:r.get(3)?, tags:r.get(4)?, video_asset_id:r.get(5)?, audio_asset_id:r.get(6)?, landscape_cover_id:r.get(7)?, portrait_cover_id:r.get(8)?, title_confirmed:r.get(9)?, covers_confirmed:r.get(10)?, writing_version_id:r.get(15)?, allow_download:r.get(16)?, scheduled_at:r.get(17)? }, status:r.get(11)?, task_directory:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, checklist:Vec::new(), record:None, douyin_collection:None
     })).optional().map_err(|e| e.to_string())?.ok_or("发布任务不存在。")?;
     task.douyin_collection = c
         .query_row(
@@ -278,12 +309,26 @@ fn load(c: &Connection, id: &str) -> Result<PublishTask, String> {
     Ok(task)
 }
 
+fn cover_reference(
+    c: &Connection,
+    input: &PublishInput,
+    id: &Option<String>,
+    width: u32,
+    height: u32,
+) -> Result<Option<FileReference>, String> {
+    if input.platform == "kuaishou" && id.is_none() {
+        return Ok(None);
+    }
+    let path = cover_path(c, &input.project_id, id, width, height)?;
+    reference(&path).map(Some)
+}
+
 fn manifest(c: &Connection, task: &PublishTask) -> Result<Manifest, String> {
     let i = &task.input;
     Ok(Manifest {
         schema_version: 2,
         task_id: task.id.clone(),
-        platform: "douyin".into(),
+        platform: task.input.platform.clone(),
         input: i.clone(),
         video: reference(&video_path(c, i)?)?,
         audio: i
@@ -291,20 +336,8 @@ fn manifest(c: &Connection, task: &PublishTask) -> Result<Manifest, String> {
             .as_ref()
             .map(|_| audio_path(c, i).and_then(|path| reference(&path)))
             .transpose()?,
-        landscape: reference(&cover_path(
-            c,
-            &i.project_id,
-            &i.landscape_cover_id,
-            1440,
-            1080,
-        )?)?,
-        portrait: reference(&cover_path(
-            c,
-            &i.project_id,
-            &i.portrait_cover_id,
-            1080,
-            1440,
-        )?)?,
+        landscape: cover_reference(c, i, &i.landscape_cover_id, 1440, 1080)?,
+        portrait: cover_reference(c, i, &i.portrait_cover_id, 1080, 1440)?,
     })
 }
 
@@ -341,15 +374,30 @@ fn cover_bytes(path: &Path, width: u32, height: u32) -> Result<Vec<u8>, String> 
 
 fn text_files(m: &Manifest) -> Vec<(&'static str, String)> {
     let mut files = vec![
-        ("title.txt",m.input.title.clone()), ("description.txt",m.input.description.clone()), ("tags.txt",m.input.tags.clone()),
-        ("video-path.txt",m.video.path.clone()),
-        ("README.txt",format!("书引 AI · 抖音发布准备\n\n1. 在 {PORTAL} 登录自己的账号。\n2. 从 video-path.txt 的原路径选择视频上传；任务包未复制视频。\n3. 分别上传 cover-landscape.png（4:3）和 cover-portrait.png（3:4）。\n4. 复制 title.txt、description.txt 与可选 tags.txt，检查预览后手动发布。\n5. 发布成功后回到书引 AI，确认并记录作品链接。\n\n音频仅作制作记录，不上传抖音；请保留音频和视频源文件。此任务包不代表已发布。\n")),
+        ("title.txt", m.input.title.clone()),
+        ("description.txt", m.input.description.clone()),
+        ("tags.txt", m.input.tags.clone()),
+        ("video-path.txt", m.video.path.clone()),
+        (
+            "README.txt",
+            if m.platform == "douyin" {
+                format!("书引 AI · 抖音发布准备\n\n1. 在 {PORTAL} 登录自己的账号。\n2. 从 video-path.txt 的原路径选择视频上传；任务包未复制视频。\n3. 分别上传 cover-landscape.png（4:3）和 cover-portrait.png（3:4）。\n4. 复制 title.txt、description.txt 与可选 tags.txt，检查预览后手动发布。\n5. 发布成功后回到书引 AI，确认并记录作品链接。\n\n音频仅作制作记录，不上传抖音；请保留音频和视频源文件。此任务包不代表已发布。\n")
+            } else {
+                "书引 AI · 快手发布准备\n\n1. 在 https://cp.kuaishou.com/ 扫码登录，并核对右上角账号昵称。\n2. 进入内容发布，选择 video-path.txt 的视频原路径，等待上传与转码完成。\n3. 复制 description.txt 与 tags.txt，选择相关话题；上传任务包封面或选择清晰的视频画面。\n4. 按 publish-settings.txt 核对发布时间、可见范围，根据实际作品填写原创、AI 生成等声明，亲自提交。\n5. 到内容管理/作品管理回查。审核中或定时等待中不记录已发布，不重复上传；确认状态正常后回到书引 AI 填写作品链接和实际发布时间。\n\n任务包不代表已发布；视频只记录原路径，音频仅作制作记录。\n".into()
+            },
+        ),
     ];
     // Default settings keep existing packages valid; customized tasks include a manual checklist.
-    if !m.input.allow_download || m.input.scheduled_at.is_some() {
+    if m.platform == "douyin" && (!m.input.allow_download || m.input.scheduled_at.is_some()) {
         files.push(("publish-settings.txt", format!("允许保存视频：{}\n发布时间：{}\n\n请在官方页面核对并亲自提交。提交定时发布后，作品实际发布时再回到书引 AI 记录成功。\n",
             if m.input.allow_download { "允许" } else { "不允许" },
             m.input.scheduled_at.as_deref().map(|s| format!("{}（北京时间）", s.replace('T', " "))).unwrap_or_else(|| "立即发布".into()))));
+    }
+    if m.platform == "kuaishou" {
+        files.push(("publish-settings.txt", format!("话题：{}\n发布时间：{}\n可见范围：{}\n\n请在快手页面手动设置并核对。提交后到作品管理回查；审核中或定时等待中不记录已发布。\n",
+            m.input.tags,
+            m.input.scheduled_at.as_deref().unwrap_or("立即发布"),
+            match m.input.visibility.as_str() { "friends" => "好友可见", "private" => "私密", _ => "公开" })));
     }
     files
 }
@@ -379,6 +427,7 @@ fn package_valid(c: &Connection, task: &PublishTask) -> bool {
     ]
     .iter()
     .all(|(name, source)| {
+        let Some(source) = source else { return true };
         // Covers are bounded small files; matching size alone cannot detect a damaged copy.
         let Ok(original) = read_limited(Path::new(&source.path), MAX_IMAGE_BYTES) else {
             return false;
@@ -407,20 +456,8 @@ pub(super) fn rebase_package(c: &Connection, id: &str) -> Result<(), String> {
     } else {
         None
     };
-    m.landscape = reference(&cover_path(
-        c,
-        &m.input.project_id,
-        &m.input.landscape_cover_id,
-        1440,
-        1080,
-    )?)?;
-    m.portrait = reference(&cover_path(
-        c,
-        &m.input.project_id,
-        &m.input.portrait_cover_id,
-        1080,
-        1440,
-    )?)?;
+    m.landscape = cover_reference(c, &m.input, &m.input.landscape_cover_id, 1440, 1080)?;
+    m.portrait = cover_reference(c, &m.input, &m.input.portrait_cover_id, 1080, 1440)?;
     for (name, text) in text_files(&m) {
         fs::write(directory.join(name), text).map_err(|e| e.to_string())?;
     }
@@ -435,16 +472,19 @@ pub(super) fn rebase_package(c: &Connection, id: &str) -> Result<(), String> {
 fn checked(c: &Connection, id: &str) -> Result<PublishTask, String> {
     let mut task = load(c, id)?;
     let i = &task.input;
-    let policy = super::automation::policy_matches(c, id, i)?;
+    let kuaishou = i.platform == "kuaishou";
+    let policy = !kuaishou && super::automation::policy_matches(c, id, i)?;
     task.checklist = [
         (
             "title",
-            if policy {
+            if kuaishou {
+                "已核对作品描述"
+            } else if policy {
                 "标题已通过自动流程校验"
             } else {
                 "已填写并确认发布标题"
             },
-            !i.title.trim().is_empty() && (i.title_confirmed || policy),
+            (kuaishou || !i.title.trim().is_empty()) && (i.title_confirmed || policy),
         ),
         (
             "description",
@@ -485,7 +525,9 @@ fn checked(c: &Connection, id: &str) -> Result<PublishTask, String> {
         ),
         (
             "covers",
-            if policy {
+            if kuaishou {
+                "已核对快手封面选择"
+            } else if policy {
                 "双封面已通过自动流程校验"
             } else {
                 "已确认两张封面"
@@ -495,7 +537,7 @@ fn checked(c: &Connection, id: &str) -> Result<PublishTask, String> {
         (
             "schedule",
             "定时发布时间格式有效（立即发布无需设置）",
-            validate_schedule(c, i.scheduled_at.as_deref(), false).is_ok(),
+            validate_schedule(c, i.scheduled_at.as_deref(), false, &i.platform).is_ok(),
         ),
         (
             "package",
@@ -504,6 +546,15 @@ fn checked(c: &Connection, id: &str) -> Result<PublishTask, String> {
         ),
     ]
     .into_iter()
+    .filter(|(key, _, _)| {
+        !kuaishou
+            || match *key {
+                "audio" => i.audio_asset_id.is_some(),
+                "landscape" => i.landscape_cover_id.is_some(),
+                "portrait" => i.portrait_cover_id.is_some(),
+                _ => true,
+            }
+    })
     .map(|(key, label, passed)| CheckItem { key, label, passed })
     .collect();
     // Recheck external files on every read. A once-ready task must not remain ready after relocation or loss.
@@ -638,6 +689,7 @@ impl Database {
         let json = serde_json::to_string(choice).map_err(|e| e.to_string())?;
         self.with_connection(|c| {
             let task = load(c, id)?;
+            if task.input.platform != "douyin" { return Err("只有抖音任务支持设置抖音合集。".into()); }
             if task.status == "published" { return Err("已发布任务的合集记录不能修改。".into()); }
             let tx = c.transaction().map_err(|e| e.to_string())?;
             tx.execute("UPDATE publish_tasks SET douyin_collection=?2 WHERE id=?1", params![id, json]).map_err(|e| e.to_string())?;
@@ -675,7 +727,12 @@ impl Database {
     ) -> Result<PublishSnapshot, String> {
         self.with_connection(|c| {
             let task = checked(c, id)?;
-            validate_schedule(c, task.input.scheduled_at.as_deref(), require_future)?;
+            validate_schedule(
+                c,
+                task.input.scheduled_at.as_deref(),
+                require_future,
+                &task.input.platform,
+            )?;
             if task.status != "ready" {
                 return Err("请先生成有效任务包；已发布任务不能再次上传。".into());
             }
@@ -703,7 +760,7 @@ impl Database {
             let task = checked(connection,id)?;
             if !super::automation::policy_matches(connection,id,&task.input)? { return Ok(false); }
             let handed_off: bool = connection.query_row("SELECT publish_handed_off FROM automation_runs WHERE publish_task_id=?1",[id],|row|row.get(0)).map_err(|e|e.to_string())?;
-            if handed_off || validate_schedule(connection,task.input.scheduled_at.as_deref(),true).is_ok() { return Ok(false); }
+            if handed_off || validate_schedule(connection,task.input.scheduled_at.as_deref(),true,&task.input.platform).is_ok() { return Ok(false); }
             let mut input = task.input;
             input.scheduled_at = Some(super::automation::next_schedule(connection,"now")?);
             let transaction = connection.transaction().map_err(|e|e.to_string())?;
@@ -755,6 +812,14 @@ impl Database {
         input.title = input.title.trim().into();
         input.description = input.description.trim().into();
         input.tags = input.tags.trim().into();
+        if !matches!(input.platform.as_str(), "douyin" | "kuaishou")
+            || !matches!(input.visibility.as_str(), "public" | "friends" | "private")
+        {
+            return Err("发布平台或可见范围无效。".into());
+        }
+        if input.platform == "douyin" && input.visibility != "public" {
+            return Err("抖音任务暂不提供可见范围设置。".into());
+        }
         if input.title.chars().count() > 30
             || input.description.chars().count() > 1000
             || input.tags.chars().count() > 500
@@ -763,7 +828,7 @@ impl Database {
         }
         self.with_connection(|c| {
             let tx = c.transaction().map_err(|e|e.to_string())?;
-            validate_schedule(&tx, input.scheduled_at.as_deref(), true)?;
+            validate_schedule(&tx, input.scheduled_at.as_deref(), true, &input.platform)?;
             let draft_owner = if id.is_none() {
                 input.chapter_id.as_ref().map_or_else(||format!("{}:new",input.project_id),|chapter|format!("{}:chapter:{chapter}:new",input.project_id))
             } else { format!("{}:{}",input.project_id,id.unwrap_or("new")) };
@@ -776,10 +841,10 @@ impl Database {
             for (id,w,h) in [(&input.landscape_cover_id,1440,1080),(&input.portrait_cover_id,1080,1440)] { if id.is_some() { if !cover_in_scope(&tx,&input.project_id,id,input.chapter_id.as_deref()) { return Err("封面不属于本次创作章节。".into()); } cover_path(&tx,&input.project_id,id,w,h)?; } }
             let id = if let Some(id)=id {
                 let old = load(&tx,id)?;
-                if old.input.project_id != input.project_id || old.input.chapter_id != input.chapter_id || old.status=="published" { return Err("已发布任务不能修改，或任务不属于这本书；请新建任务。".into()); }
+                if old.input.project_id != input.project_id || old.input.chapter_id != input.chapter_id || old.input.platform != input.platform || old.status=="published" { return Err("任务平台或书籍不匹配，或任务已发布；请新建对应平台任务。".into()); }
                 id.to_owned()
             } else { new_id(&tx)? };
-            tx.execute(&format!("INSERT INTO publish_tasks(id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'draft',{NOW},{NOW}) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,tags=excluded.tags,video_asset_id=excluded.video_asset_id,audio_asset_id=excluded.audio_asset_id,landscape_cover_id=excluded.landscape_cover_id,portrait_cover_id=excluded.portrait_cover_id,title_confirmed=excluded.title_confirmed,covers_confirmed=excluded.covers_confirmed,status='draft',task_directory=NULL,updated_at=excluded.updated_at"),params![id,input.project_id,input.title,input.description,input.tags,input.video_asset_id,input.audio_asset_id,input.landscape_cover_id,input.portrait_cover_id,input.title_confirmed,input.covers_confirmed]).map_err(|e|e.to_string())?;
+            tx.execute(&format!("INSERT INTO publish_tasks(id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,created_at,updated_at,platform,visibility) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'draft',{NOW},{NOW},?12,?13) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,tags=excluded.tags,video_asset_id=excluded.video_asset_id,audio_asset_id=excluded.audio_asset_id,landscape_cover_id=excluded.landscape_cover_id,portrait_cover_id=excluded.portrait_cover_id,title_confirmed=excluded.title_confirmed,covers_confirmed=excluded.covers_confirmed,status='draft',task_directory=NULL,updated_at=excluded.updated_at,visibility=excluded.visibility"),params![id,input.project_id,input.title,input.description,input.tags,input.video_asset_id,input.audio_asset_id,input.landscape_cover_id,input.portrait_cover_id,input.title_confirmed,input.covers_confirmed,input.platform,input.visibility]).map_err(|e|e.to_string())?;
             tx.execute(&format!("UPDATE book_projects SET updated_at={NOW} WHERE id=?1"),[&input.project_id]).map_err(|e|e.to_string())?;
             tx.execute("UPDATE publish_tasks SET writing_version_id=?1,allow_download=?2,scheduled_at=?3,chapter_id=?5 WHERE id=?4",params![input.writing_version_id,input.allow_download,input.scheduled_at,id,input.chapter_id]).map_err(|e|e.to_string())?;
             if let Some(binding) = binding {
@@ -798,12 +863,12 @@ impl Database {
         self.with_connection(|c| {
             let task = checked(c,id)?;
             if task.status=="published" { return Err("已发布任务不再生成任务包，请新建任务。".into()); }
-            validate_schedule(c, task.input.scheduled_at.as_deref(), true)?;
+            validate_schedule(c, task.input.scheduled_at.as_deref(), true, &task.input.platform)?;
             let missing:Vec<_> = task.checklist.iter().filter(|i|i.key!="package" && !i.passed).map(|i|i.label).collect();
             if !missing.is_empty() { return Err(format!("发布准备未完成：{}。",missing.join("；"))); }
             let snapshot = manifest(c,&task)?;
-            let landscape = cover_bytes(Path::new(&snapshot.landscape.path),1440,1080)?;
-            let portrait = cover_bytes(Path::new(&snapshot.portrait.path),1080,1440)?;
+            let landscape = snapshot.landscape.as_ref().map(|file| cover_bytes(Path::new(&file.path),1440,1080)).transpose()?;
+            let portrait = snapshot.portrait.as_ref().map(|file| cover_bytes(Path::new(&file.path),1080,1440)).transpose()?;
             let project = get(c,&task.input.project_id)?;
             let workspace = PathBuf::from(project.workspace_path);
             if !workspace.is_dir() { return Err("项目工作目录不可用，请在设置中重新定位。".into()); }
@@ -816,7 +881,8 @@ impl Database {
                     file.write_all(bytes).and_then(|_|file.sync_all()).map_err(|e|e.to_string())
                 };
                 for (name,text) in text_files(&snapshot) { write(name,text.as_bytes())?; }
-                write("cover-landscape.png",&landscape)?; write("cover-portrait.png",&portrait)?;
+                if let Some(bytes) = landscape { write("cover-landscape.png",&bytes)?; }
+                if let Some(bytes) = portrait { write("cover-portrait.png",&bytes)?; }
                 write("manifest.json",&serde_json::to_vec_pretty(&snapshot).map_err(|e|e.to_string())?)?;
                 if snapshot != manifest(c,&task)? { return Err("生成期间素材发生变化，请刷新并重试。".into()); }
                 let tx = c.transaction().map_err(|e|e.to_string())?;
@@ -854,6 +920,15 @@ impl Database {
                 return Err("作品链接必须是完整的 HTTPS 地址。".into());
             }
         }
+        let task = self.with_connection(|c| load(c, id))?;
+        if task.input.platform == "kuaishou" {
+            let host = reqwest::Url::parse(input.post_url.trim())
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned));
+            if !host.is_some_and(|host| host == "kuaishou.com" || host.ends_with(".kuaishou.com")) {
+                return Err("请填写快手作品链接，审核中请等待作品发布后再记录。".into());
+            }
+        }
         self.with_connection(|c| {
             let task = checked(c,id)?;
             if task.status!="ready" { return Err("请先生成完整任务包；已发布任务不能重复确认。".into()); }
@@ -871,8 +946,8 @@ impl Database {
 
     pub fn open_publish_item(&self, id: &str, item: &str) -> Result<(), String> {
         if item == "portal" {
-            self.with_connection(|c| load(c, id).map(|_| ()))?;
-            return open_portal();
+            let platform = self.with_connection(|c| load(c, id).map(|task| task.input.platform))?;
+            return open_portal(&platform);
         }
         if item == "video" {
             let asset_id = self.with_connection(|c| {
@@ -892,8 +967,12 @@ impl Database {
             }
             match item {
                 "directory" => Ok(directory),
-                "landscape" => Ok(directory.join("cover-landscape.png")),
-                "portrait" => Ok(directory.join("cover-portrait.png")),
+                "landscape" if task.input.landscape_cover_id.is_some() => {
+                    Ok(directory.join("cover-landscape.png"))
+                }
+                "portrait" if task.input.portrait_cover_id.is_some() => {
+                    Ok(directory.join("cover-portrait.png"))
+                }
                 _ => Err("不支持的发布文件操作。".into()),
             }
         })?;
@@ -901,7 +980,7 @@ impl Database {
     }
 }
 
-fn open_portal() -> Result<(), String> {
+fn open_portal(platform: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let mut command = {
         use std::os::windows::process::CommandExt;
@@ -914,7 +993,11 @@ fn open_portal() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let mut command = std::process::Command::new("xdg-open");
     command
-        .arg(PORTAL)
+        .arg(if platform == "kuaishou" {
+            "https://cp.kuaishou.com/"
+        } else {
+            PORTAL
+        })
         .spawn()
         .map_err(|e| format!("无法打开发布入口：{e}"))?;
     Ok(())

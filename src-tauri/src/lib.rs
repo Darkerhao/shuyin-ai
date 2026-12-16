@@ -9,6 +9,7 @@ mod cover_commands;
 mod credentials;
 mod database;
 mod douyin;
+mod kuaishou;
 mod media;
 mod narration;
 mod note_import;
@@ -82,6 +83,7 @@ pub fn run() {
             ));
             app.manage(ai::ActiveTasks::default());
             app.manage(douyin::DouyinPublisher::default());
+            app.manage(kuaishou::Publisher::default());
             app.manage(automation::AutomationRuntime::default());
             automation::start_queue(app.handle().clone());
             Ok(())
@@ -99,8 +101,10 @@ pub fn run() {
                 if let Some(audio) = window.app_handle().get_webview_window("audio-notebook") {
                     let _ = audio.destroy();
                 }
-                if let Some(publishing) = window.app_handle().get_webview_window("douyin-publish") {
-                    let _ = publishing.destroy();
+                for label in ["douyin-publish", kuaishou::LABEL] {
+                    if let Some(publishing) = window.app_handle().get_webview_window(label) {
+                        let _ = publishing.destroy();
+                    }
                 }
             }
         })
@@ -171,6 +175,8 @@ pub fn run() {
             publish_commands::prepare_publish_task,
             publish_commands::record_publish_success,
             publish_commands::open_publish_item,
+            kuaishou::open_kuaishou_window,
+            kuaishou::start_kuaishou_task,
             douyin::open_douyin_window,
             douyin::flow::start_douyin_task,
             douyin::flow::continue_douyin_task,

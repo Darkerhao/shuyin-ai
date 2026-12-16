@@ -11,7 +11,7 @@ import { useOperation } from '../../composables/useOperation'
 import { useQueryState } from '../../composables/useQueryState'
 import { isDesktop } from '../../services/projects'
 import { listPublishQueue } from '../../services/publishing'
-import { publishStatuses, type PublishQueueItem } from '../../types/publishing'
+import { publishStatuses, publishPlatforms, type PublishQueueItem } from '../../types/publishing'
 
 const desktop = isDesktop()
 const tasks = ref<PublishQueueItem[]>([])
@@ -148,7 +148,7 @@ onMounted(() => { if (desktop) void load() })
         <AppIcon :name="search ? 'search' : 'upload'" />
         <h2>{{ search ? '没有匹配的任务' : status === 'ready' ? '作品就绪后，在这里开始发布' : status === 'draft' ? '还没有发布草稿' : '还没有发布记录' }}</h2>
         <p class="muted">
-          {{ search ? '试试其他书名或发布标题。' : status === 'ready' ? '在草稿中补齐音频、成片和封面，生成任务包后继续。' : status === 'draft' ? '打开一本书，进入发布准备，选择文案与素材即可新建任务。' : '在官方页面完成发布后，回到发布准备页确认并记录结果。' }}
+          {{ search ? '试试其他书名或发布标题。' : status === 'ready' ? '在草稿中补齐对应平台的素材，生成任务包后继续。' : status === 'draft' ? '打开一本书，进入发布准备，选择文案与素材即可新建任务。' : '在官方页面完成发布后，回到发布准备页确认并记录结果。' }}
         </p>
         <div class="actions justify-center">
           <Button
@@ -183,10 +183,10 @@ onMounted(() => { if (desktop) void load() })
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="min-w-0 flex-1">
             <p class="mb-2 text-sm text-muted-foreground">
-              {{ task.projectTitle }}
+              {{ publishPlatforms[task.platform ?? 'douyin'] }} · {{ task.projectTitle }}
             </p>
             <h2 class="break-words">
-              {{ task.title || '未填写发布标题' }}
+              {{ task.title || (task.platform === 'kuaishou' && task.description.slice(0, 30)) || '未填写发布标题' }}
             </h2>
             <p class="muted">
               {{ task.record ? '发布于 ' + new Date(task.record.publishedAt).toLocaleString() : '创建于 ' + new Date(task.createdAt).toLocaleString() }}

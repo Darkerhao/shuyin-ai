@@ -242,7 +242,6 @@ async fn page_element(
     action: &str,
     ratio: Option<&str>,
 ) -> Result<String, String> {
-    use crate::webview_host::call;
     use serde_json::json;
     let action_json = serde_json::to_string(action).map_err(|e| e.to_string())?;
     let payload = ratio.map_or_else(
@@ -250,20 +249,7 @@ async fn page_element(
         |value| json!({"ratio":value}).to_string(),
     );
     let script = format!("(() => {{ const input = ({})({}, {}); if (!(input instanceof HTMLInputElement)) throw new Error(input.error || '上传控件无效。'); return input; }})()", include_str!("douyin_editor.js"), action_json, payload);
-    let result = call(window, "Runtime.evaluate", json!({"expression":script})).await?;
-    result["result"]["objectId"]
-        .as_str()
-        .filter(|_| result["result"]["subtype"] == "node")
-        .map(str::to_owned)
-        .ok_or_else(|| {
-            result["exceptionDetails"]["exception"]["description"]
-                .as_str()
-                .unwrap_or("页面控件不唯一或状态不适合继续，请人工检查。")
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .to_owned()
-        })
+    crate::webview_host::file_input(window, script).await
 }
 
 async fn set_local_file(
@@ -274,31 +260,12 @@ async fn set_local_file(
     publisher: &DouyinPublisher,
     snapshot: &PublishSnapshot,
 ) -> Result<(), String> {
-    use crate::webview_host::call;
-    use serde_json::json;
     let object_id = page_element(window, action, ratio).await?;
     if action == "videoInput" && !publisher.stopped.load(Ordering::SeqCst) {
         // The target is known; reserve the task before sending the file, since a timeout is ambiguous.
         *publisher.task.lock().map_err(|e| e.to_string())? = Some(snapshot.clone());
     }
-    let selected = match running(publisher, snapshot) {
-        Ok(()) => {
-            call(
-                window,
-                "DOM.setFileInputFiles",
-                json!({"objectId":object_id,"files":[path]}),
-            )
-            .await
-        }
-        Err(error) => Err(error),
-    };
-    let _ = call(
-        window,
-        "Runtime.releaseObject",
-        json!({"objectId":object_id}),
-    )
-    .await;
-    selected.map(|_| ())
+    crate::webview_host::set_file(window, object_id, path, running(publisher, snapshot)).await
 }
 
 fn verify_snapshot(current: &PublishSnapshot, expected: &PublishSnapshot) -> Result<(), String> {
@@ -483,6 +450,8 @@ mod tests {
             landscape: "landscape.png".into(),
             portrait: "portrait.png".into(),
             input: crate::database::publishing::PublishInput {
+                platform: "douyin".into(),
+                visibility: "public".into(),
                 chapter_id: None,
 
                 writing_version_id: None,
