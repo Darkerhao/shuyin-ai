@@ -75,6 +75,8 @@ pub struct FrozenInput {
     pub image_provider: ai::ProviderInput,
     #[serde(default)]
     pub model_retry: ModelRetry,
+    #[serde(default = "enabled_retry")]
+    pub image_model_retry: ModelRetry,
     pub account: crate::douyin::flow::Account,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapter_source: Option<super::chapters::ChapterSource>,
@@ -85,6 +87,20 @@ pub struct FrozenInput {
 pub struct ModelRetry {
     pub enabled: bool,
     pub exhausted_provider_ids: Vec<String>,
+}
+fn enabled_retry() -> ModelRetry {
+    ModelRetry {
+        enabled: true,
+        ..Default::default()
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverImageProgress {
+    pub stage: String,
+    pub status: String,
+    pub error: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -111,6 +127,8 @@ pub struct AutomationRun {
     pub landscape_task_id: Option<String>,
     pub portrait_task_id: Option<String>,
     pub widescreen_task_id: Option<String>,
+    pub cover_images: Vec<CoverImageProgress>,
+    pub audio_status: Option<String>,
     pub landscape_cover_id: Option<String>,
     pub portrait_cover_id: Option<String>,
     pub widescreen_cover_id: Option<String>,
@@ -136,7 +154,7 @@ pub enum Slot {
     Publish,
 }
 impl Slot {
-    fn column(self) -> &'static str {
+    pub(super) fn column(self) -> &'static str {
         match self {
             Self::Audio => "audio_job_id",
             Self::Video => "video_job_id",
@@ -340,7 +358,15 @@ fn load(connection: &Connection, id: &str) -> Result<AutomationRun, String> {
         let content_check_warnings = warnings.map(|json| serde_json::from_str(&json)
             .map_err(|error| rusqlite::Error::FromSqlConversionFailure(27,rusqlite::types::Type::Text,Box::new(error))))
             .transpose()?.unwrap_or_default();
-        Ok(AutomationRun { content_check_warnings,chapter_id:row.get(26)?,id:row.get(0)?,project_id:row.get(1)?,input,status:row.get(3)?,stage:row.get(4)?,run_id:row.get(5)?,error:row.get(6)?,audio_job_id:row.get(7)?,video_job_id:row.get(8)?,writing_task_id:row.get(9)?,landscape_task_id:row.get(10)?,portrait_task_id:row.get(11)?,landscape_cover_id:row.get(12)?,portrait_cover_id:row.get(13)?,publish_task_id:row.get(14)?,created_at:row.get(15)?,updated_at:row.get(16)?,publish_started:row.get(17)?,duration_task_id:row.get(18)?,content_check_task_id:row.get(19)?,writing_version_id:row.get(20)?,widescreen_task_id:row.get(21)?,widescreen_cover_id:row.get(22)?,render_plan_sha256:row.get(23)?,final_writing_version_id:row.get(24)?,actual_duration_seconds:row.get(25)? })
+        let mut cover_images = Vec::new();
+        for (index, step) in [10, 11, 21].into_iter().zip(&COVER_STEPS) {
+            if let Some(task) = row.get::<_, Option<String>>(index)? {
+                let (status, error) = connection.query_row("SELECT status,COALESCE(error_message,'') FROM ai_tasks WHERE id=?1", [&task], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                cover_images.push(CoverImageProgress { stage: step.image_stage.into(), status, error });
+            }
+        }
+        let audio_status = row.get::<_, Option<String>>(7)?.map(|id| connection.query_row("SELECT status FROM audio_jobs WHERE id=?1", [id], |row| row.get(0))).transpose()?;
+        Ok(AutomationRun { cover_images,audio_status,content_check_warnings,chapter_id:row.get(26)?,id:row.get(0)?,project_id:row.get(1)?,input,status:row.get(3)?,stage:row.get(4)?,run_id:row.get(5)?,error:row.get(6)?,audio_job_id:row.get(7)?,video_job_id:row.get(8)?,writing_task_id:row.get(9)?,landscape_task_id:row.get(10)?,portrait_task_id:row.get(11)?,landscape_cover_id:row.get(12)?,portrait_cover_id:row.get(13)?,publish_task_id:row.get(14)?,created_at:row.get(15)?,updated_at:row.get(16)?,publish_started:row.get(17)?,duration_task_id:row.get(18)?,content_check_task_id:row.get(19)?,writing_version_id:row.get(20)?,widescreen_task_id:row.get(21)?,widescreen_cover_id:row.get(22)?,render_plan_sha256:row.get(23)?,final_writing_version_id:row.get(24)?,actual_duration_seconds:row.get(25)? })
     }).map_err(|error| format!("自动流程不可读取：{error}"))
 }
 
@@ -538,7 +564,8 @@ impl Database {
             if current.stage == "duration" { return Ok(()); }
             reset_generation(&transaction, &current)?;
             if restart_cycle {
-                transaction.execute("UPDATE automation_runs SET input_json=json_set(input_json,'$.modelRetry',json(?1)) WHERE id=?2", params![serde_json::to_string(&ModelRetry { enabled: true, ..Default::default() }).map_err(|error| error.to_string())?, run.id]).map_err(|error| error.to_string())?;
+                let path = if cover_step(&current.stage).is_some() { "$.imageModelRetry" } else { "$.modelRetry" };
+                transaction.execute("UPDATE automation_runs SET input_json=json_set(input_json,?1,json(?2)) WHERE id=?3", params![path,serde_json::to_string(&enabled_retry()).map_err(|error| error.to_string())?, run.id]).map_err(|error| error.to_string())?;
             }
             transaction.commit().map_err(|error| error.to_string())
         })
@@ -548,24 +575,31 @@ impl Database {
         self.with_connection(|connection| {
             let transaction = connection.transaction().map_err(|error| error.to_string())?;
             let mut current = load(&transaction, &run.id)?;
-            if current.run_id != run.run_id || current.stage != run.stage || current.status != "running" || !current.input.model_retry.enabled {
+            let image = cover_step(&run.stage).is_some_and(|step| step.image_stage == run.stage);
+            if current.run_id != run.run_id || (!image && current.stage != run.stage) || current.status != "running" {
                 return Ok(None);
             }
+            if image {
+                if current.child_id(cover_step(&run.stage).unwrap().image_slot) != run.generation_task() { return Ok(None); }
+                current.stage.clone_from(&run.stage);
+            }
+            let retry = if image { &mut current.input.image_model_retry } else { &mut current.input.model_retry };
+            if !retry.enabled { return Ok(None); }
             let failed = if let Some(task) = current.generation_task() {
                 transaction.query_row("SELECT status='failed' AND version_id IS NULL AND asset_id IS NULL AND COALESCE(error_code,'') NOT IN ('storage','internal','cancelled') FROM ai_tasks WHERE id=?1", [task], |row| row.get::<_, bool>(0)).map_err(|error| error.to_string())?
             } else if matches!(current.stage.as_str(), "transcript" | "storyboard") {
                 transaction.query_row("SELECT status='failed' AND stage IN ('proofreading','storyboard') AND instr(error,?2)=1 FROM video_jobs WHERE id=?1", params![current.video_job_id, crate::video::MODEL_FAILURE_PREFIX], |row| row.get::<_, bool>(0)).optional().map_err(|error| error.to_string())?.unwrap_or(false)
             } else { false };
             if !failed { return Ok(None); }
-            let image = cover_step(&current.stage).is_some_and(|step| step.image_stage == current.stage);
             let provider_id = if image { &current.input.selection.image_provider_id } else { &current.input.selection.text_provider_id }.clone();
-            if !current.input.model_retry.exhausted_provider_ids.contains(&provider_id) {
-                current.input.model_retry.exhausted_provider_ids.push(provider_id);
+            let retry = if image { &mut current.input.image_model_retry } else { &mut current.input.model_retry };
+            if !retry.exhausted_provider_ids.contains(&provider_id) {
+                retry.exhausted_provider_ids.push(provider_id);
             }
             let next = {
                 let mut query = transaction.prepare("SELECT id FROM model_providers WHERE is_enabled=1 AND model_kind=?1 ORDER BY is_default DESC,name,id").map_err(|error| error.to_string())?;
                 let ids = query.query_map([if image { "image" } else { "text" }], |row| row.get::<_, String>(0)).map_err(|error| error.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|error| error.to_string())?;
-                ids.into_iter().find(|id| !current.input.model_retry.exhausted_provider_ids.contains(id))
+                ids.into_iter().find(|id| !retry.exhausted_provider_ids.contains(id))
             };
             let Some(next) = next else {
                 return Err("当前及其他已启用的同类模型均已用尽重试次数。已有成果保留，请检查模型服务后重试当前阶段。".into());
@@ -585,7 +619,13 @@ impl Database {
                 current.input.text_provider = provider.input;
             }
             reset_generation(&transaction, &current)?;
-            transaction.execute(&format!("UPDATE automation_runs SET input_json=?1,error=?2,updated_at={NOW} WHERE id=?3"), params![serde_json::to_string(&current.input).map_err(|error| error.to_string())?, message, current.id]).map_err(|error| error.to_string())?;
+            let (selection_path, provider_path, retry_path, provider, retry) = if image {
+                ("$.selection.imageProviderId", "$.imageProvider", "$.imageModelRetry", &current.input.image_provider, &current.input.image_model_retry)
+            } else {
+                ("$.selection.textProviderId", "$.textProvider", "$.modelRetry", &current.input.text_provider, &current.input.model_retry)
+            };
+            let provider_id = if image { &current.input.selection.image_provider_id } else { &current.input.selection.text_provider_id };
+            transaction.execute(&format!("UPDATE automation_runs SET input_json=json_set(input_json,?1,?2,?3,json(?4),?5,json(?6)),error=CASE WHEN ?7 THEN error ELSE ?8 END,updated_at={NOW} WHERE id=?9"), params![selection_path,provider_id,provider_path,serde_json::to_string(provider).map_err(|e|e.to_string())?,retry_path,serde_json::to_string(retry).map_err(|e|e.to_string())?,image,message,current.id]).map_err(|error| error.to_string())?;
             transaction.commit().map_err(|error| error.to_string())?;
             Ok(Some(2))
         })
@@ -704,7 +744,7 @@ impl Database {
                 workflow_version:2,title:book.input.title,author:book.input.author,
                 description:if chapter_id.is_some() {String::new()} else {book.input.description},
                 source_notes:if chapter_id.is_some() {String::new()} else {book.input.source_notes},
-                source_sha256,text_provider:text.input,image_provider:image.input,model_retry:ModelRetry {enabled:true,..Default::default()},selection:input.clone(),account,chapter_source,
+                source_sha256,text_provider:text.input,image_provider:image.input,image_model_retry:enabled_retry(),model_retry:ModelRetry {enabled:true,..Default::default()},selection:input.clone(),account,chapter_source,
             };
             transaction.execute(&format!("INSERT INTO automation_runs(id,request_key,project_id,input_json,status,stage,created_at,updated_at,chapter_id) VALUES(?1,?2,?3,?4,?7,?5,{NOW},{NOW},?6)"),params![id,input.request_key,input.project_id,serde_json::to_string(&frozen).map_err(|error|error.to_string())?,"writing",chapter_id,if queued {"queued"} else {"running"}]).map_err(|error|error.to_string())?;
             transaction.commit().map_err(|error|error.to_string())?;
@@ -811,7 +851,7 @@ impl Database {
             if run.status == "queued" && action != "cancel" { return Err("排队任务会按顺序自动开始，可取消排队。".into()); }
             if action == "resume" { run.require_current_workflow()?; }
             let status = match action { "pause" => "paused", "resume" if run.status != "running" => "running", "cancel" => "cancelled", _ => return Err("当前流程不支持此操作。".into()) };
-            connection.execute(&format!("UPDATE automation_runs SET status=?1,run_id=run_id+1,error='',input_json=CASE WHEN ?1='running' THEN json_set(input_json,'$.modelRetry.enabled',json('true')) ELSE input_json END,updated_at={NOW} WHERE id=?2"),params![status,id]).map_err(|e|e.to_string())?;
+            connection.execute(&format!("UPDATE automation_runs SET status=?1,run_id=run_id+1,error='',input_json=CASE WHEN ?1='running' THEN json_set(input_json,'$.modelRetry.enabled',json('true'),'$.imageModelRetry.enabled',json('true')) ELSE input_json END,updated_at={NOW} WHERE id=?2"),params![status,id]).map_err(|e|e.to_string())?;
             load(connection,id)
         })
     }
@@ -834,6 +874,112 @@ impl Database {
         self.with_connection(|connection| {
             task_version(connection, run.content_check_task_id.as_deref())
         })
+    }
+    fn automation_image_content(&self, run: &AutomationRun) -> Result<WritingContent, String> {
+        if run.final_writing_version_id.is_some() {
+            self.verify_automation_content(run)?;
+            Ok(self.automation_publish_writing(run)?.content)
+        } else {
+            Ok(self.automation_writing(run)?.content)
+        }
+    }
+    pub fn block_automation_images(&self, run: &AutomationRun) -> Result<(), String> {
+        self.with_connection(|c| {
+            c.execute("UPDATE automation_runs SET input_json=json_set(input_json,'$.imageModelRetry.enabled',json('false')) WHERE id=?1 AND run_id=?2 AND status='running'", params![run.id,run.run_id]).map_err(|e| e.to_string())?;
+            Ok(())
+        })
+    }
+
+    pub fn automation_image_matches(
+        &self,
+        run: &AutomationRun,
+        step: &CoverStep,
+    ) -> Result<bool, String> {
+        let Some(task) = run.child_id(step.image_slot) else {
+            return Ok(false);
+        };
+        let mut expected = step.image_input(run, &self.automation_image_content(run)?)?;
+        expected.description = expected.description.trim().into();
+        self.with_connection(|c| {
+            let (json, version): (String, String) = c
+                .query_row(
+                    "SELECT input_json,prompt_version FROM ai_tasks WHERE id=?1",
+                    [task],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .map_err(|e| e.to_string())?;
+            let actual: ImageGenerationInput =
+                serde_json::from_str(&json).map_err(|e| e.to_string())?;
+            // A fallback model must not invalidate successful images from the earlier model.
+            expected.provider_id.clone_from(&actual.provider_id);
+            let prompt = if expected.cover_text.is_some() {
+                super::image_generation::COMPLETE_PROMPT_VERSION
+            } else {
+                crate::ai::images::PROMPT_VERSION
+            };
+            Ok(expected == actual && version == prompt)
+        })
+    }
+
+    pub fn next_automation_image(
+        &self,
+        run: &AutomationRun,
+    ) -> Result<Option<(String, &'static CoverStep)>, String> {
+        let current = self.automation_run(&run.id)?;
+        if current.status != "running" || current.run_id != run.run_id {
+            return Ok(None);
+        }
+        if !matches!(
+            current.stage.as_str(),
+            "audio" | "transcript" | "content_check"
+        ) && cover_step(&current.stage).is_none()
+        {
+            return Ok(None);
+        }
+        if !matches!(
+            current.audio_status.as_deref(),
+            Some("generating" | "downloading" | "importing" | "succeeded")
+        ) {
+            return Ok(None);
+        }
+        self.verify_automation_input(&current)?;
+        let content = self.automation_image_content(&current)?;
+        for step in &COVER_STEPS {
+            if current.child_id(step.cover_slot).is_some() {
+                continue;
+            }
+            let previous = current.child_id(step.image_slot);
+            if let Some(id) = previous {
+                if self.automation_image_matches(&current, step)? {
+                    if self.automation_ai_result(id)?.0 == "succeeded" {
+                        continue;
+                    }
+                    return Ok(current
+                        .input
+                        .image_model_retry
+                        .enabled
+                        .then(|| (id.into(), step)));
+                }
+            }
+            let input = step.image_input(&current, &content)?;
+            let id = match previous {
+                Some(previous) => self.replace_bound_cover_generation(
+                    input,
+                    &current.binding(step.image_slot),
+                    previous,
+                )?,
+                None => {
+                    self.start_bound_cover_generation(input, &current.binding(step.image_slot))?
+                }
+            };
+            // New content starts a new bounded image retry cycle; text retries are independent.
+            self.with_connection(|c| {
+                c.execute("UPDATE automation_runs SET input_json=json_set(input_json,'$.imageModelRetry',json(?1)) WHERE id=?2 AND run_id=?3 AND status='running'", params![serde_json::to_string(&enabled_retry()).map_err(|e| e.to_string())?, current.id, current.run_id]).map_err(|e| e.to_string())?;
+                Ok(())
+            })?;
+            return Ok(Some((id, step)));
+        }
+        Ok(None)
     }
     pub fn start_automation_generation(&self, run: &AutomationRun) -> Result<String, String> {
         run.require_current_workflow()?;

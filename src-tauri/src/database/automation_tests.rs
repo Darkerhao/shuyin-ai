@@ -1228,6 +1228,106 @@ fn finish_creation(database: &Database, run: &AutomationRun) -> AutomationRun {
 }
 
 #[test]
+fn parallel_cover_images_wait_for_audio_submission_and_never_export_early() {
+    let (_dir, db, input) = setup();
+    let run = db.create_automation(input, account()).unwrap();
+    assert!(db.next_automation_image(&run).unwrap().is_none());
+    let run = finish_creation(&db, &run);
+    let audio = db.start_automatic_audio(&run).unwrap();
+    let run = db.automation_run(&run.id).unwrap();
+    assert!(db.next_automation_image(&run).unwrap().is_none());
+    db.with_connection(|c| {
+        c.execute(
+            "UPDATE audio_jobs SET status='generating',stage='generating' WHERE id=?1",
+            [&audio.id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .unwrap();
+    let (id, step) = db.next_automation_image(&run).unwrap().unwrap();
+    assert_eq!(step.image_stage, "landscape_image");
+    let current = db.automation_run(&run.id).unwrap();
+    assert_eq!(current.stage, "audio");
+    assert_eq!(current.landscape_task_id.as_deref(), Some(id.as_str()));
+    assert!(current.landscape_cover_id.is_none());
+    assert!(db.automation_cover_config(&current).is_err());
+    assert_eq!(db.next_automation_image(&current).unwrap().unwrap().0, id);
+    db.control_automation(&run.id, "pause").unwrap();
+    assert!(db.next_automation_image(&run).unwrap().is_none());
+}
+
+#[test]
+fn parallel_cover_images_only_replace_inputs_changed_by_content_check() {
+    for mode in [
+        covers::CoverTextMode::Overlay,
+        covers::CoverTextMode::Embedded,
+    ] {
+        let (_dir, db, run) = transcript_fixture_with_theme(true, false, mode.clone());
+        let (first, _) = db.next_automation_image(&run).unwrap().unwrap();
+        db.prepare_cover_generation(&first).unwrap();
+        let check = db.create_content_check_task(&run).unwrap();
+        db.prepare_content_check_task(&check).unwrap();
+        db.finish_content_check_task(&check, r#"{"verified":true,"reason":"与讲述一致","changes":{"coverTitle":"最终标题","description":"最终介绍"}}"#).unwrap();
+        let current = db.automation_run(&run.id).unwrap();
+        let (next, _) = db.next_automation_image(&current).unwrap().unwrap();
+        if mode == covers::CoverTextMode::Overlay {
+            assert_eq!(next, first, "本地排字变化不应重做无字背景");
+        } else {
+            assert_ne!(next, first, "整图内文字变化必须替换图片任务");
+            assert_eq!(db.automation_ai_result(&first).unwrap().0, "cancelled");
+            assert!(db
+                .finish_cover_generation(&first, &parallel_cover_png(1440, 1080))
+                .is_err());
+        }
+        assert_eq!(
+            db.automation_run(&run.id).unwrap().chapter_id,
+            current.chapter_id
+        );
+    }
+}
+
+fn parallel_cover_png(width: u32, height: u32) -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(width, height)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    png.into_inner()
+}
+
+#[test]
+fn parallel_cover_images_reuse_success_and_keep_candidates_separate_from_exports() {
+    let (_dir, db, run) = transcript_fixture();
+    let (first, _) = db.next_automation_image(&run).unwrap().unwrap();
+    db.prepare_cover_generation(&first).unwrap();
+    db.finish_cover_generation(&first, &parallel_cover_png(512, 512))
+        .unwrap();
+    let current = db.automation_run(&run.id).unwrap();
+    assert_eq!(current.cover_images[0].status, "succeeded");
+    assert!(current.landscape_cover_id.is_none());
+    let check = db.create_content_check_task(&current).unwrap();
+    db.prepare_content_check_task(&check).unwrap();
+    db.finish_content_check_task(
+        &check,
+        r#"{"verified":true,"reason":"材料一致","changes":{"description":"仅更新发布介绍"}}"#,
+    )
+    .unwrap();
+    let current = db.automation_run(&run.id).unwrap();
+    assert!(db
+        .automation_image_matches(&current, &COVER_STEPS[0])
+        .unwrap());
+    let (_, step) = db.next_automation_image(&current).unwrap().unwrap();
+    assert_eq!(step.image_stage, "portrait_image");
+    assert_eq!(
+        db.automation_run(&run.id)
+            .unwrap()
+            .landscape_task_id
+            .as_deref(),
+        Some(first.as_str())
+    );
+}
+
+#[test]
 fn automation_frontloaded_writing_starts_without_duration_before_audio() {
     let (_directory, database, input) = setup();
     let run = database.create_automation(input, account()).unwrap();

@@ -20,6 +20,23 @@ const phases = [
   { label: '发布准备', icon: 'upload', stages: ['publishing'] },
 ] as const
 const phaseIndex = (run: AutomationRun) => run.input.workflowVersion === 2 ? phases.findIndex(phase => (phase.stages as readonly string[]).includes(run.stage)) : -1
+const imageCount = (run: AutomationRun) => run.coverImages?.filter(image => image.status === 'succeeded').length ?? 0
+const coverCount = (run: AutomationRun) => [run.landscapeCoverId, run.portraitCoverId, run.widescreenCoverId].filter(Boolean).length
+function phaseState(run: AutomationRun, index: number) {
+  if (index === 3 && run.coverImages) {
+    if (coverCount(run) === 3) return 'done'
+    if (run.coverImages.length) return 'current'
+  }
+  return index < phaseIndex(run) ? 'done' : index === phaseIndex(run) ? 'current' : 'pending'
+}
+function phaseLabel(run: AutomationRun, index: number) {
+  if (index === 3 && run.coverImages?.length && phaseIndex(run) < 3) {
+    if (run.coverImages.some(image => ['failed', 'cancelled'].includes(image.status))) return '图片待处理'
+    return imageCount(run) === 3 ? '图片待核对' : '并行生图中'
+  }
+  const state = phaseState(run, index)
+  return state === 'done' ? '已完成' : state === 'pending' ? '待开始' : run.status === 'running' ? '进行中' : run.status === 'paused' ? '已暂停' : '待确认'
+}
 function outputs(run: AutomationRun) {
   const project = `/projects/${run.projectId}`
   const entries = [
@@ -135,14 +152,25 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         <li
           v-for="(phase, index) in phases"
           :key="phase.label"
-          :data-state="index < phaseIndex(run) ? 'done' : index === phaseIndex(run) ? 'current' : 'pending'"
+          :data-state="phaseState(run, index)"
           :aria-current="index === phaseIndex(run) ? 'step' : undefined"
         >
-          <span class="phase-marker"><AppIcon :name="index < phaseIndex(run) ? 'check' : phase.icon" /></span>
-          <span>{{ index === 4 && run.input.selection.videoMode === 'static' ? '图文与成片' : phase.label }}<small>{{ index < phaseIndex(run) ? '已完成' : index === phaseIndex(run) ? run.status === 'running' ? '进行中' : run.status === 'paused' ? '已暂停' : '待确认' : '待开始' }}</small></span>
+          <span class="phase-marker"><AppIcon :name="phaseState(run, index) === 'done' ? 'check' : phase.icon" /></span>
+          <span>{{ index === 4 && run.input.selection.videoMode === 'static' ? '图文与成片' : phase.label }}<small>{{ phaseLabel(run, index) }}</small></span>
         </li>
       </ol>
       <div class="automation-summary">
+        <p v-if="run.status !== 'queued' && run.coverImages?.length">
+          封面图片：已生成 {{ imageCount(run) }} / 3{{ run.finalWritingVersionId ? '' : '，待内容校核' }}
+          · 正式封面已导出 {{ coverCount(run) }} / 3
+        </p>
+        <p
+          v-for="item in (run.coverImages ?? []).filter(image => ['failed', 'cancelled'].includes(image.status))"
+          :key="item.stage"
+          role="status"
+        >
+          {{ stages[item.stage] }}：{{ item.error || '等待处理' }}
+        </p>
         <p>封面生成：{{ run.input.selection.coverTextMode === 'embedded' ? 'AI 整图封面 · 发布前请核对图片中的文字' : 'AI 背景 + 本地排字' }}</p>
         <p v-if="run.input.selection.coverTextMode !== 'embedded'">
           封面排版：{{ run.input.selection.coverTemplateId ? coverTemplates[run.input.selection.coverTemplateId].label : 'AI 推荐排版' }}

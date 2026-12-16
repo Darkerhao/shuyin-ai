@@ -315,7 +315,11 @@ fn launch_next(app: &AppHandle) -> Result<(), String> {
     *active = Some(run.id.clone());
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        drive(&handle, &run.id).await;
+        // Keep the runtime slot until both branches have settled.
+        tokio::join!(
+            drive(&handle, &run.id),
+            drive_images(&handle, &run.id, run.run_id)
+        );
         if let Ok(mut active) = handle.state::<AutomationRuntime>().0.lock() {
             *active = None;
         }
@@ -337,7 +341,12 @@ async fn drive(app: &AppHandle, id: &str) {
             return;
         }
         if let Err(error) = advance(app, &run).await {
-            let error = match database.retry_automation_model(&run) {
+            let retry = if cover_step(&run.stage).is_some() {
+                Ok(None)
+            } else {
+                database.retry_automation_model(&run)
+            };
+            let error = match retry {
                 Ok(Some(seconds)) => {
                     tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
                     continue;
@@ -349,6 +358,80 @@ async fn drive(app: &AppHandle, id: &str) {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+}
+
+async fn drive_images(app: &AppHandle, id: &str, run_id: i64) {
+    loop {
+        let database = app.state::<Database>();
+        let Ok(run) = database.automation_run(id) else {
+            return;
+        };
+        if run.status != "running" || run.run_id != run_id {
+            return;
+        }
+        match database.next_automation_image(&run) {
+            Ok(Some((task, step))) => {
+                let Ok((status, _, _, _)) = database.automation_ai_result(&task) else {
+                    return;
+                };
+                if status == "pending" {
+                    execute_automation_image(app, id, &task, step).await;
+                } else if status == "failed" {
+                    let Ok(mut current) = database.automation_run(id) else {
+                        return;
+                    };
+                    current.stage = step.image_stage.into();
+                    if !matches!(database.retry_automation_model(&current), Ok(Some(_))) {
+                        let _ = database.block_automation_images(&current);
+                    }
+                } else if status == "cancelled" {
+                    let _ = database.block_automation_images(&run);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let _ = database.set_automation_status(&run, "waiting_user", &error);
+                return;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+}
+
+async fn execute_automation_image(
+    app: &AppHandle,
+    id: &str,
+    task: &str,
+    step: &crate::database::automation::CoverStep,
+) {
+    let database = app.state::<Database>();
+    let vault = app.state::<SystemCredentials>();
+    let active = app.state::<ActiveTasks>();
+    let request = crate::cover_commands::execute_image_task(
+        Some(app),
+        &database,
+        &vault,
+        &active,
+        task,
+        "cover",
+        None,
+    );
+    tokio::pin!(request);
+    loop {
+        tokio::select! {
+            _ = &mut request => return,
+            _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {
+                let Ok(run) = database.automation_run(id) else { continue; };
+                if run.status == "running" && run.final_writing_version_id.is_some()
+                    && matches!(database.automation_image_matches(&run, step), Ok(false)) {
+                    let _ = database.end_generation(task, "cancelled", "superseded", "内容校核更新了生图输入，等待重新生成。");
+                    if let Ok(signals) = active.0.lock() {
+                        if let Some(sender) = signals.get(task) { let _ = sender.send(true); }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -483,32 +566,29 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                 }
                 return Ok(());
             }
-            let id = match run.child_id(step.image_slot) {
-                Some(id) => id.to_owned(),
-                None => {
-                    let content = database.automation_publish_writing(run)?.content;
-                    database.start_bound_cover_generation(
-                        step.image_input(run, &content)?,
-                        &run.binding(step.image_slot),
-                    )?
+            if !database.automation_image_matches(run, step)? {
+                let failed = run.child_id(step.image_slot).is_some_and(|id| {
+                    database
+                        .automation_ai_result(id)
+                        .is_ok_and(|result| matches!(result.0.as_str(), "failed" | "cancelled"))
+                });
+                if !run.input.image_model_retry.enabled || failed {
+                    database.set_automation_status(
+                        run,
+                        "waiting_user",
+                        "封面图片生成未完成。音频与内容校核已继续，处理图片后可重试当前尺寸。",
+                    )?;
                 }
-            };
-            let (status, _, _, error) = database.automation_ai_result(&id)?;
+                return Ok(());
+            }
+            let id = run.child_id(step.image_slot).ok_or("背景任务尚未创建。")?;
+            let (status, _, _, error) = database.automation_ai_result(id)?;
             if status == "succeeded" {
                 database.set_automation_stage(run, step.cover_stage)?;
-            } else if status == "pending" {
-                crate::cover_commands::execute_image_task(
-                    Some(app),
-                    &database,
-                    &app.state::<SystemCredentials>(),
-                    &app.state::<ActiveTasks>(),
-                    &id,
-                    "cover",
-                    None,
-                )
-                .await
-                .map_err(|e| e.message)?;
-            } else if status != "running" {
+            } else if !matches!(status.as_str(), "pending" | "running") {
+                if run.input.image_model_retry.enabled {
+                    return Ok(());
+                }
                 return Err(format!(
                     "背景生成未完成：{error}。成功的尺寸已保留，重试只处理当前尺寸。"
                 ));

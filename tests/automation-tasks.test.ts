@@ -13,6 +13,23 @@ const fixture = (overrides: Partial<AutomationRun> = {}): AutomationRun => ({
   durationTaskId: null, contentCheckWarnings: [], contentCheckTaskId: null, landscapeTaskId: null, portraitTaskId: null, widescreenTaskId: null, landscapeCoverId: null, portraitCoverId: null, widescreenCoverId: null, publishTaskId: null, createdAt: '', updatedAt: '', ...overrides,
 })
 const mounted: ReturnType<typeof mount>[] = []
+it('shows parallel image candidates without declaring final covers ready', async () => {
+  const wrapper = await render(fixture({ coverImages: [
+    { stage: 'landscape_image', status: 'succeeded', error: '' },
+    { stage: 'portrait_image', status: 'running', error: '' },
+  ] }))
+  expect(wrapper.text()).toContain('封面图片：已生成 1 / 3，待内容校核')
+  expect(wrapper.text()).toContain('正式封面已导出 0 / 3')
+  expect(wrapper.text()).toContain('并行生图中')
+  expect(wrapper.findAll('[data-state="current"]')).toHaveLength(2)
+  expect(wrapper.findAll('a[href*="coverVersion="]')).toHaveLength(0)
+  automationRuns.value = [fixture({ stage: 'transcript', coverImages: [
+    { stage: 'landscape_image', status: 'failed', error: '图片模型暂时不可用' },
+  ] })]
+  await flushPromises()
+  expect(wrapper.text()).toContain('图片模型暂时不可用')
+  expect(wrapper.text()).toContain('字幕与校核进行中')
+})
 beforeEach(() => { automationRuns.value = []; automationError.value = '' })
 afterEach(() => { mounted.splice(0).forEach(wrapper => wrapper.unmount()) })
 async function render(run: AutomationRun) {

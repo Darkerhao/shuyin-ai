@@ -48,6 +48,8 @@ export interface AutomationRun {
   landscapeTaskId: string | null
   portraitTaskId: string | null
   widescreenTaskId: string | null
+  coverImages?: { stage: string; status: string; error: string }[]
+  audioStatus?: string | null
   landscapeCoverId: string | null
   portraitCoverId: string | null
   widescreenCoverId: string | null
