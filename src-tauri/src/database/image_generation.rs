@@ -9,7 +9,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::Path, time::UNIX_EPOCH};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageGenerationInput {
     pub project_id: String,
@@ -22,7 +22,7 @@ pub struct ImageGenerationInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_text: Option<CoverText>,
 }
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CoverText {
     pub title: String,
@@ -37,31 +37,40 @@ pub struct PreparedImage {
 }
 pub const VIDEO_PROMPT_VERSION: &str = "video-illustration-v1";
 const VIDEO_PROMPT: &str = include_str!("../../../prompts/video-illustration-v1.md");
-const COMPLETE_PROMPT_VERSION: &str = "cover-complete-v3";
+pub(crate) const COMPLETE_PROMPT_VERSION: &str = "cover-complete-v3";
 const COMPLETE_PROMPT: &str = include_str!("../../../prompts/cover-complete-v3.md");
 
 impl Database {
     pub fn start_cover_generation(&self, input: ImageGenerationInput) -> Result<String, String> {
-        self.start_image_generation(input, "cover", None)
+        self.start_image_generation(input, "cover", None, None)
     }
     pub fn start_video_illustration(&self, input: ImageGenerationInput) -> Result<String, String> {
         if (input.width, input.height) != (1920, 1080) {
             return Err("视频插画使用横屏16:9。".into());
         }
-        self.start_image_generation(input, "video_illustration", None)
+        self.start_image_generation(input, "video_illustration", None, None)
     }
     pub(crate) fn start_bound_cover_generation(
         &self,
         input: ImageGenerationInput,
         binding: &super::automation::Binding<'_>,
     ) -> Result<String, String> {
-        self.start_image_generation(input, "cover", Some(binding))
+        self.start_image_generation(input, "cover", Some(binding), None)
+    }
+    pub(crate) fn replace_bound_cover_generation(
+        &self,
+        input: ImageGenerationInput,
+        binding: &super::automation::Binding<'_>,
+        previous: &str,
+    ) -> Result<String, String> {
+        self.start_image_generation(input, "cover", Some(binding), Some(previous))
     }
     fn start_image_generation(
         &self,
         mut input: ImageGenerationInput,
         kind: &str,
         binding: Option<&super::automation::Binding<'_>>,
+        previous: Option<&str>,
     ) -> Result<String, String> {
         input.description = input.description.trim().into();
         if let Some(text) = &input.cover_text {
@@ -90,6 +99,12 @@ impl Database {
         self.with_connection(|c| {
             let transaction = c.transaction().map_err(|e|e.to_string())?;
             let c = &transaction;
+            if let (Some(binding), Some(previous)) = (binding, previous) {
+                let column = binding.slot.column();
+                let changed = c.execute(&format!("UPDATE automation_runs SET {column}=NULL WHERE id=?1 AND run_id=?2 AND status='running' AND {column}=?3"), params![binding.id, binding.run_id, previous]).map_err(|e| e.to_string())?;
+                if changed != 1 { return Err("图片绑定已变化，未替换原任务。".into()); }
+                c.execute(&format!("UPDATE ai_tasks SET status='cancelled',error_code='superseded',error_message='内容校核更新了生图输入，已由新任务替代。',completed_at={NOW} WHERE id=?1 AND status IN ('pending','running')"), [previous]).map_err(|e| e.to_string())?;
+            }
             super::chapters::require_scope(c,&input.project_id,input.chapter_id.as_deref())?;
             let provider = super::ai::provider(c, &input.provider_id)?;
             if !provider.input.is_enabled || provider.input.model_kind != "image" {
