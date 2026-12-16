@@ -19,7 +19,7 @@ import { emptyPublishing } from '../src/types/ai'
 import { emptyProject, type Asset } from '../src/types/project'
 import { newCover } from '../src/types/cover'
 import { publishScheduleError, type PublishTask } from '../src/types/publishing'
-vi.mock('../src/services/publishing', () => ({ listPublishTasks: vi.fn(), listPublishQueue: vi.fn(), savePublishTask: vi.fn(), preparePublishTask: vi.fn(), recordPublishSuccess: vi.fn(), openPublishItem: vi.fn() }))
+vi.mock('../src/services/publishing', () => ({ listPublishTasks: vi.fn(), listPublishQueue: vi.fn(), savePublishTask: vi.fn(), preparePublishTask: vi.fn(), recordPublishSuccess: vi.fn(), openPublishItem: vi.fn(), openKuaishouWindow: vi.fn(), startKuaishouTask: vi.fn() }))
 vi.mock('../src/services/projects', () => ({ isDesktop: vi.fn(), getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), listAssets: vi.fn(), videoAssetMetadata: vi.fn(), linkAsset: vi.fn(), chooseAsset: vi.fn(), unlinkAsset: vi.fn(), openAsset: vi.fn() }))
 vi.mock('../src/services/ai', () => ({ listVersions: vi.fn() }))
 vi.mock('../src/services/covers', () => ({ listCovers: vi.fn(), readCoverExport: vi.fn() }))
@@ -30,6 +30,57 @@ const task: PublishTask = { id: 't1', projectId: 'p1', writingVersionId: null, t
 const asset: Asset = { id: 'a1', projectId: 'p1', assetType: 'video', originalName: '视频.mp4', filePath: 'D:/视频.mp4', fileSize: 100, modifiedAt: 0, existsStatus: 'available', createdAt: '' }
 const audio: Asset = { id: 'a2', projectId: 'p1', assetType: 'audio', originalName: '本期音频.m4a', filePath: 'D:/本期音频.m4a', fileSize: 100, modifiedAt: 0, existsStatus: 'available', createdAt: '' }
 const wrappers: ReturnType<typeof mount>[] = []
+
+it('opens Kuaishou with independent visibility and manual publication guidance', async () => {
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, platform: 'kuaishou', visibility: 'private' }])
+  const { wrapper } = await render()
+  expect(wrapper.text()).toContain('快手发布设置')
+  expect(wrapper.get('#publish-visibility').text()).toContain('私密')
+  expect(wrapper.text()).toContain('审核中请等待，不要重复上传')
+  await button(wrapper, '打开快手创作者服务平台').trigger('click')
+  await flushPromises()
+  expect(api.openPublishItem).toHaveBeenCalledWith('t1', 'portal')
+  expect(douyin.startDouyinTask).not.toHaveBeenCalled()
+  expect(api.recordPublishSuccess).not.toHaveBeenCalled()
+})
+
+it('uploads only after verifying the Kuaishou account and supports a video frame without audio or cover files', async () => {
+  const account = { name: '创作者', id: 'ks-test' }
+  vi.mocked(api.openKuaishouWindow).mockResolvedValueOnce(null).mockResolvedValue(account)
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, platform: 'kuaishou', audioAssetId: null, portraitCoverId: null, landscapeCoverId: null, title: '' }])
+  const { wrapper } = await render()
+  await wrapper.get('#publish-confirm').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('扫码登录')
+  expect(wrapper.find('#kuaishou-upload').exists()).toBe(false)
+  await wrapper.get('#publish-confirm').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('创作者')
+  expect(api.startKuaishouTask).not.toHaveBeenCalled()
+  await wrapper.get('#kuaishou-upload').trigger('click')
+  await flushPromises()
+  expect(api.startKuaishouTask).toHaveBeenCalledWith('t1', account, 'frame')
+  expect(wrapper.find('#kuaishou-upload').exists()).toBe(false)
+  expect(api.recordPublishSuccess).not.toHaveBeenCalled()
+})
+
+it('creates a separate Kuaishou task from current materials without changing the Douyin task', async () => {
+  const { wrapper, router } = await render()
+  await button(wrapper, '用当前素材新建快手任务').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.query.task).toBe('new')
+  expect(wrapper.get('#publish-platform').text()).toContain('快手')
+  await button(wrapper, '保存发布草稿').trigger('click')
+  await flushPromises()
+  expect(api.savePublishTask).toHaveBeenCalledWith(null, expect.objectContaining({ platform: 'kuaishou', visibility: 'public', videoAssetId: 'a1', audioAssetId: 'a2', description: task.description, scheduledAt: null }))
+})
+
+it('validates Kuaishou future scheduling without inheriting Douyin two-hour restriction', () => {
+  const now = Date.parse('2026-12-16T12:00:00+08:00')
+  expect(publishScheduleError('2026-12-16T12:30:00+08:00', now, 'kuaishou')).toBe('')
+  expect(publishScheduleError('2026-12-16T12:30:00+08:00', now, 'douyin')).toContain('两小时')
+  expect(publishScheduleError('2026-12-16T12:00:00+08:00', now, 'kuaishou')).toContain('晚于当前时间')
+})
 
 it('uses the explicitly selected MG result and its original audio only in a new publishing draft', async () => {
   const result: VideoJob = { id: 'mg1', projectId: 'p1', audioAssetId: 'mg-audio', sourceSubtitleId: null, providerId: 'm1', status: 'succeeded', stage: 'complete', runId: 1, plan: { title: '测试书', audioSha256: 'hash', duration: 10, cues: [], scenes: [] }, error: '', subtitleAssetId: 'mg-srt', videoAssetId: 'mg-video', createdAt: '', updatedAt: '' }

@@ -687,7 +687,7 @@ impl Database {
         }
         self.with_connection(|connection| {
             if input.publish_mode == "scheduled" {
-                super::publishing::validate_schedule(connection, input.scheduled_at.as_deref(), true)?;
+                super::publishing::validate_schedule(connection, input.scheduled_at.as_deref(), true, "douyin")?;
             }
             if let Some(music) = &mut input.background_music {
                 let chapter = match &input.source { super::audio::AudioSourceInput::Chapter { chapter_id } => Some(chapter_id.as_str()), _ => None };

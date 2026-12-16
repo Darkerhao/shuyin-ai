@@ -43,6 +43,8 @@ fn main() {
             "prepare_publish_task",
             "record_publish_success",
             "open_publish_item",
+            "open_kuaishou_window",
+            "start_kuaishou_task",
             "open_douyin_window",
             "inspect_douyin_window",
             "upload_douyin_video",

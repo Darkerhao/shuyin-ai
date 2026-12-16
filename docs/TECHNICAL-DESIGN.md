@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 快手发布准备（2026-12-16）
+
+快手辅助发布使用独立的 Windows WebView2 窗口和站点数据目录。主窗口通过 open_kuaishou_window 读取页面展示的账号，确认后调用 start_kuaishou_task。Rust 校验已准备的快手任务，复用 webview_host 向官方页面选择本地文件。自动制作仍生成抖音任务，快手从发布准备页创建。详见[快手接入与验证](KUAISHOU-PUBLISHING.md)。
+
 ## 自动制作音频与封面并行（2026-12-16）
 
 自动流程主 drive 与单个串行图片 worker 并行运行，音频真实进入 generating 后才创建候选生图。复用 `COVER_STEPS`、绑定的 `ai_tasks`／素材及现有导出命令。用实际图片请求输入逐尺寸核对校核结果；保留有效候选，取消并替换失效任务。文本与图片重试状态分开保存在既有自动任务 JSON，无迁移。暂停或停止不再启动新图片；迟到任务不能覆盖替代结果。详见[实现与验证](AUTOMATION-AUDIO-COVER-PARALLEL-PLAN.md)。

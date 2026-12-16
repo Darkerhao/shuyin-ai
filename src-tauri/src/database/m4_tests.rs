@@ -62,6 +62,8 @@ pub(super) fn scoped_input(
         Path::new(&project.workspace_path).join(format!("{}中文 音频.mp3", chapter.unwrap_or("")));
     fs::write(&audio, b"original audio").unwrap();
     PublishInput {
+        platform: "douyin".into(),
+        visibility: "public".into(),
         chapter_id: chapter.map(str::to_owned),
 
         writing_version_id: None,
@@ -92,6 +94,128 @@ fn record() -> PublishRecordInput {
         post_url: "https://www.douyin.com/video/123".into(),
         notes: "用户确认".into(),
     }
+}
+
+#[test]
+fn kuaishou_tasks_keep_platform_settings_packages_and_results_separate() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("platforms.sqlite3");
+    let db = Database::open(path.clone());
+    let p = project(&db);
+    let original = input(&db, &p);
+    let douyin = db.save_publish_task(None, original.clone()).unwrap();
+    let mut value = serde_json::to_value(&original).unwrap();
+    value["platform"] = serde_json::json!("kuaishou");
+    value["visibility"] = serde_json::json!("private");
+    let kuaishou: PublishInput = serde_json::from_value(value).unwrap();
+    assert!(db
+        .save_publish_task(Some(&douyin.id), kuaishou.clone())
+        .is_err());
+    let task = db.save_publish_task(None, kuaishou.clone()).unwrap();
+    let ready = db.prepare_publish_task(&task.id).unwrap();
+    let directory = Path::new(ready.task_directory.as_deref().unwrap());
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(directory.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["platform"], "kuaishou");
+    let instructions = fs::read_to_string(directory.join("README.txt")).unwrap();
+    assert!(instructions.contains("https://cp.kuaishou.com/"));
+    assert!(instructions.contains("审核中"));
+    assert!(fs::read_to_string(directory.join("publish-settings.txt"))
+        .unwrap()
+        .contains("私密"));
+    let mut success = record();
+    success.post_url.clear();
+    assert!(db.record_publish_success(&task.id, success).is_err());
+    let mut success = record();
+    success.post_url = "https://www.kuaishou.com/short-video/test".into();
+    db.record_publish_success(&task.id, success).unwrap();
+    let tasks = db.list_publish_tasks(&p.id, None).unwrap();
+    assert_eq!(
+        tasks.iter().find(|t| t.id == douyin.id).unwrap().status,
+        "draft"
+    );
+    assert!(tasks
+        .iter()
+        .find(|t| t.id == douyin.id)
+        .unwrap()
+        .record
+        .is_none());
+    drop(db);
+    let db = Database::open(path);
+    let restored = db
+        .list_publish_tasks(&p.id, None)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id == task.id)
+        .unwrap();
+    assert_eq!(restored.input, kuaishou);
+    assert_eq!(restored.status, "published");
+    let backup = db.create_backup(dir.path().to_str().unwrap()).unwrap();
+    db.restore_backup(&backup).unwrap();
+    assert_eq!(
+        db.list_publish_tasks(&p.id, None)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.id == task.id)
+            .unwrap()
+            .input,
+        kuaishou
+    );
+}
+
+#[test]
+fn kuaishou_frame_and_single_cover_survive_full_backup_without_source_audio() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("frame.sqlite3"));
+    let p = project(&db);
+    let mut task = input(&db, &p);
+    task.platform = "kuaishou".into();
+    task.title.clear();
+    task.audio_asset_id = None;
+    task.landscape_cover_id = None;
+    for _ in 0..2 {
+        let created = db.save_publish_task(None, task.clone()).unwrap();
+        let ready = db.prepare_publish_task(&created.id).unwrap();
+        assert_eq!(ready.status, "ready");
+        let directory = Path::new(ready.task_directory.as_deref().unwrap());
+        assert!(!directory.join("cover-landscape.png").exists());
+        assert_eq!(
+            directory.join("cover-portrait.png").exists(),
+            task.portrait_cover_id.is_some()
+        );
+        task.portrait_cover_id = None;
+    }
+    let root = dir.path().to_str().unwrap();
+    let backup = db.create_full_backup(root, true).unwrap();
+    db.restore_full_backup(&backup.manifest_path, root).unwrap();
+    let restored = db.list_publish_tasks(&p.id, None).unwrap();
+    assert_eq!(restored.len(), 2);
+    assert!(restored.iter().all(|task| task.status == "ready"));
+}
+
+#[test]
+fn platform_migration_preserves_ready_douyin_packages_and_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v30.sqlite3");
+    let db = Database::open(path.clone());
+    let p = project(&db);
+    let task = db.save_publish_task(None, input(&db, &p)).unwrap();
+    let ready = db.prepare_publish_task(&task.id).unwrap();
+    let package = Path::new(ready.task_directory.as_deref().unwrap());
+    let manifest = fs::read(package.join("manifest.json")).unwrap();
+    db.with_connection(|c| {
+        c.execute_batch("ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; PRAGMA user_version=30;").map_err(|error| error.to_string())?;
+        Ok(())
+    }).unwrap();
+    drop(db);
+    let db = Database::open(path);
+    let restored = db.list_publish_tasks(&p.id, None).unwrap().remove(0);
+    assert_eq!(restored.input.platform, "douyin");
+    assert_eq!(restored.input.visibility, "public");
+    assert_eq!(restored.status, "ready");
+    assert_eq!(restored.created_at, ready.created_at);
+    assert_eq!(restored.updated_at, ready.updated_at);
+    assert_eq!(fs::read(package.join("manifest.json")).unwrap(), manifest);
 }
 
 #[test]

@@ -462,6 +462,9 @@ pub async fn start_douyin_task(
         database.prepare_publish_task(&id)?;
         database.publish_snapshot(&id)
     })?;
+    if snapshot.input.platform != "douyin" {
+        return Err("此任务属于快手，请在快手创作者服务平台发布。".into());
+    }
     if let Some(session) = resumable_session(&publisher, &snapshot)? {
         open_douyin_window(app, window, publisher.clone()).await?;
         return Ok(session);

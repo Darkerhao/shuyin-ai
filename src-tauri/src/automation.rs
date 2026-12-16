@@ -693,6 +693,8 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                     let task = database.save_bound_publish_task(
                         None,
                         PublishInput {
+                            platform: "douyin".into(),
+                            visibility: "public".into(),
                             chapter_id: run.chapter_id.clone(),
                             project_id: run.project_id.clone(),
                             writing_version_id: Some(version.id),

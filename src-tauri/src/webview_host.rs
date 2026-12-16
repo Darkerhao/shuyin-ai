@@ -57,3 +57,52 @@ pub async fn call(window: &WebviewWindow, method: &str, params: Value) -> Result
 pub async fn call(_window: &WebviewWindow, _method: &str, _params: Value) -> Result<Value, String> {
     Err("原生网站操作目前仅支持 Windows。".into())
 }
+
+pub async fn file_input(window: &WebviewWindow, script: String) -> Result<String, String> {
+    let result = call(
+        window,
+        "Runtime.evaluate",
+        serde_json::json!({"expression":script, "awaitPromise":true}),
+    )
+    .await?;
+    result["result"]["objectId"]
+        .as_str()
+        .filter(|_| result["result"]["subtype"] == "node")
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            result["exceptionDetails"]["exception"]["description"]
+                .as_str()
+                .unwrap_or("页面控件不唯一或状态不适合继续，请人工检查。")
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        })
+}
+
+pub async fn set_file(
+    window: &WebviewWindow,
+    object_id: String,
+    path: &str,
+    check: Result<(), String>,
+) -> Result<(), String> {
+    use serde_json::json;
+    let selected = match check {
+        Ok(()) => {
+            call(
+                window,
+                "DOM.setFileInputFiles",
+                json!({"objectId":object_id,"files":[path]}),
+            )
+            .await
+        }
+        Err(error) => Err(error),
+    };
+    let _ = call(
+        window,
+        "Runtime.releaseObject",
+        json!({"objectId":object_id}),
+    )
+    .await;
+    selected.map(|_| ())
+}

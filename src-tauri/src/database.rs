@@ -142,6 +142,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0028_model_call_provider_name.sql"),
     include_str!("../migrations/0029_automation_queue.sql"),
     include_str!("../migrations/0030_background_music_assets.sql"),
+    include_str!("../migrations/0031_publish_platforms.sql"),
 ];
 
 impl Database {

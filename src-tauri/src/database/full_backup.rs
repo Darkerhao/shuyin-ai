@@ -135,11 +135,20 @@ fn sources(c: &Connection, include_videos: bool) -> Result<BTreeSet<String>, Str
     )? {
         paths.insert(path);
     }
-    for (_, directory) in pairs(
+    for (id, directory) in pairs(
         c,
         "SELECT id,task_directory FROM publish_tasks WHERE task_directory IS NOT NULL",
     )? {
+        let (landscape, portrait): (bool, bool) = c.query_row(
+            "SELECT platform='douyin' OR landscape_cover_id IS NOT NULL, platform='douyin' OR portrait_cover_id IS NOT NULL FROM publish_tasks WHERE id=?1",
+            [id], |r| Ok((r.get(0)?, r.get(1)?)),
+        ).map_err(|e| e.to_string())?;
         for name in PACKAGE_FILES {
+            if (name == "cover-landscape.png" && !landscape)
+                || (name == "cover-portrait.png" && !portrait)
+            {
+                continue;
+            }
             paths.insert(package_reference(&directory, name));
         }
     }
