@@ -1,4 +1,4 @@
-import { coverSizes, type CoverConfig } from '../types/cover'
+import { blueGoldLayout, coverSizes, type CoverConfig } from '../types/cover'
 
 type Context = globalThis.CanvasRenderingContext2D
 export interface CoverTextBounds { x: number; y: number; width: number; height: number }
@@ -22,20 +22,109 @@ export function wrapText(text: string, width: number, measure: (line: string) =>
   return lines
 }
 
-function fitText(ctx: Context, text: string, family: string, requestedSize: number, width: number, height: number, weight: number, preserveLineBreaks = false) {
+// Prefer a balanced break between words. Explicit author breaks always take precedence.
+const words = new Intl.Segmenter('zh', { granularity: 'word' })
+function balancedLines(text: string, width: number, measure: (line: string) => number) {
+  if (measure(text) <= width) return [text]
+  if (measure(text) > width * 2) return []
+  let best: string[] = []
+  let difference = Infinity
+  for (const { index } of words.segment(text)) {
+    if (!index || /^[，。！？：；、）】》,.!?]/u.test(text.slice(index))) continue
+    const left = text.slice(0, index), right = text.slice(index)
+    if (/[（【《]$/u.test(left)) continue
+    const a = measure(left), b = measure(right)
+    if (Math.max(a, b) <= width && Math.abs(a - b) < difference) {
+      best = [left, right]
+      difference = Math.abs(a - b)
+    }
+  }
+  return best
+}
+
+interface FixedBlock { name: string; minSize: number; maxLines: number }
+function fitText(ctx: Context, text: string, family: string, requestedSize: number, width: number, height: number, weight: number, preserveLineBreaks = false, fixed?: FixedBlock) {
   if (!text.trim()) return { lines: [], size: requestedSize, lineHeight: 0, height: 0 }
-  const paragraphCount = text.replace(/\r\n?/g, '\n').split('\n').length
+  const paragraphs = text.replace(/\r\n?/g, '\n').split('\n')
+  const paragraphCount = paragraphs.length
   const lineLimit = preserveLineBreaks && paragraphCount > 1 ? paragraphCount : Infinity
-  for (let size = requestedSize; size >= 20; size--) {
+  for (let size = requestedSize; size >= (fixed?.minSize ?? 20); size--) {
     ctx.font = `${weight} ${size}px ${family}`
-    const lines = wrapText(text, width, line => {
+    const measure = (line: string) => {
       const metrics = ctx.measureText(line)
       return Math.max(metrics.width, metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight)
-    })
+    }
+    if (fixed) {
+      const lines = paragraphCount > 1 || fixed.maxLines === 1 ? paragraphs : balancedLines(text, width, measure)
+      const lineHeight = size * 1.24
+      const blockHeight = size + (lines.length - 1) * lineHeight
+      if (lines.length && lines.length <= fixed.maxLines && blockHeight <= height && lines.every(line => measure(line) <= width)) {
+        return { lines, size, lineHeight, height: blockHeight }
+      }
+      continue
+    }
+    const lines = wrapText(text, width, measure)
     const lineHeight = size * 1.45
     if (lines.length <= lineLimit && lines.length * lineHeight <= height) return { lines, size, lineHeight, height: lines.length * lineHeight }
   }
+  if (fixed) throw new Error(fixed.name + '过长，请精简文字或调整换行。')
   throw new Error('文字过多，已超出安全区域。请减少文字或手动调整换行。')
+}
+
+type TextBlock = ReturnType<typeof fitText>
+function drawBlock(ctx: Context, block: TextBlock, x: number, y: number, family: string, color: string, weight: number, align: 'left' | 'center' = 'center') {
+  ctx.font = weight + ' ' + block.size + 'px ' + family
+  ctx.fillStyle = color
+  ctx.textAlign = align
+  ctx.textBaseline = 'middle'
+  const first = y + (block.height - (block.lines.length - 1) * block.lineHeight) / 2
+  block.lines.forEach((line, i) => ctx.fillText(line, x, first + i * block.lineHeight))
+  const width = Math.max(0, ...block.lines.map(line => ctx.measureText(line).width))
+  return { x: align === 'center' ? x - width / 2 : x, y, width, height: block.height }
+}
+
+function drawBlueGold(ctx: Context, config: CoverConfig) {
+  const { width, height, accentColor, subtitleColor } = config
+  const layout = blueGoldLayout(width)
+  const family = coverFonts[config.fontFamily]
+  const available = width * (1 - 2 * layout.left / 100)
+  const groupHeight = height * (layout.bottom - layout.top) / 100
+  const fixed = (name: string, text: string | undefined, size: number, maxWidth: number, minSize: number, maxLines = 1, weight = 400, maxHeight = height * .09) =>
+    fitText(ctx, text?.trim() ?? '', family, size, maxWidth, maxHeight, weight, false, { name: layout.ratio + ' ' + name, minSize, maxLines })
+  const logo = fixed('品牌', config.brand, layout.meta, width * .34, 26, 1, 700)
+  const book = fixed('书名', config.bookLabel, layout.meta, width * .43, 26, 2, 400, height * .09 - 12)
+  const footer = fixed('栏目文案', config.footer, layout.meta - 2, width * .84, 26)
+  const subtitle = fixed('副标题', config.subtitle, config.subtitleSize, available * .81, 30)
+  const gap = subtitle.height ? height * .032 : 0
+  const title = fixed('主标题', config.title, config.titleSize, available, Math.round(layout.titleSize * .67), 2, 700, groupHeight - subtitle.height - gap)
+  const margin = width * .08
+  const headerY = height * .125
+  drawBlock(ctx, logo, margin, headerY - logo.height / 2, family, accentColor, 700, 'left')
+  if (book.height) {
+    ctx.font = '400 ' + book.size + 'px ' + family
+    const pillWidth = Math.max(...book.lines.map(line => ctx.measureText(line).width)) + layout.meta * 1.3
+    const pillHeight = Math.min(height * .09, book.height + layout.meta * .7)
+    ctx.fillStyle = '#c9e1fa20'
+    ctx.beginPath()
+    ctx.roundRect(width - margin - pillWidth, headerY - pillHeight / 2, pillWidth, pillHeight, pillHeight / 2)
+    ctx.fill()
+    drawBlock(ctx, book, width - margin - pillWidth / 2, headerY - book.height / 2, family, subtitleColor, 400)
+  }
+  const start = height * layout.top / 100 + (groupHeight - title.height - subtitle.height - gap) / 2
+  const titleBounds = drawBlock(ctx, title, width / 2, start, family, config.textColor, 700)
+  const subtitleBounds = drawBlock(ctx, subtitle, width / 2, start + title.height + gap, family, subtitleColor, 400)
+  if (subtitle.height) {
+    const y = subtitleBounds.y + subtitle.height / 2
+    const offset = subtitleBounds.width / 2 + available * .022
+    ctx.fillRect(width / 2 - offset - available * .07, y, available * .07, 2)
+    ctx.fillRect(width / 2 + offset, y, available * .07, 2)
+  }
+  if (footer.height) {
+    ctx.fillStyle = accentColor
+    ctx.fillRect(margin, height * .837, width * .84, 2)
+    drawBlock(ctx, footer, margin, height * .895 - footer.height / 2, family, accentColor, 400, 'left')
+  }
+  return { titleSize: title.size, subtitleSize: subtitle.size, bounds: { title: titleBounds, subtitle: subtitleBounds } }
 }
 
 export async function decodeBackground(bytes: ArrayBuffer): Promise<globalThis.HTMLImageElement> {
@@ -79,11 +168,22 @@ export function renderCover(canvas: globalThis.HTMLCanvasElement, config: CoverC
     if (!background) throw new Error('背景图不可用，请重新选择图片或使用纯色背景。')
     const rect = backgroundRect(config, background)
     ctx.drawImage(background, rect.x, rect.y, rect.width, rect.height)
-    ctx.globalAlpha = config.overlayOpacity
-    ctx.fillStyle = config.backgroundColor; ctx.fillRect(0, 0, width, height)
+    if (config.templateId === 'blueGold') {
+      const shade = ctx.createLinearGradient(0, 0, 0, height)
+      for (const [y, alpha] of [[0, .54], [.18, .32], [.44, .38], [.68, .22], [.76, .09], [.86, .5], [1, .74]] as const) {
+        const opacity = Math.min(1, config.overlayOpacity * alpha / .38)
+        shade.addColorStop(y, config.backgroundColor + Math.round(opacity * 255).toString(16).padStart(2, '0'))
+      }
+      ctx.fillStyle = shade
+    } else {
+      ctx.globalAlpha = config.overlayOpacity
+      ctx.fillStyle = config.backgroundColor
+    }
+    ctx.fillRect(0, 0, width, height)
     ctx.globalAlpha = 1
   }
   if (!config.title.trim()) throw new Error('请填写封面主标题。')
+  if (config.templateId === 'blueGold') return drawBlueGold(ctx, config)
   const family = coverFonts[config.fontFamily]
   const padding = width * 0.09; const textWidth = width - padding * 2
   const title = fitText(ctx, config.title, family, config.titleSize, textWidth, height * 0.42, 700, true)
@@ -95,13 +195,8 @@ export function renderCover(canvas: globalThis.HTMLCanvasElement, config: CoverC
   const top = Math.max(height * 0.23, y)
   if (top + total > height * 0.92) throw new Error('文字超出安全区域，请减少文字。')
   const x = config.align === 'center' ? width / 2 : padding
-  ctx.textAlign = config.align; ctx.textBaseline = 'middle'
-  const draw = (block: ReturnType<typeof fitText>, start: number, color: string, weight: number) => {
-    ctx.font = `${weight} ${block.size}px ${family}`; ctx.fillStyle = color
-    block.lines.forEach((line, i) => ctx.fillText(line, x, start + block.lineHeight * (i + 0.5)))
-    const measured = Math.max(0, ...block.lines.map(line => ctx.measureText(line).width))
-    return { x: config.align === 'center' ? x - measured / 2 : x, y: start, width: measured, height: block.height }
-  }
+  const draw = (block: TextBlock, start: number, color: string, weight: number) =>
+    drawBlock(ctx, block, x, start, family, color, weight, config.align)
   draw(brand, height * 0.06, config.accentColor, 400)
   ctx.fillStyle = config.accentColor
   ctx.fillRect(config.align === 'center' ? width / 2 - 32 : padding, top - 28, 64, 6)

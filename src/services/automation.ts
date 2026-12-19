@@ -20,6 +20,7 @@ export interface AutomationInput {
   videoSubtitle?: StaticVideoConfig['subtitle']
   coverTextMode?: CoverConfig['textMode']
   coverTemplateId?: CoverConfig['templateId'] | null
+  coverFooter?: string
   detailedInk?: boolean
   collectionName?: string | null
   allowDownload?: boolean
@@ -117,7 +118,9 @@ export async function renderAutomationCover(run: AutomationRun): Promise<void> {
     const background = await decodeBackground(await readBackground(run.projectId, config.backgroundAssetId))
     const png = await coverPng(config, background)
     await invoke<void>('complete_automation_cover', { id: run.id, runId: run.runId, stage: run.stage, png })
-  } catch {
-    await invoke<void>('fail_automation_cover', { id: run.id, runId: run.runId, stage: run.stage }).catch(() => { automationError.value = '封面导出状态保存失败，请暂停并检查原流程。' })
+  } catch (cause) {
+    const detail = cause instanceof Error && cause.message.includes('过长，请精简文字')
+      ? { layoutError: cause.message + '已保留背景，可停止流程后到封面工坊调整并导出。' } : {}
+    await invoke<void>('fail_automation_cover', { id: run.id, runId: run.runId, stage: run.stage, ...detail }).catch(() => { automationError.value = '封面导出状态保存失败，请暂停并检查原流程。' })
   } finally { rendering.delete(key) }
 }

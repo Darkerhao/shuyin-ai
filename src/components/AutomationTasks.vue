@@ -172,7 +172,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
           {{ stages[item.stage] }}：{{ item.error || '等待处理' }}
         </p>
         <p>封面生成：{{ run.input.selection.coverTextMode === 'embedded' ? 'AI 整图封面 · 发布前请核对图片中的文字' : 'AI 背景 + 本地排字' }}</p>
-        <p v-if="run.input.selection.coverTextMode !== 'embedded'">
+        <p v-if="run.input.selection.coverTextMode !== 'embedded' || run.input.selection.coverTemplateId === 'blueGold'">
           封面排版：{{ run.input.selection.coverTemplateId ? coverTemplates[run.input.selection.coverTemplateId].label : 'AI 推荐排版' }}
         </p>
         <p v-if="run.input.account">

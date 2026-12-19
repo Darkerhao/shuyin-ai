@@ -1,15 +1,35 @@
 import { describe, expect, it, vi } from 'vitest'
 import { backgroundRect, renderCover, wrapText } from '../src/services/coverRenderer'
-import { coverSizes, coverTemplates, coverWorkspace, normalizeCover, newCover, type CoverVersion } from '../src/types/cover'
+import { applyCoverTemplate, blueGoldLayout, coverSizes, coverTemplates, coverWorkspace, normalizeCover, newCover, type CoverVersion } from '../src/types/cover'
 
 function canvas() {
-  const ctx = { font: '', fillStyle: '', textAlign: '', textBaseline: '', fillRect: vi.fn(), drawImage: vi.fn(), fillText: vi.fn(), measureText(text: string) {
+  const ctx = { beginPath: vi.fn(), roundRect: vi.fn(), fill: vi.fn(), font: '', fillStyle: '', textAlign: '', textBaseline: '', fillRect: vi.fn(), drawImage: vi.fn(), fillText: vi.fn(), measureText(text: string) {
     const size = Number(this.font.match(/(\d+)px/)?.[1] ?? 20)
     return { width: Array.from(text).length * size, actualBoundingBoxLeft: 0, actualBoundingBoxRight: Array.from(text).length * size }
   } }
   return { ctx, canvas: { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement }
 }
 describe('cover text layout', () => {
+  it.each(coverSizes)('keeps blue gold lettering inside the prescribed regions at $width × $height', size => {
+    const { ctx, canvas: target } = canvas()
+    const config = { ...newCover('真正的强者\n从不急于证明自己'), ...size, subtitle: '第三十八回 · 隆中对' }
+    applyCoverTemplate(config, 'blueGold', '三国演义')
+    const { bounds, titleSize } = renderCover(target, config, null)
+    const layout = blueGoldLayout(size.width)
+    expect(titleSize).toBe(layout.titleSize)
+    expect(ctx.fillText.mock.calls.map(call => call[0])).toEqual(['甲子 · 读书', '三国演义', '真正的强者', '从不急于证明自己', '第三十八回 · 隆中对', '深度解读'])
+    expect(bounds!.title.y).toBeGreaterThanOrEqual(layout.top * size.height / 100)
+    expect(bounds!.subtitle.y + bounds!.subtitle.height).toBeLessThanOrEqual(layout.bottom * size.height / 100)
+    expect(ctx.roundRect).toHaveBeenCalledOnce()
+    expect(ctx.fillRect).toHaveBeenCalledTimes(4)
+    ctx.fillRect.mockClear()
+    const simple = { ...config, brand: '', subtitle: '', bookLabel: '', footer: '' }
+    renderCover(target, simple, null)
+    expect(ctx.fillRect).toHaveBeenCalledOnce()
+    expect(ctx.roundRect).toHaveBeenCalledOnce()
+    expect(() => renderCover(target, { ...config, title: '字'.repeat(80) }, null)).toThrow(layout.ratio + ' 主标题过长')
+    expect(() => renderCover(target, { ...config, subtitle: '字'.repeat(60) }, null)).toThrow('副标题过长')
+  })
   it.each(coverSizes)('fits explicit long title lines without splitting their phrases at $width × $height', size => {
     for (const template of Object.values(coverTemplates)) {
       const target = canvas()

@@ -12,6 +12,8 @@ pub struct PresetSettings {
     pub theme: String,
     pub cover_text_mode: covers::CoverTextMode,
     pub cover_template_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_footer: Option<String>,
     pub video_subtitle: StaticSubtitle,
     pub music_volume: f64,
     pub collection_name: Option<String>,
@@ -63,6 +65,7 @@ impl AutomationPresets {
             if let Some(template) = &settings.cover_template_id {
                 covers::template_style(template)?;
             }
+            covers::validate_labels(None, settings.cover_footer.as_deref())?;
             if !settings.music_volume.is_finite() || !(0.0..=0.5).contains(&settings.music_volume) {
                 return Err("配乐音量必须在0—50%之间。".into());
             }
@@ -89,8 +92,20 @@ impl Database {
                 .optional()
                 .map_err(|error| error.to_string())?;
             match value {
-                Some(value) => serde_json::from_str(&value)
-                    .map_err(|error| format!("常用配置读取失败：{error}")),
+                Some(value) => {
+                    let mut presets: AutomationPresets = serde_json::from_str(&value)
+                        .map_err(|error| format!("常用配置读取失败：{error}"))?;
+                    for preset in &mut presets.items {
+                        // Older presets kept the hidden local style, but submitted null for embedded covers.
+                        let settings = &mut preset.settings;
+                        if settings.cover_text_mode == covers::CoverTextMode::Embedded
+                            && settings.cover_template_id.as_deref() != Some(covers::BLUE_GOLD)
+                        {
+                            settings.cover_template_id = None;
+                        }
+                    }
+                    Ok(presets)
+                }
                 None => Ok(AutomationPresets::default()),
             }
         })
@@ -129,6 +144,27 @@ mod tests {
                 "allowDownload": false
             }}]
         })).unwrap()
+    }
+
+    #[test]
+    fn embedded_cover_presets_restore_blue_gold_and_ignore_hidden_legacy_styles() {
+        let db = Database::open(":memory:".into());
+        let mut presets = sample();
+        presets.items[0].settings.cover_text_mode = covers::CoverTextMode::Embedded;
+        db.save_automation_presets(presets.clone()).unwrap();
+        assert!(db.automation_presets().unwrap().items[0]
+            .settings
+            .cover_template_id
+            .is_none());
+        presets.items[0].settings.cover_template_id = Some(covers::BLUE_GOLD.into());
+        presets.items[0].settings.cover_footer = Some(String::new());
+        db.save_automation_presets(presets).unwrap();
+        let saved = db.automation_presets().unwrap();
+        assert_eq!(
+            saved.items[0].settings.cover_template_id.as_deref(),
+            Some(covers::BLUE_GOLD)
+        );
+        assert_eq!(saved.items[0].settings.cover_footer.as_deref(), Some(""));
     }
 
     #[test]

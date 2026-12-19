@@ -44,6 +44,7 @@ fn setup() -> (tempfile::TempDir, Database, StartAutomationInput) {
             video_subtitle: crate::video::StaticSubtitle::default(),
             cover_text_mode: covers::CoverTextMode::Overlay,
             cover_template_id: None,
+            cover_footer: None,
             detailed_ink: false,
             collection_name: None,
             allow_download: false,
@@ -849,6 +850,7 @@ fn automation_model_retry_switches_only_enabled_images_and_skips_local_export() 
     let task = database
         .start_bound_cover_generation(
             image_generation::ImageGenerationInput {
+                layout: None,
                 cover_text: None,
                 chapter_id: None,
 
@@ -1258,6 +1260,99 @@ fn parallel_cover_images_wait_for_audio_submission_and_never_export_early() {
 }
 
 #[test]
+fn blue_gold_cover_prompts_match_previews_and_reuse_only_unchanged_images() {
+    use covers::CoverTextMode::{Embedded, Overlay};
+    for (chapter, mode) in [
+        (false, Overlay),
+        (true, Overlay),
+        (false, Embedded),
+        (true, Embedded),
+    ] {
+        let (_dir, db, run) =
+            transcript_fixture_with_layout(chapter, false, mode.clone(), "static", true);
+        let version = db.automation_writing(&run).unwrap();
+        assert_eq!(version.cover_template_id, Some(covers::BLUE_GOLD));
+        assert_eq!(version.prompt_version, "publishing-v17");
+        let (first, _) = db.next_automation_image(&run).unwrap().unwrap();
+        db.prepare_cover_generation(&first).unwrap();
+        let check = db.create_content_check_task(&run).unwrap();
+        let user: serde_json::Value =
+            serde_json::from_str(&db.prepare_content_check_task(&check).unwrap()).unwrap();
+        assert_eq!(user["coverLayout"]["label"], "典藏蓝金");
+        assert_eq!(run.content_check_prompt().0, "content-check-v8");
+        db.finish_content_check_task(&check,r#"{"verified":true,"reason":"核对完成","changes":{"coverTitle":"真正的强者","coverSubtitle":"乱世中的选择"}}"#).unwrap();
+        let current = db.automation_run(&run.id).unwrap();
+        assert_eq!(
+            db.automation_image_matches(&current, &COVER_STEPS[0])
+                .unwrap(),
+            mode == Overlay
+        );
+        let checked = db.automation_publish_writing(&current).unwrap();
+        assert_eq!(checked.prompt_version, "content-check-v8");
+        for step in &COVER_STEPS {
+            let run = db.automation_run(&run.id).unwrap();
+            let (task, selected) = db.next_automation_image(&run).unwrap().unwrap();
+            assert_eq!(selected.width, step.width);
+            let input = step.image_input(&run, &checked.content).unwrap();
+            let expected = if mode == Embedded {
+                "cover-complete-v4"
+            } else {
+                "cover-background-v4"
+            };
+            assert_eq!(input.cover_prompt_version(), expected);
+            let preview = db.preview_cover_prompt(input).unwrap();
+            if task != first {
+                let actual = db.prepare_cover_generation(&task).unwrap();
+                assert_eq!(preview, actual.prompt);
+            }
+            let layout = covers::blue_gold_layout(step.width).unwrap();
+            assert!(preview.contains(layout["scene"].as_str().unwrap()));
+            assert_eq!(
+                preview.contains("视频居中字幕"),
+                step.width == 1920 && mode == Overlay
+            );
+            assert_eq!(preview.contains("真正的强者"), mode == Embedded);
+            assert_eq!(preview.contains("经典名著 · 深度解读"), mode == Embedded);
+            if mode == Embedded {
+                let text: serde_json::Value =
+                    serde_json::from_str(preview.lines().last().unwrap()).unwrap();
+                assert_eq!(text["bookLabel"], run.input.title);
+                assert_eq!(text["subtitle"], "乱世中的选择");
+            }
+            let png = parallel_cover_png(step.width, step.height);
+            db.finish_cover_generation(&task, &png).unwrap();
+            let run = db.automation_run(&run.id).unwrap();
+            assert!(db.automation_image_matches(&run, step).unwrap());
+            db.set_automation_stage(&run, step.cover_stage).unwrap();
+            let run = db.automation_run(&run.id).unwrap();
+            let config = db.automation_cover_config(&run).unwrap();
+            assert_eq!(config.title_size, layout["titleSize"]);
+            assert_eq!(config.book_label.as_deref(), Some(run.input.title.as_str()));
+            assert_eq!(config.footer.as_deref(), Some("经典名著 · 深度解读"));
+            assert_eq!(config.text_mode, mode);
+            db.save_bound_cover_version(
+                &run.project_id,
+                config,
+                Some(&png),
+                Some(&run.binding(step.cover_slot)),
+                run.chapter_id.as_deref(),
+            )
+            .unwrap();
+            db.set_automation_stage(&run, step.next).unwrap();
+        }
+        let run = db.automation_run(&run.id).unwrap();
+        db.prepare_automation_render(&run).unwrap();
+        let job = db.video_job(run.video_job_id.as_deref().unwrap()).unwrap();
+        let asset = db
+            .automation_ai_result(run.widescreen_task_id.as_deref().unwrap())
+            .unwrap()
+            .2
+            .unwrap();
+        assert_eq!(job.plan.static_config.unwrap().background.asset_id, asset);
+    }
+}
+
+#[test]
 fn parallel_cover_images_only_replace_inputs_changed_by_content_check() {
     for mode in [
         covers::CoverTextMode::Overlay,
@@ -1463,6 +1558,7 @@ fn automation_frontloaded_blocks_manual_duplicate_generation() {
     let (_directory, database, input) = setup();
     let run = database.create_automation(input, account()).unwrap();
     let request = ai::GenerationInput {
+        cover_template_id: None,
         chapter_id: None,
         source_snapshot: None,
 
@@ -1669,6 +1765,7 @@ fn automatic_image_binding_rolls_back_after_pause_and_preserves_single_task() {
     let (_directory, database, input) = setup();
     let run = database.create_automation(input, account()).unwrap();
     let image = || image_generation::ImageGenerationInput {
+        layout: None,
         cover_text: None,
         chapter_id: None,
 
@@ -2136,17 +2233,17 @@ fn automation_late_cover_failure_does_not_pause_the_next_size_or_generation() {
         .set_automation_stage(&run, "portrait_cover")
         .unwrap();
     database
-        .fail_automation_cover(&run.id, run.run_id, "landscape_cover")
+        .fail_automation_cover(&run.id, run.run_id, "landscape_cover", None)
         .unwrap();
     assert_eq!(database.automation_run(&run.id).unwrap().status, "running");
     database.control_automation(&run.id, "pause").unwrap();
     let resumed = database.control_automation(&run.id, "resume").unwrap();
     database
-        .fail_automation_cover(&run.id, run.run_id, "portrait_cover")
+        .fail_automation_cover(&run.id, run.run_id, "portrait_cover", None)
         .unwrap();
     assert_eq!(database.automation_run(&run.id).unwrap().status, "running");
     database
-        .fail_automation_cover(&run.id, resumed.run_id, "portrait_cover")
+        .fail_automation_cover(&run.id, resumed.run_id, "portrait_cover", None)
         .unwrap();
     assert_eq!(
         database.automation_run(&run.id).unwrap().status,
@@ -2176,12 +2273,26 @@ fn transcript_fixture_with_mode(
     cover_text_mode: covers::CoverTextMode,
     video_mode: &str,
 ) -> (tempfile::TempDir, Database, AutomationRun) {
+    transcript_fixture_with_layout(chapter, detailed_ink, cover_text_mode, video_mode, false)
+}
+
+fn transcript_fixture_with_layout(
+    chapter: bool,
+    detailed_ink: bool,
+    cover_text_mode: covers::CoverTextMode,
+    video_mode: &str,
+    blue_gold: bool,
+) -> (tempfile::TempDir, Database, AutomationRun) {
     let (directory, database, mut input) = setup();
     input.video_mode = video_mode.into();
     if video_mode == "static" {
         input.video_subtitle = serde_json::from_value(serde_json::json!({"fontSize":96,"position":"center","textColor":"#ffd166","effectColor":"#123456","style":"box","bold":true})).unwrap();
     }
     input.cover_text_mode = cover_text_mode;
+    if blue_gold {
+        input.cover_template_id = Some(covers::BLUE_GOLD.into());
+        input.cover_footer = Some("经典名著 · 深度解读".into());
+    }
     if chapter {
         let chapter = database
             .save_chapter(
@@ -2728,7 +2839,7 @@ fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
                     run.chapter_id.as_deref()
                 )
                 .is_err());
-            db.fail_automation_cover(&run.id, run.run_id, step.cover_stage)
+            db.fail_automation_cover(&run.id, run.run_id, step.cover_stage, None)
                 .unwrap();
             let resumed = db.control_automation(&run.id, "resume").unwrap();
             assert_eq!(db.automation_cover_config(&resumed).unwrap(), config);

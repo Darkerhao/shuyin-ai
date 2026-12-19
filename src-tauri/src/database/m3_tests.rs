@@ -17,6 +17,7 @@ fn image_model(db: &Database) -> ai::ProviderConfig {
 }
 fn image_task(db: &Database, project_id: &str, provider_id: &str) -> String {
     db.start_cover_generation(ImageGenerationInput {
+        layout: None,
         cover_text: None,
         chapter_id: None,
 
@@ -42,6 +43,7 @@ fn cover_generation_freezes_and_validates_each_target_size() {
     ] {
         let id = db
             .start_cover_generation(ImageGenerationInput {
+                layout: None,
                 cover_text: None,
                 chapter_id: None,
 
@@ -61,6 +63,7 @@ fn cover_generation_freezes_and_validates_each_target_size() {
     }
     assert!(db
         .start_cover_generation(ImageGenerationInput {
+            layout: None,
             cover_text: None,
             chapter_id: None,
 
@@ -74,6 +77,62 @@ fn cover_generation_freezes_and_validates_each_target_size() {
 }
 
 #[test]
+fn blue_gold_manual_cover_snapshots_and_renders_only_the_requested_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("blue-gold.sqlite3"));
+    let project = project(&db);
+    let provider = image_model(&db);
+    let chapter = db
+        .save_chapter(
+            &project.id,
+            None,
+            chapters::ChapterInput {
+                title: "序言".into(),
+                content: "等候日出".into(),
+            },
+        )
+        .unwrap();
+    for chapter_id in [None, Some(chapter.id)] {
+        for layout in covers::blue_gold()["layouts"].as_array().unwrap() {
+            for embedded in [false, true] {
+                let mut value = serde_json::json!({
+                    "projectId":project.id,"providerId":provider.id,"chapterId":chapter_id,
+                    "width":layout["width"],"height":layout["height"],
+                    "description":"主体居中，亮黄背景，禁止文字。",
+                    "layout":{"version":1,"backgroundColor":"#18293b","accentColor":"#e8bf72","textColor":"#ffda82","subtitleColor":"#faf3e5"}
+                });
+                if embedded {
+                    value["coverText"] = serde_json::json!({"title":"等候日出","subtitle":"","brand":"","bookLabel":"试读","footer":""});
+                }
+                let preview = db
+                    .preview_cover_prompt(serde_json::from_value(value.clone()).unwrap())
+                    .unwrap();
+                let id = db
+                    .start_cover_generation(serde_json::from_value(value).unwrap())
+                    .unwrap();
+                let actual = db.prepare_cover_generation(&id).unwrap();
+                assert_eq!(actual.prompt, preview);
+                assert!(preview.contains(layout["scene"].as_str().unwrap()));
+                assert!(preview.contains("M3测试书"));
+                assert_eq!(preview.contains("等候日出"), embedded);
+                if embedded {
+                    let text: serde_json::Value =
+                        serde_json::from_str(preview.lines().last().unwrap()).unwrap();
+                    assert_eq!(
+                        text,
+                        serde_json::json!({"bookLabel":"试读","title":"等候日出"})
+                    );
+                } else {
+                    assert!(preview.contains("满幅无字背景"));
+                }
+                db.end_generation(&id, "cancelled", "cancelled", "测试完成")
+                    .unwrap();
+            }
+        }
+    }
+}
+
+#[test]
 fn complete_cover_finishes_with_required_lettering_after_legacy_visual_references() {
     use super::image_generation::CoverText;
     let dir = tempfile::tempdir().unwrap();
@@ -84,6 +143,8 @@ fn complete_cover_finishes_with_required_lettering_after_legacy_visual_reference
         "水墨田野，暖色光线。只生成无字背景，不生成汉字、标题、标志；主副标题由后期排版添加。";
     for (width, height) in [(1440, 1080), (1080, 1440), (1920, 1080)] {
         let text = CoverText {
+            book_label: None,
+            footer: None,
             title: "轮回几世\n何时放下".into(),
             subtitle: "《生死疲劳》里的人间执念".into(),
             brand: "甲子 · 读书".into(),
@@ -91,6 +152,7 @@ fn complete_cover_finishes_with_required_lettering_after_legacy_visual_reference
         let lettering = serde_json::to_string(&text).unwrap();
         let id = db
             .start_cover_generation(ImageGenerationInput {
+                layout: None,
                 project_id: p.id.clone(),
                 chapter_id: None,
                 provider_id: provider.id.clone(),
@@ -142,6 +204,7 @@ fn complete_cover_freezes_text_prompt_and_restores_embedded_export() {
     let p = project(&db);
     let provider = image_model(&db);
     let make_input = |title: &str| ImageGenerationInput {
+        layout: None,
         project_id: p.id.clone(),
         chapter_id: None,
         provider_id: provider.id.clone(),
@@ -149,6 +212,8 @@ fn complete_cover_freezes_text_prompt_and_restores_embedded_export() {
         width: 1080,
         height: 1440,
         cover_text: Some(CoverText {
+            book_label: None,
+            footer: None,
             title: title.into(),
             subtitle: String::new(),
             brand: "甲子 · 读书".into(),
@@ -286,6 +351,7 @@ fn image_and_text_defaults_are_independent_and_wrong_task_types_are_rejected() {
     assert!(db.get_provider(&image.id).unwrap().input.is_default);
     assert!(db
         .start_generation(ai::GenerationInput {
+            cover_template_id: None,
             chapter_id: None,
             source_snapshot: None,
 
@@ -296,6 +362,7 @@ fn image_and_text_defaults_are_independent_and_wrong_task_types_are_rejected() {
         .is_err());
     assert!(db
         .start_cover_generation(ImageGenerationInput {
+            layout: None,
             cover_text: None,
             chapter_id: None,
 
@@ -394,6 +461,7 @@ fn generated_background_filenames_use_actual_dimensions_and_format() {
         let bytes = crate::ai::images::test_image(format, width, height);
         let task = db
             .start_cover_generation(ImageGenerationInput {
+                layout: None,
                 cover_text: None,
                 chapter_id: None,
                 project_id: p.id.clone(),
@@ -866,6 +934,7 @@ fn video_illustration_uses_its_own_prompt_task_and_files_without_adopting_a_cove
     db.save_cover_version(&p.id, config(), None, None).unwrap();
     let start = || {
         db.start_video_illustration(ImageGenerationInput {
+            layout: None,
             cover_text: None,
             chapter_id: None,
 

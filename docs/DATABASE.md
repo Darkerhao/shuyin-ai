@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 典藏蓝金封面（2026-12-19）
+
+封面配置 JSON 增加可选 bookLabel、footer、layoutVersion，个人样式排除书名。自动设置增加 coverFooter，任务冻结 coverLayoutVersion，蓝金图片任务保存 layout。文案结果由已有 prompt_version 识别蓝金版本。复用现有表，数据库仍为 v32。详见[版式设计与实施验证](COVER-BLUE-GOLD-DESIGN.md)。
+
 ## 快手发布合集（2026-12-19）
 
 `0032_kuaishou_collection.sql` 为 `publish_tasks` 增加可空 `kuaishou_collection TEXT`，保存当前快手任务选择加入的合集完整名称；NULL 或空串表示不加入合集。名称随任务保存、`publish_snapshot` 读取与完整备份保留，辅助上传时按名称在快手官方「加入合集」下拉中匹配选择。仅新增列，不重建或改写抖音合集字段 `douyin_collection`，历史任务为 NULL。数据库版本为 v32。发布页定时发布时间与实际发布时间改用浏览器原生 `datetime-local` 控件并默认填当前时间，不涉及数据结构变更。详见[快手合集与时间控件](KUAISHOU-COLLECTION-20261219.md)。

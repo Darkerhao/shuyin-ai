@@ -1,7 +1,7 @@
 use crate::{
     ai::{
         publishing::PublishingDraft, revision, ActiveTasks, AiError, OpenAiCompatible,
-        TextProvider, TextRequest, SYSTEM_PROMPT, TIMEOUT,
+        TextProvider, TextRequest, TIMEOUT,
     },
     credentials::{Credentials, SystemCredentials},
     database::{
@@ -214,7 +214,7 @@ pub(crate) async fn execute_writing_task(
     let result = run_task(database, active, id, |mut receiver| async move {
         let prepared=database.prepare_generation(id).map_err(AiError::database)?;
         let model=prepared.provider.input.model_name.clone();
-        let system=if prepared.input.revision.is_some() { revision::SYSTEM_PROMPT } else { SYSTEM_PROMPT };
+        let system=prepared.input.prompt().1;
         let req=request(prepared.provider,vault,system,prepared.user)?;
         let mut provider=OpenAiCompatible::new(std::time::Duration::from_secs(900), &req.base_url)?.observed(database,Some(id),if prepared.input.revision.is_some() {"writing_revision"}else{"writing"});
         if let Some(channel) = on_preview {

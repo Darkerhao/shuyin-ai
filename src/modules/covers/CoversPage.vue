@@ -17,7 +17,7 @@ import { generationJobs, generationKey, isGenerating, startBackgroundGeneration,
 import { emptyPublishing, type ModelProvider, type PublishingContent } from '../../types/ai'
 import { getChapter, getProject, isDesktop, linkAsset, listAssets, openProjectDirectory } from '../../services/projects'
 import { backgroundRect, coverPng, decodeBackground, renderCover, type CoverTextBounds } from '../../services/coverRenderer'
-import { coverSizes, coverTemplates, newCover, coverWorkspace, recoverCoverWorkspace, normalizeCover, coverSizeIndex, type CoverWorkspace, type CoverConfig, type CoverVersion, type CoverPreset } from '../../types/cover'
+import { applyCoverTemplate, coverLayout, blueGoldLayout, coverSizes, coverTemplates, newCover, coverWorkspace, recoverCoverWorkspace, normalizeCover, coverSizeIndex, type CoverWorkspace, type CoverConfig, type CoverVersion, type CoverPreset } from '../../types/cover'
 import type { Asset } from '../../types/project'
 import { useOperation } from '../../composables/useOperation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
@@ -32,6 +32,7 @@ import { useQueryState } from '../../composables/useQueryState'
 import CoverDesignPreview from '../../components/CoverDesignPreview.vue'
 import CoverThumbnail from '../../components/CoverThumbnail.vue'
 import CoverTextFields from '../../components/CoverTextFields.vue'
+import BlueGoldPreview from '../../components/BlueGoldPreview.vue'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
@@ -39,9 +40,14 @@ const chapterId = computed(() => chapterIdFromQuery(route.query.chapter))
 const desktop = isDesktop()
 const ready = ref(false)
 const bookTitle = ref('')
+const projectTitle = ref('')
+const writingBlueGold = ref(false)
+const showGuides = ref(false)
 const workspace = ref('')
 const editor = ref(coverWorkspace([]))
 const draft = computed(() => editor.value.covers[editor.value.activeSize]!)
+const isBlueGold = computed(() => draft.value.templateId === 'blueGold')
+const layout = computed(() => blueGoldLayout(draft.value.width))
 const embeddedText = computed(() => draft.value.textMode === 'embedded')
 const generationMode = ref<'background' | 'complete'>('background')
 const currentSize = computed(() => coverSizes[editor.value.activeSize]!)
@@ -154,6 +160,7 @@ const backgroundOffset = computed(() => {
   const scale = previewWidth.value / draft.value.width
   return { x: Math.round((rect.x - (draft.value.width - rect.width) / 2) * scale), y: Math.round((rect.y - (draft.value.height - rect.height) / 2) * scale) }
 })
+const promptPreview = ref('')
 const description = computed({ get: () => draft.value.backgroundPrompt, set: value => { draft.value.backgroundPrompt = value } })
 const writing = ref<PublishingContent | null>(null)
 const writingError = ref('')
@@ -190,6 +197,7 @@ async function loadWriting() {
     const textVersions = await listVersions(props.id, 'publishing', chapterId.value)
     const textVersion = route.query.writingVersion ? textVersions.find(v => v.id === route.query.writingVersion) : textVersions[0]
     if (route.query.writingVersion && !textVersion) throw new Error('文案版本不属于当前章节。')
+    writingBlueGold.value = (route.query.coverLayout ?? textVersion?.coverTemplateId) === 'blueGold'
     writing.value = textVersion ? { ...emptyPublishing(), ...textVersion.content } : null
   } catch {
     writingError.value = '封面文案读取失败，可重新读取；仍可使用本地模板。'
@@ -198,6 +206,7 @@ async function loadWriting() {
 const load = () => run(async () => {
   const [project, saved, assets, recovery, styles, , chapter] = await Promise.all([getProject(props.id), api.listCovers(props.id, chapterId.value), listAssets(props.id, chapterId.value), readDraft<CoverWorkspace | CoverConfig>(chapterOwner(props.id, chapterId.value), 'cover'), api.listPresets(), loadWriting(), chapterId.value ? getChapter(props.id, chapterId.value) : null])
   if (route.query.coverVersion && !saved.some(version => version.id === route.query.coverVersion)) throw new Error('封面版本不属于当前书籍或章节，请从对应成果入口打开。')
+  projectTitle.value = project.title
   bookTitle.value = chapter ? `${project.title} · ${chapter.title}` : project.title; workspace.value = project.workspacePath
   versions.value = saved; images.value = assets.filter(a => a.assetType === 'image')
   presets.value = styles
@@ -209,10 +218,15 @@ const load = () => run(async () => {
     editor.value = recoverCoverWorkspace(recovery.content)
     if (dirty.value) message.value = '已恢复各尺寸封面编辑配置，未新增历史版本。'
   }
-  else if (!saved.length && writing.value?.coverTitle && writing.value.coverSubtitle) {
-    applyWritingTitles()
-    if (writing.value.coverDesign) applyWritingDesign()
-    editor.value.covers = coverSizes.map((_, index) => normalizeCover(draft.value, index))
+  else if (!saved.length) {
+    if (writing.value?.coverTitle) applyWritingTitles()
+    if (writingBlueGold.value) {
+      applyCoverTemplate(draft.value, 'blueGold', projectTitle.value)
+      editor.value.covers = coverSizes.map((size, index) => ({ ...normalizeCover(draft.value, index), backgroundPrompt: writing.value?.[size.promptField] || blueGoldLayout(size.width).scene }))
+    } else if (writing.value?.coverTitle) {
+      if (writing.value.coverDesign) applyWritingDesign()
+      editor.value.covers = coverSizes.map((_, index) => normalizeCover(draft.value, index))
+    }
   }
   ready.value = true
   await nextTick(); paint()
@@ -225,6 +239,7 @@ function applyWritingTitles() {
 }
 function applyWritingDesign() {
   if (!writing.value?.coverDesign) return
+  if (isBlueGold.value) applyCoverTemplate(draft.value, 'spotlight', projectTitle.value)
   Object.assign(draft.value, writing.value.coverDesign)
   presetId.value = null
   message.value = '已应用 AI 推荐字号、主副标题配色、点缀色和蒙层。可继续调整，确认预览后保存或导出。'
@@ -266,10 +281,26 @@ function paint() {
       actualSizes.value.bounds = null
     } else {
       actualSizes.value = renderCover(canvas.value, draft.value, background.value)
+      if (isBlueGold.value && showGuides.value) {
+        const ctx = canvas.value.getContext('2d')!
+        const { width, height } = draft.value
+        const { left, top, bottom, focusX, focusY } = layout.value
+        ctx.lineWidth = 3
+        ctx.setLineDash([14, 10])
+        ctx.strokeStyle = '#87e9dc'
+        ctx.strokeRect(width * .08, height * .08, width * .84, height * .84)
+        ctx.strokeStyle = '#ffce74'
+        ctx.strokeRect(width * left / 100, height * top / 100, width * (1 - left / 50), height * (bottom - top) / 100)
+        ctx.setLineDash([])
+        ctx.strokeStyle = '#ffac84'
+        ctx.beginPath()
+        ctx.arc(width * focusX / 100, height * focusY / 100, Math.min(width, height) * .062, 0, Math.PI * 2)
+        ctx.stroke()
+      }
       positionInline()
     }
   }
-  catch (cause) { previewError.value = cause instanceof Error ? cause.message : String(cause) }
+  catch (cause) { actualSizes.value.bounds = null; previewError.value = cause instanceof Error ? cause.message : String(cause) }
   editor.value.covers.forEach((config, index) => {
     const target = previewCanvases[index]
     if (!target) return
@@ -298,6 +329,7 @@ function moveDrag(event: globalThis.PointerEvent) {
 function applyPreset(id: string | null) {
   const preset = presets.value.find(p => p.id === id)
   if (!preset) return
+  applyCoverTemplate(draft.value, preset.style.templateId, projectTitle.value)
   Object.assign(draft.value, preset.style, { subtitleColor: preset.style.subtitleColor ?? preset.style.textColor }); presetId.value = id
   fadePreview()
   message.value = `已应用「${preset.name}」，可继续为本书调整。`
@@ -314,15 +346,17 @@ const deletePreset = () => run(async () => {
 watch(() => editor.value.covers.map(config => config.backgroundAssetId), ids => {
   for (const id of new Set(ids)) if (id && !backgrounds.value[id]) void loadBackground(id)
 })
-watch(editor, paint, { deep: true, flush: 'post' })
+watch([editor, showGuides], paint, { deep: true, flush: 'post' })
 
 function applyTemplate(key: CoverConfig['templateId']) {
   endInline()
-  Object.assign(draft.value, coverTemplates[key].style, { templateId: key })
+  applyCoverTemplate(draft.value, key, projectTitle.value)
+  if (isBlueGold.value && (!description.value || description.value === defaultDescription.value)) description.value = suggestedPrompt.value || layout.value.scene
   presetId.value = null
   fadePreview()
 }
 function isTemplateApplied(key: CoverConfig['templateId']) {
+  if (key === 'blueGold') return isBlueGold.value
   return draft.value.templateId === key && Object.entries(coverTemplates[key].style).every(([field, value]) => draft.value[field as keyof CoverConfig] === value)
 }
 function changeSize(index: number) {
@@ -334,12 +368,27 @@ function changeSize(index: number) {
 }
 async function shareCover(backgroundOnly: boolean) {
   if (embeddedText.value) return
-  if (!await requestConfirmation(backgroundOnly ? '将当前背景和裁切应用到其他尺寸？其他尺寸的文字、排版和提示词保持不变。' : '将当前封面的文字、排版、背景、裁切和画面描述应用到其他尺寸？将替换其他尺寸的编辑，可继续分别调整；历史版本保留。')) return
-  const source = { ...draft.value }
-  editor.value.covers = editor.value.covers.map((config, index) => normalizeCover(backgroundOnly
-    ? { ...config, textMode: source.textMode, backgroundAssetId: source.backgroundAssetId, backgroundColor: source.backgroundColor, overlayOpacity: source.overlayOpacity, backgroundX: source.backgroundX, backgroundY: source.backgroundY, backgroundZoom: source.backgroundZoom }
-    : source, index))
-  message.value = backgroundOnly ? '全部尺寸已共用当前背景，仍可分别调整。' : '已应用到全部尺寸，仍可分别调整；导出时按各自尺寸裁切排版。'
+  const source = draft.value
+  const targets = editor.value.covers.filter(config => config !== source && config.textMode !== 'embedded')
+  if (!targets.length) { message.value = '其他尺寸已采用整图，请为这些尺寸单独生成。'; return }
+  const labels = targets.map(config => coverSizes[coverSizeIndex(config)]!.label.split(' · ')[0]).join('、')
+  const action = backgroundOnly ? '共用当前背景和裁切，保留各自的文字、排版和画面描述'
+    : isBlueGold.value ? '应用典藏蓝金版式、配色和文字，按比例调整字号，保留各自的背景、裁切和画面描述'
+      : '应用当前封面的文字、排版、背景、裁切和画面描述，替换原有编辑'
+  if (!await requestConfirmation('向 ' + labels + ' ' + action + '？已采用的整图和历史版本将保留。')) return
+  for (const config of targets) {
+    const index = coverSizeIndex(config)
+    if (backgroundOnly) {
+      const { backgroundAssetId, backgroundColor, overlayOpacity, backgroundX, backgroundY, backgroundZoom } = source
+      Object.assign(config, { backgroundAssetId, backgroundColor, overlayOpacity, backgroundX, backgroundY, backgroundZoom })
+    } else if (isBlueGold.value) {
+      const { backgroundAssetId, backgroundX, backgroundY, backgroundZoom, backgroundPrompt } = config
+      Object.assign(config, normalizeCover(source, index), { backgroundAssetId, backgroundX, backgroundY, backgroundZoom, backgroundPrompt })
+    } else {
+      editor.value.covers[index] = normalizeCover(source, index)
+    }
+  }
+  message.value = '已应用到 ' + labels + '，可按尺寸检查预览。'
 }
 async function switchVersion(id: string | null) {
   if (await canDiscard()) accept(versions.value.find(v => v.id === id) ?? null)
@@ -357,6 +406,7 @@ function selectBackground(id: string | null) {
 }
 function setEmbeddedText(checked: boolean) {
   endInline()
+  if (!checked && isBlueGold.value) { selectBackground(null); message.value = '已切回纯色排字，可选择无字背景。'; return }
   draft.value.textMode = checked ? 'embedded' : 'overlay'
   if (checked) { generationMode.value = 'complete'; activeTab.value = 'background' }
 }
@@ -364,19 +414,34 @@ const loadImageModels = () => run(async () => {
   imageModels.value = (await listProviders()).filter(p => p.isEnabled && p.modelKind === 'image')
   providerId.value = imageModels.value.find(p => p.id === providerId.value)?.id ?? imageModels.value.find(p => p.isDefault)?.id ?? imageModels.value[0]?.id ?? ''
 })
+const defaultDescription = computed(() => '为《' + bookTitle.value + '》设计简洁、有阅读氛围的封面背景，主体居中，四周留白。')
 function toggleAi() {
   useAi.value = !useAi.value
   if (useAi.value) {
-    if (!description.value) description.value = suggestedPrompt.value || `为《${bookTitle.value}》设计简洁、有阅读氛围的封面背景，主体居中，四周留白。`
+    if (!description.value) description.value = suggestedPrompt.value || (isBlueGold.value ? layout.value.scene : defaultDescription.value)
     void loadImageModels()
   }
 }
+const imageText = computed(() => {
+  if (generationMode.value !== 'complete') return undefined
+  const { title, subtitle, brand, bookLabel, footer } = draft.value
+  return { title, subtitle, brand, ...(isBlueGold.value ? { bookLabel, footer } : {}) }
+})
+watch([draft, generationMode], () => { promptPreview.value = '' }, { deep: true })
+const showPrompt = () => run(async () => {
+  const { width, height } = draft.value
+  promptPreview.value = await api.previewCoverPrompt({ projectId: props.id, chapterId: chapterId.value, providerId: providerId.value, width, height, description: description.value.trim(), layout: coverLayout(draft.value), coverText: imageText.value })
+})
 const generateBackground = () => run(async () => {
-  const { title, subtitle, brand, width, height } = draft.value
-  const coverText = generationMode.value === 'complete' ? { title, subtitle, brand } : undefined
+  const snapshot = { ...draft.value }
+  const { title, width, height } = snapshot
+  const coverText = imageText.value
+  if (coverText && isBlueGold.value) {
+    renderCover(globalThis.document.createElement('canvas'), { ...snapshot, textMode: 'overlay', backgroundAssetId: null }, null)
+  }
   if (coverText && !title.trim()) throw new Error('请填写要生成在图片上的主标题。')
   await autosave.flush()
-  await startBackgroundGeneration(props.id, bookTitle.value, providerId.value, description.value, width, height, chapterId.value, coverText)
+  await startBackgroundGeneration(props.id, bookTitle.value, providerId.value, description.value, width, height, chapterId.value, coverText, snapshot)
 })
 watch([ready, () => generation.value?.status], () => {
   const job = generation.value
@@ -393,7 +458,18 @@ const applyGeneratedImage = () => run(async () => {
   await loadBackground(asset.id)
   if (!backgrounds.value[asset.id]?.image) throw new Error('生成背景读取失败，请重试，当前封面保持不变。')
   const target = editor.value.covers.find(config => config.width === job.size!.width && config.height === job.size!.height)!
-  Object.assign(target, job.coverText, { textMode: job.coverText ? 'embedded' : 'overlay', backgroundAssetId: asset.id, backgroundX: 0.5, backgroundY: 0.5, backgroundZoom: 1 })
+  const snapshot = job.coverSnapshot
+  if (snapshot && (snapshot.templateId !== target.templateId || snapshot.backgroundAssetId !== target.backgroundAssetId ||
+    (job.coverText && JSON.stringify(snapshot) !== JSON.stringify(target)))) {
+    const action = job.coverText ? '采用整图会恢复请求时的版式和文字。' : '无字图片将采用当前文字和版式。'
+    if (!await requestConfirmation('请求后编辑内容已变化。' + action + '继续采用？')) return
+  }
+  const index = coverSizeIndex(target)
+  editor.value.covers[index] = {
+    ...(job.coverText && snapshot ? snapshot : target), ...job.coverText,
+    textMode: job.coverText ? 'embedded' : 'overlay', backgroundAssetId: asset.id,
+    backgroundX: 0.5, backgroundY: 0.5, backgroundZoom: 1,
+  }
   endInline()
   if (embeddedText.value) activeTab.value = 'background'
   await autosave.flush()
@@ -537,7 +613,14 @@ onMounted(async () => {
         当前封面保持原样，采用后只修改本次请求的尺寸。生成图片已保存在本书素材中。
         <template v-if="generation.coverText">
           请核对图片中的标题、副标题和品牌文字，确认无错字后采用。
+          <span class="block whitespace-pre-line">{{ [generation.coverText.brand, generation.coverText.bookLabel, generation.coverText.title, generation.coverText.subtitle, generation.coverText.footer].filter(Boolean).join(' / ') }}</span>
         </template>
+      </p>
+      <p
+        v-if="generation.coverSnapshot?.templateId === 'blueGold'"
+        class="muted"
+      >
+        典藏蓝金 · 请检查书名、标题和栏目区域的留白
       </p>
       <img
         v-if="backgrounds[generatedImage.id]?.image"
@@ -641,7 +724,7 @@ onMounted(async () => {
             :disabled="busy || embeddedText"
             @click="shareCover(false)"
           >
-            将当前封面应用到全部尺寸
+            {{ isBlueGold ? '应用版式与文字到三尺寸' : '将当前封面应用到全部尺寸' }}
           </Button>
         </div>
       </section>
@@ -721,6 +804,9 @@ onMounted(async () => {
                     v-model:title="draft.title"
                     v-model:subtitle="draft.subtitle"
                     v-model:brand="draft.brand"
+                    v-model:book-label="draft.bookLabel"
+                    v-model:footer="draft.footer"
+                    :blue-gold="isBlueGold"
                     id-prefix="cover"
                   />
                   <Collapsible
@@ -732,7 +818,7 @@ onMounted(async () => {
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                       <section aria-label="本书封面素材">
-                        <template v-if="writing?.coverTitle && writing.coverSubtitle">
+                        <template v-if="writing?.coverTitle">
                           <p>{{ writing.coverTitle }}</p><p class="muted">
                             {{ writing.coverSubtitle }}
                           </p><Button
@@ -779,7 +865,7 @@ onMounted(async () => {
                       :disabled="busy"
                       @click="applyWritingDesign"
                     >
-                      应用 AI 推荐排版
+                      {{ isBlueGold ? '退出典藏蓝金，应用 AI 推荐排版' : '应用 AI 推荐排版' }}
                     </Button>
                   </section>
                   <p
@@ -808,11 +894,18 @@ onMounted(async () => {
                       :disabled="busy"
                       @click="applyTemplate(key)"
                     >
-                      <span
-                        class="preset-accent"
-                        :style="{ backgroundColor: template.style.accentColor }"
+                      <BlueGoldPreview
+                        v-if="key === 'blueGold'"
+                        :width="1920"
                       />
-                      <strong>故事有引力</strong><span :style="{ color: template.style.subtitleColor }">一本书，一种新视角</span><b>{{ template.label }} · {{ template.description.split(' · ')[0] }}</b>
+                      <template v-else>
+                        <span
+                          class="preset-accent"
+                          :style="{ backgroundColor: template.style.accentColor }"
+                        />
+                        <strong>故事有引力</strong><span :style="{ color: template.style.subtitleColor }">一本书，一种新视角</span>
+                      </template>
+                      <b>{{ template.label }} · {{ template.description.split(' · ')[0] }}</b>
                     </Button>
                   </div>
                   <div class="typography-controls">
@@ -837,7 +930,7 @@ onMounted(async () => {
                           </SelectContent>
                         </Select>
                       </div>
-                      <div>
+                      <div v-if="!isBlueGold">
                         <label for="cover-align">对齐方式</label><Select
                           v-model="draft.align"
                           :disabled="busy"
@@ -862,7 +955,7 @@ onMounted(async () => {
                           id="cover-title-size"
                           v-model.number="draft.titleSize"
                           type="number"
-                          min="40"
+                          :min="isBlueGold ? Math.round(layout.titleSize * .67) : 40"
                           max="160"
                           required
                         />
@@ -872,7 +965,7 @@ onMounted(async () => {
                           id="cover-subtitle-size"
                           v-model.number="draft.subtitleSize"
                           type="number"
-                          min="24"
+                          :min="isBlueGold ? 30 : 24"
                           max="80"
                           required
                         />
@@ -905,7 +998,11 @@ onMounted(async () => {
                       更多排版设置与个人样式
                     </CollapsibleTrigger>
                     <CollapsibleContent>
-                      <label for="cover-position">文字位置</label><Select
+                      <label
+                        v-if="!isBlueGold"
+                        for="cover-position"
+                      >文字位置</label><Select
+                        v-if="!isBlueGold"
                         v-model="draft.position"
                         :disabled="busy"
                       >
@@ -1139,6 +1236,27 @@ onMounted(async () => {
                 <form @submit.prevent="generateBackground">
                   <fieldset :disabled="busy || !imageModels.length">
                     <div class="mb-4 space-y-2">
+                      <label class="flex items-center gap-2">
+                        <Checkbox
+                          :model-value="isBlueGold"
+                          aria-label="典藏蓝金构图"
+                          @update:model-value="applyTemplate($event === true ? 'blueGold' : 'spotlight')"
+                        />
+                        典藏蓝金构图
+                      </label>
+                      <p
+                        v-if="isBlueGold"
+                        class="muted"
+                      >
+                        {{ layout.scene }}横向 {{ layout.left }}%–{{ 100 - layout.left }}%、纵向 {{ layout.top }}%–{{ layout.bottom }}% 为文字区，顶底各留 18%。
+                        {{ generationMode === 'complete' ? '仅绘制下方非空文字，位置以版式为准。' : '仅生成无字背景，留白和配色优先于旧描述。' }}
+                      </p>
+                      <p
+                        v-if="isBlueGold && /主体居中|人物居中|正中央|亮黄底/.test(description)"
+                        class="notice"
+                      >
+                        画面描述与蓝金留白或配色有冲突，请核对实际提示词。
+                      </p>
                       <span class="text-sm font-medium">生成方式</span>
                       <div
                         class="ai-generation-modes grid grid-cols-2 gap-2"
@@ -1177,6 +1295,9 @@ onMounted(async () => {
                         v-model:title="draft.title"
                         v-model:subtitle="draft.subtitle"
                         v-model:brand="draft.brand"
+                        v-model:book-label="draft.bookLabel"
+                        v-model:footer="draft.footer"
+                        :blue-gold="isBlueGold"
                         id-prefix="cover-ai"
                       />
                       <p
@@ -1234,6 +1355,30 @@ onMounted(async () => {
                         required
                         :placeholder="suggestedPrompt || (generationMode === 'complete' ? '描述画面主题、风格与希望的文字视觉效果' : '描述画面主体、场景、氛围和文字留白区域')"
                       />
+                    </div>
+                    <div
+                      v-if="isBlueGold"
+                      class="my-3"
+                    >
+                      <Button
+                        type="button"
+                        variant="outline"
+                        @click="showPrompt"
+                      >
+                        查看实际生图提示词
+                      </Button>
+                      <Button
+                        v-if="promptPreview"
+                        type="button"
+                        variant="ghost"
+                        @click="copyText(promptPreview, '实际生图提示词')"
+                      >
+                        复制提示词
+                      </Button>
+                      <pre
+                        v-if="promptPreview"
+                        class="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-all text-xs"
+                      >{{ promptPreview }}</pre>
                     </div>
                     <p class="ai-usage">
                       按 <strong>{{ currentSize.label }}</strong> {{ generationMode === 'complete' ? '生成完整封面，文字直接融入图片。采用前请核对中文是否准确；修改图片内的文字需要重新生成。' : '请求无文字背景，中文由本地排版。' }}
@@ -1293,7 +1438,7 @@ onMounted(async () => {
                   v-if="!suggestedPrompt"
                   class="muted"
                 >
-                  该尺寸暂无提示词，可在 <RouterLink :to="{ path: `/projects/${id}/writing`, query: { ...chapterQuery(chapterId), tab: 'cover' } }">
+                  该尺寸暂无提示词，可在 <RouterLink :to="{ path: `/projects/${id}/writing`, query: { ...chapterQuery(chapterId), tab: 'cover', ...(isBlueGold ? { coverLayout: 'blueGold' } : {}) } }">
                     内容创作的按项调整
                   </RouterLink> 中单独生成，或自行填写画面描述。
                 </p>
@@ -1328,7 +1473,14 @@ onMounted(async () => {
                 class="status-dot"
                 aria-hidden="true"
               /> 封面展示台
-            </h2><span class="preview-dimensions">{{ draft.width }} × {{ draft.height }}</span>
+            </h2>
+            <label
+              v-if="isBlueGold"
+              class="flex items-center gap-2"
+            >
+              <Checkbox v-model="showGuides" />显示安全区
+            </label>
+            <span class="preview-dimensions">{{ draft.width }} × {{ draft.height }}</span>
           </div>
           <p
             v-if="backgroundLoading"
@@ -1337,6 +1489,25 @@ onMounted(async () => {
           >
             正在读取背景图…
           </p><OperationFeedback :error="backgroundError || previewError" />
+          <details
+            v-if="isBlueGold && background && !embeddedText"
+            class="mb-3"
+          >
+            <summary class="cursor-pointer text-sm">
+              查看无字原图
+            </summary>
+            <img
+              :src="background.src"
+              class="mx-auto mt-2 max-h-64 max-w-full"
+              alt="当前无字原图"
+            >
+          </details>
+          <p
+            v-if="showGuides && isBlueGold"
+            class="muted mb-2"
+          >
+            青框为边距，金框为文字区，橙圈为建议焦点。仅预览显示。
+          </p>
           <div class="canvas-stage">
             <canvas
               ref="canvas"

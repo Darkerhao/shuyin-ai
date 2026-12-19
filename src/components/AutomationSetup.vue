@@ -6,7 +6,8 @@ import { douyinCollectionOptions, saveDouyinCollectionOptions } from '../service
 import { automationRuns, automationConsent, automationAccount, startAutomation, refreshAutomation, prepareAccount, confirmAccount, type AutomationAccount } from '../services/automation'
 import type { ModelProvider } from '../types/ai'
 import type { AudioSourceInput } from '../types/audio'
-import { coverTemplates, type CoverConfig } from '../types/cover'
+import BlueGoldPreview from './BlueGoldPreview.vue'
+import { blueGold, coverTemplates, type CoverConfig } from '../types/cover'
 import { emptyStaticConfig, videoThemes, videoThemeLabel, type BackgroundMusic, type VideoMode } from '../types/video'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -51,6 +52,17 @@ async function refreshMusicAssets() {
 const videoSubtitle = ref(emptyStaticConfig().subtitle)
 const coverTextMode = ref<CoverConfig['textMode']>('overlay')
 const coverTemplateId = ref<CoverConfig['templateId'] | 'ai'>('ai')
+const coverFooter = ref(blueGold.footer)
+const coverFooterError = ref('')
+const selectedFooter = computed(() => activeRun.value ? activeRun.value.input.selection.coverFooter ?? blueGold.footer : coverFooter.value)
+const coverSettings = computed(() => ({
+  coverTextMode: coverTextMode.value,
+  coverTemplateId: coverTemplateId.value === 'ai' ? null : coverTemplateId.value,
+  ...(coverTemplateId.value === 'blueGold' ? { coverFooter: coverFooter.value.trim() } : {}),
+}))
+watch(coverTextMode, mode => {
+  if (mode === 'embedded' && coverTemplateId.value !== 'blueGold') coverTemplateId.value = 'ai'
+}, { flush: 'sync' })
 const selectedCoverTemplate = computed(() => activeRun.value ? activeRun.value.input.selection.coverTemplateId ?? 'ai' : coverTemplateId.value)
 const account = ref<AutomationAccount | null>(automationAccount.value ? { ...automationAccount.value } : null)
 const accountReady = computed(() => !!queueAccount.value || !!account.value && !!automationAccount.value
@@ -83,8 +95,7 @@ const textModels = computed(() => providers.value.filter(provider => provider.mo
 const imageModels = computed(() => providers.value.filter(provider => provider.modelKind === 'image' && provider.isEnabled))
 const presetSettings = computed<AutomationPresetSettings>(() => ({
   textProviderId: textProvider.value, imageProviderId: imageProvider.value,
-  videoMode: videoMode.value, theme: theme.value, coverTextMode: coverTextMode.value,
-  coverTemplateId: coverTemplateId.value === 'ai' ? null : coverTemplateId.value,
+  videoMode: videoMode.value, theme: theme.value, ...coverSettings.value,
   videoSubtitle: { ...videoSubtitle.value }, musicVolume: backgroundMusic.value?.volume ?? musicVolume.value,
   collectionName: collectionName.value?.trim() ?? null,
   allowDownload: allowDownload.value,
@@ -95,7 +106,9 @@ function applyPreset(settings: AutomationPresetSettings) {
   imageProvider.value = imageModels.value.some(model => model.id === settings.imageProviderId) ? settings.imageProviderId : ''
   presetWarning.value = !textProvider.value || !imageProvider.value ? '此配置中的模型已删除或停用，请重新选择模型。' : ''
   videoMode.value = settings.videoMode; theme.value = settings.theme
-  coverTextMode.value = settings.coverTextMode; coverTemplateId.value = settings.coverTemplateId ?? 'ai'
+  coverTextMode.value = settings.coverTextMode
+  coverTemplateId.value = settings.coverTemplateId ?? 'ai'
+  coverFooter.value = settings.coverFooter ?? blueGold.footer
   videoSubtitle.value = { ...settings.videoSubtitle }; collectionName.value = settings.collectionName
   musicVolume.value = settings.musicVolume
   allowDownload.value = settings.allowDownload ?? false
@@ -173,11 +186,11 @@ async function acceptAccount() {
   finally { busy.value = false }
 }
 async function start() {
-  if (busy.value || presetBusy.value || preferenceBusy.value || musicBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !!scheduleError.value || !isDesktop()) return
+  if ((coverTemplateId.value === 'blueGold' && coverFooterError.value) || busy.value || presetBusy.value || preferenceBusy.value || musicBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !!scheduleError.value || !isDesktop()) return
   busy.value = true; error.value = ''
   try {
     const source = await props.saveSource()
-    await startAutomation({ ...source, ...(backgroundMusic.value ? { backgroundMusic: { ...backgroundMusic.value } } : {}), textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), coverTextMode: coverTextMode.value, coverTemplateId: coverTextMode.value === 'overlay' && coverTemplateId.value !== 'ai' ? coverTemplateId.value : null, collectionName: collectionName.value?.trim() ?? null, allowDownload: allowDownload.value, publishMode: publishMode.value, scheduledAt: publishMode.value === 'scheduled' ? scheduledAt.value : null, scheduleFromRunId: willQueue.value ? unfinishedRuns.value.at(-1)?.id ?? null : null })
+    await startAutomation({ ...source, ...(backgroundMusic.value ? { backgroundMusic: { ...backgroundMusic.value } } : {}), textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), ...coverSettings.value, collectionName: collectionName.value?.trim() ?? null, allowDownload: allowDownload.value, publishMode: publishMode.value, scheduledAt: publishMode.value === 'scheduled' ? scheduledAt.value : null, scheduleFromRunId: willQueue.value ? unfinishedRuns.value.at(-1)?.id ?? null : null })
     requestKey.value = globalThis.crypto.randomUUID()
     await refreshAutomation()
   } catch (cause) { error.value = String(cause) }
@@ -337,45 +350,88 @@ async function start() {
           {{ selectedCoverTextMode === 'embedded' ? '音频生成期间提前生成完整封面，校核文字与画面后自动采用并导出，不再叠字。AI 中文可能有误，发布前请检查三张封面。' : '音频生成期间提前生成无字背景，校核后由本地排版叠加最终标题、副标题和品牌文字。' }}
         </p>
       </div>
-      <div
-        v-if="selectedCoverTextMode === 'overlay'"
-        class="grid gap-2 sm:col-span-2"
-      >
+      <div class="grid gap-2 sm:col-span-2">
         <label
-          for="automation-cover-template"
-          class="m-0"
-        >封面排版样式</label>
-        <Select
-          v-model="coverTemplateId"
-          :disabled="busy || presetBusy || active"
+          v-if="selectedCoverTextMode === 'embedded'"
+          class="flex items-center gap-2"
         >
-          <SelectTrigger
-            id="automation-cover-template"
-            aria-describedby="automation-cover-template-hint"
+          <Checkbox
+            :model-value="selectedCoverTemplate === 'blueGold'"
+            :disabled="busy || presetBusy || active"
+            aria-label="整图使用典藏蓝金"
+            @update:model-value="coverTemplateId = $event === true ? 'blueGold' : 'ai'"
+          />
+          典藏蓝金 · {{ selectedCoverTemplate === 'blueGold' ? '书名独立，按版式绘制整图' : '当前为自由设计' }}
+        </label>
+        <template v-else>
+          <label
+            for="automation-cover-template"
+            class="m-0"
+          >封面排版样式</label>
+          <Select
+            v-model="coverTemplateId"
+            :disabled="busy || presetBusy || active"
           >
-            <SelectValue>{{ selectedCoverTemplate === 'ai' ? 'AI 推荐排版' : coverTemplates[selectedCoverTemplate].label }}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ai">
-              AI 推荐排版
-            </SelectItem>
-            <SelectItem
-              v-for="(item, id) in coverTemplates"
-              :key="id"
-              :value="id"
+            <SelectTrigger
+              id="automation-cover-template"
+              aria-describedby="automation-cover-template-hint"
             >
-              {{ item.label }} · {{ item.description }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <p
-          id="automation-cover-template-hint"
-          class="text-xs text-muted-foreground"
-        >
-          {{ selectedCoverTemplate === 'ai' ? '根据本次内容采用 AI 推荐的字号与配色。' : '三张封面统一使用所选样式的字体、字号、配色和对齐方式，AI 推荐不会覆盖。' }}
-        </p>
+              <SelectValue>{{ selectedCoverTemplate === 'ai' ? 'AI 推荐排版' : coverTemplates[selectedCoverTemplate].label }}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ai">
+                AI 推荐排版
+              </SelectItem>
+              <SelectItem
+                v-for="(item, id) in coverTemplates"
+                :key="id"
+                :value="id"
+              >
+                {{ item.label }} · {{ item.description }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <p
+            id="automation-cover-template-hint"
+            class="text-xs text-muted-foreground"
+          >
+            {{ selectedCoverTemplate === 'ai' ? '根据本次内容采用 AI 推荐的字号与配色。' : '三张封面使用所选版式，按比例适配字号和构图。' }}
+          </p>
+        </template>
         <div
-          v-if="selectedCoverTemplate !== 'ai'"
+          v-if="selectedCoverTemplate === 'blueGold'"
+          class="grid gap-3 sm:grid-cols-2"
+          aria-label="封面排版样式示意"
+        >
+          <div>
+            <label for="automation-cover-footer">典藏蓝金 · 栏目文案</label>
+            <Input
+              id="automation-cover-footer"
+              :model-value="selectedFooter"
+              :disabled="busy || presetBusy || active"
+              maxlength="60"
+              placeholder="留空隐藏页脚和横线"
+              @update:model-value="coverFooter = String($event)"
+            />
+            <p
+              v-if="coverFooterError"
+              role="alert"
+              class="mt-2 text-sm text-destructive"
+            >
+              {{ coverFooterError }}
+            </p>
+            <p class="mt-2 text-xs text-muted-foreground">
+              右上显示书名，副标题显示本期主题和已有章节编号。三张图按各自比例留白。
+            </p>
+          </div>
+          <BlueGoldPreview
+            :width="1080"
+            :footer="selectedFooter"
+            @layout-error="coverFooterError = $event"
+          />
+        </div>
+        <div
+          v-else-if="selectedCoverTemplate !== 'ai'"
           class="rounded-lg border p-4"
           :style="{ backgroundColor: coverTemplates[selectedCoverTemplate].style.backgroundColor, color: coverTemplates[selectedCoverTemplate].style.textColor, textAlign: coverTemplates[selectedCoverTemplate].style.align, fontFamily: coverTemplates[selectedCoverTemplate].style.fontFamily === 'serif' ? 'serif' : 'sans-serif' }"
           aria-label="封面排版样式示意"
@@ -402,13 +458,34 @@ async function start() {
       <h3 class="text-sm font-semibold">
         字幕设置
       </h3>
+      <div
+        v-if="selectedCoverTextMode === 'embedded'"
+        class="flex flex-wrap items-center gap-2 text-sm"
+      >
+        <span>封面文字将贯穿视频，{{ selectedVideoSubtitle.position === 'center' ? '居中字幕容易遮住主标题' : '靠下字幕可能压住页脚' }}。</span>
+        <Button
+          v-if="!active"
+          type="button"
+          variant="outline"
+          :disabled="busy || presetBusy"
+          @click="coverTextMode = 'overlay'"
+        >
+          切换为背景 + 本地排字
+        </Button>
+      </div>
       <VideoSubtitleSettings
         :model-value="selectedVideoSubtitle"
         :disabled="busy || presetBusy || active"
         prefix="automation-subtitle"
         placeholder="背景将在自动制作中生成，此处预览字幕样式"
         @update:model-value="videoSubtitle = $event"
-      />
+      >
+        <BlueGoldPreview
+          v-if="selectedCoverTemplate === 'blueGold' && selectedCoverTextMode === 'embedded'"
+          :width="1920"
+          :footer="selectedFooter"
+        />
+      </VideoSubtitleSettings>
     </div>
     <VideoMusicSettings
       v-if="projectId"
@@ -670,7 +747,7 @@ async function start() {
     </p>
     <Button
       class="justify-self-start"
-      :disabled="busy || presetBusy || preferenceBusy || musicBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !subtitleValid || !imageProvider || !isDesktop()"
+      :disabled="(selectedCoverTemplate === 'blueGold' && !!coverFooterError) || busy || presetBusy || preferenceBusy || musicBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !subtitleValid || !imageProvider || !isDesktop()"
       @click="start"
     >
       {{ busy ? '正在准备…' : willQueue ? '加入自动制作队列' : '自动制作并准备发布' }}

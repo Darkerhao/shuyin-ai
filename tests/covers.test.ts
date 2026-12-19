@@ -16,7 +16,7 @@ import * as renderer from '../src/services/coverRenderer'
 import { coverTemplates, coverWorkspace, newCover, type CoverVersion } from '../src/types/cover'
 import { emptyProject } from '../src/types/project'
 
-vi.mock('../src/services/covers', () => ({ listCovers: vi.fn(), saveCover: vi.fn(), readBackground: vi.fn(), readCoverExport: vi.fn(), chooseBackground: vi.fn(), startCoverGeneration: vi.fn(), executeCoverGeneration: vi.fn(), listPresets: vi.fn(), savePreset: vi.fn(), deletePreset: vi.fn() }))
+vi.mock('../src/services/covers', () => ({ listCovers: vi.fn(), saveCover: vi.fn(), readBackground: vi.fn(), readCoverExport: vi.fn(), chooseBackground: vi.fn(), previewCoverPrompt: vi.fn(), startCoverGeneration: vi.fn(), executeCoverGeneration: vi.fn(), listPresets: vi.fn(), savePreset: vi.fn(), deletePreset: vi.fn() }))
 vi.mock('../src/services/ai', () => ({ listProviders: vi.fn(), listVersions: vi.fn(), cancelGeneration: vi.fn() }))
 vi.mock('../src/services/projects', () => ({ isDesktop: vi.fn(), getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), listAssets: vi.fn(), linkAsset: vi.fn(), openProjectDirectory: vi.fn() }))
 vi.mock('../src/services/coverRenderer', () => ({ coverFonts: { sans: 'sans-serif', serif: 'serif' }, backgroundRect: vi.fn(), renderCover: vi.fn(), coverPng: vi.fn(), decodeBackground: vi.fn() }))
@@ -260,7 +260,8 @@ describe('M3 cover workflow', () => {
     await card.trigger('click')
     expect(card.attributes('aria-pressed')).toBe('true')
     await wrapper.get('#cover-edit-form').trigger('submit'); await flushPromises()
-    expect(api.saveCover).toHaveBeenCalledWith('p1', { ...initial.config, ...template.style, templateId: key }, null, null)
+    const labels = key === 'blueGold' ? { bookLabel: '测试书', footer: '深度解读', layoutVersion: 1, backgroundPrompt: '主体落在右下方，前景向左展开，亮部低于标题区。' } : {}
+    expect(api.saveCover).toHaveBeenCalledWith('p1', { ...initial.config, ...template.style, templateId: key, ...labels }, null, null)
   })
   it.each(['version', 'draft', 'preset'])('keeps the original text color for legacy %s data', async source => {
     const config = { ...initial.config, textColor: '#abcdef' }
@@ -393,6 +394,22 @@ describe('M3 cover workflow', () => {
     await button(result.wrapper, '使用 AI 生成封面').trigger('click'); await flushPromises()
     return result
   }
+  it.each(['background', 'complete'])('sends blue gold layout for %s and includes lettering only on complete covers', async mode => {
+    const { wrapper } = await aiCover()
+    await wrapper.get('[aria-label="典藏蓝金构图"]').trigger('click')
+    if (mode === 'complete') await button(wrapper, 'AI 整图封面').trigger('click')
+    await wrapper.get('#cover-description').setValue('4:3 门前的松树')
+    vi.mocked(api.previewCoverPrompt).mockResolvedValue('最终构图预览')
+    await button(wrapper, '查看实际生图提示词').trigger('click'); await flushPromises()
+    expect(wrapper.text()).toContain('最终构图预览')
+    expect(api.startCoverGeneration).not.toHaveBeenCalled()
+    await wrapper.get('section[aria-label="可选 AI 背景"] form').trigger('submit'); await flushPromises()
+    const text = mode === 'complete' ? expect.objectContaining({ bookLabel: '测试书', footer: '深度解读', title: '最初的封面' }) : undefined
+    expect(api.startCoverGeneration).toHaveBeenCalledWith('p1', 'image', '4:3 门前的松树', 1440, 1080, null, text, expect.objectContaining({ version: 1, backgroundColor: '#18293b' }))
+    await button(wrapper, '采用到该尺寸').trigger('click'); await flushPromises()
+    await button(wrapper, '保存全部配置').trigger('click'); await flushPromises()
+    expect(api.saveCover).toHaveBeenCalledWith('p1', expect.objectContaining({ templateId: 'blueGold', bookLabel: '测试书', textMode: mode === 'complete' ? 'embedded' : 'overlay' }), null, null)
+  })
   it('generates a 16:9 background independently and recovers all size-specific edits', async () => {
     const { wrapper, router } = await aiCover()
     await wrapper.get('#cover-description').setValue('横版独立描述')
@@ -428,6 +445,8 @@ describe('M3 cover workflow', () => {
     expect(wrapper.text()).toContain('请核对图片中的标题')
     await wrapper.get('#cover-ai-title').setValue('采用前又改了输入')
     await button(wrapper, '采用到该尺寸').trigger('click'); await flushPromises()
+    expect(dialog().text()).toContain('请求后编辑内容已变化')
+    await answerConfirmation(true)
     expect(wrapper.get('#cover-ai-title').element).toHaveProperty('value', '一眼读懂故事')
     expect(wrapper.find('.background-adjustments').exists()).toBe(false)
     expect(wrapper.find('.cover-mask').exists()).toBe(false)
@@ -653,8 +672,9 @@ describe('M3 cover workflow', () => {
   it('saves and restores a 16:9 draft without converting its size or changing its content', async () => {
     const { wrapper } = await render()
     await chooseSelect(wrapper, '#cover-size', '横版 16:9 · 1920 × 1080')
-    expect(renderer.renderCover).toHaveBeenLastCalledWith(expect.anything(), { ...initial.config, width: 1920, height: 1080 }, null)
-    expect(wrapper.get('canvas').attributes('style')).toContain('1920 / 1080')
+    const mainCanvas = wrapper.get('canvas[aria-label="当前封面画布"]')
+    expect(renderer.renderCover).toHaveBeenCalledWith(mainCanvas.element, { ...initial.config, width: 1920, height: 1080 }, null)
+    expect(mainCanvas.attributes('style')).toContain('1920 / 1080')
     await wrapper.get('#cover-edit-form').trigger('submit'); await flushPromises()
     expect(api.saveCover).toHaveBeenCalledTimes(3)
     expect(api.saveCover).toHaveBeenCalledWith('p1', { ...initial.config, width: 1920, height: 1080 }, null, null)

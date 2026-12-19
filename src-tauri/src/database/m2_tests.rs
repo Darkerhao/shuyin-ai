@@ -158,6 +158,7 @@ fn manual(project_id: &str, s: &str) -> SaveWritingInput {
 }
 fn generation(project_id: &str, provider_id: &str) -> GenerationInput {
     GenerationInput {
+        cover_template_id: None,
         chapter_id: None,
         source_snapshot: None,
 
@@ -762,6 +763,39 @@ fn versions_are_append_only_validated_and_persist_after_restart() {
     assert_eq!(all[0].version_no, 2);
 }
 #[test]
+fn blue_gold_cover_writing_and_revision_use_the_same_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("writing.sqlite3"));
+    let p = project(&db);
+    let provider = db
+        .save_provider(None, model(), None, &Vault::default())
+        .unwrap()
+        .provider;
+    let mut input = generation(&p.id, &provider.id);
+    input.cover_template_id = Some(covers::BLUE_GOLD.into());
+    let task = db.start_generation(input.clone()).unwrap();
+    let request = db.prepare_generation(&task).unwrap();
+    assert_eq!(request.input.prompt().0, "publishing-v17");
+    assert!(request.input.prompt().1.contains("不重复书名"));
+    let saved = db
+        .finish_generation(&task, &request.input, publishing(), "test")
+        .unwrap();
+    input.revision = Some(
+        serde_json::from_value(
+            serde_json::json!({"basedOn":saved.id,"fields":["coverSubtitle"],"instruction":""}),
+        )
+        .unwrap(),
+    );
+    let task = db.start_generation(input).unwrap();
+    let revision = db.prepare_generation(&task).unwrap();
+    assert_eq!(revision.input.prompt().0, "publishing-revision-v15");
+    for user in [request.user, revision.user] {
+        let json: serde_json::Value = serde_json::from_str(&user).unwrap();
+        assert_eq!(json["coverLayout"]["layouts"].as_array().unwrap().len(), 3);
+    }
+}
+
+#[test]
 fn task_success_is_atomic_and_cancelled_or_invalid_results_never_create_versions() {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::open(dir.path().join("data.sqlite3"));
@@ -999,6 +1033,7 @@ fn v3_upgrade_preserves_old_versions_task_links_and_backup_and_allows_title_only
     );
     let new = db
         .start_generation(GenerationInput {
+            cover_template_id: None,
             chapter_id: None,
             source_snapshot: None,
 
@@ -1011,6 +1046,7 @@ fn v3_upgrade_preserves_old_versions_task_links_and_backup_and_allows_title_only
     db.finish_generation(
         &new,
         &GenerationInput {
+            cover_template_id: None,
             chapter_id: None,
             source_snapshot: None,
 

@@ -1,7 +1,7 @@
 use super::{
     ai,
-    covers::{CoverConfig, CoverTextMode},
-    image_generation::{CoverText, ImageGenerationInput},
+    covers::{blue_gold, CoverConfig, CoverTextMode, BLUE_GOLD},
+    image_generation::{BlueGoldLayout, CoverText, ImageGenerationInput},
     projects::{get, new_id, NOW},
     publishing::PublishInput,
     Database,
@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-pub const CONTENT_CHECK_PROMPT: &str = crate::ai::content_check::VERSION;
 const COVER_BRAND: &str = "甲子 · 读书";
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -36,6 +35,8 @@ pub struct StartAutomationInput {
     pub cover_text_mode: CoverTextMode,
     #[serde(default)]
     pub cover_template_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_footer: Option<String>,
     #[serde(default)]
     pub detailed_ink: bool,
     #[serde(default)]
@@ -63,6 +64,8 @@ fn classic_theme() -> String {
 pub struct FrozenInput {
     #[serde(default)]
     pub workflow_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_layout_version: Option<u32>,
     pub selection: StartAutomationInput,
     pub title: String,
     pub author: String,
@@ -187,7 +190,28 @@ impl AutomationRun {
         }
     }
 
+    pub fn content_check_prompt(&self) -> (&'static str, &'static str) {
+        if self.input.cover_layout_version.is_some() {
+            (
+                ai::BLUE_GOLD_CHECK,
+                include_str!("../../../prompts/content-check-v8.md"),
+            )
+        } else {
+            (
+                crate::ai::content_check::VERSION,
+                crate::ai::content_check::PROMPT,
+            )
+        }
+    }
+
     pub fn require_current_workflow(&self) -> Result<(), String> {
+        if self
+            .input
+            .cover_layout_version
+            .is_some_and(|v| blue_gold()["version"] != v)
+        {
+            return Err("封面版式版本已变化，请核对已有成果。".into());
+        }
         if self.input.workflow_version != 2 {
             return Err("此任务使用旧版制作顺序，已有成果已保留。请在原音频、视频或发布详情继续处理，或停止旧流程后重新制作。".into());
         }
@@ -277,7 +301,13 @@ impl CoverStep {
         else {
             return Err("文案类型无效。".into());
         };
+        let layout = run
+            .input
+            .cover_layout_version
+            .map(|_| BlueGoldLayout::from_run(run, self.width))
+            .transpose()?;
         Ok(ImageGenerationInput {
+            layout,
             project_id: run.project_id.clone(),
             chapter_id: run.chapter_id.clone(),
             provider_id: run.input.selection.image_provider_id.clone(),
@@ -286,6 +316,11 @@ impl CoverStep {
             height: self.height,
             cover_text: (run.input.selection.cover_text_mode == CoverTextMode::Embedded).then(
                 || CoverText {
+                    book_label: run
+                        .input
+                        .cover_layout_version
+                        .map(|_| run.input.title.clone()),
+                    footer: run.input.selection.cover_footer.clone(),
                     title: cover_title.clone(),
                     subtitle: cover_subtitle.clone(),
                     brand: COVER_BRAND.into(),
@@ -489,13 +524,20 @@ impl Database {
         })
     }
 
-    pub fn fail_automation_cover(&self, id: &str, run_id: i64, stage: &str) -> Result<(), String> {
+    pub fn fail_automation_cover(
+        &self,
+        id: &str,
+        run_id: i64,
+        stage: &str,
+        layout_error: Option<&str>,
+    ) -> Result<(), String> {
         if !cover_step(stage).is_some_and(|step| step.cover_stage == stage) {
             return Err("封面阶段无效。".into());
         }
         self.with_connection(|connection| {
             let column = cover_step(stage).ok_or("封面阶段无效。")?.cover_slot.column();
-            connection.execute(&format!("UPDATE automation_runs SET status='waiting_user',error='封面排版或导出失败，请检查图片和字体后继续；已生成背景保留，不会重复收费。',updated_at={NOW} WHERE id=?1 AND run_id=?2 AND stage=?3 AND status='running' AND {column} IS NULL"),params![id,run_id,stage]).map_err(|e|e.to_string())?;
+            let message = layout_error.filter(|s| s.chars().count() <= 100).unwrap_or("封面排版或导出失败，请检查图片和字体后继续。已生成背景保留。");
+            connection.execute(&format!("UPDATE automation_runs SET status='waiting_user',error=?4,updated_at={NOW} WHERE id=?1 AND run_id=?2 AND stage=?3 AND status='running' AND {column} IS NULL"),params![id,run_id,stage,message]).map_err(|e|e.to_string())?;
             Ok(())
         })
     }
@@ -668,11 +710,29 @@ impl Database {
             return Err("立即发布不能同时设置定时时间。".into());
         }
         if let Some(template) = &input.cover_template_id {
-            if input.cover_text_mode != CoverTextMode::Overlay {
-                return Err("封面排版样式仅适用于 AI 背景 + 本地排字。".into());
+            if input.cover_text_mode == CoverTextMode::Embedded
+                && (template != BLUE_GOLD || blue_gold()["embedded"] != true)
+            {
+                return Err("AI 整图封面支持自由设计或典藏蓝金。".into());
             }
             super::covers::template_style(template)?;
         }
+        let cover_layout_version = if input.cover_template_id.as_deref() == Some(BLUE_GOLD) {
+            super::covers::validate_labels(None, input.cover_footer.as_deref())?;
+            input.cover_footer.get_or_insert_with(|| {
+                blue_gold()["footer"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            });
+            Some(
+                serde_json::from_value(blue_gold()["version"].clone())
+                    .map_err(|e| e.to_string())?,
+            )
+        } else {
+            input.cover_footer = None;
+            None
+        };
         if !matches!(input.video_mode.as_str(), "animation" | "static") {
             return Err("请选择动画视频或背景图文视频。".into());
         }
@@ -741,7 +801,7 @@ impl Database {
             let chapter_id=chapter_source.as_ref().map(|source|source.chapter_id.clone());
             let id=new_id(&transaction)?;
             let frozen=FrozenInput {
-                workflow_version:2,title:book.input.title,author:book.input.author,
+                cover_layout_version,workflow_version:2,title:book.input.title,author:book.input.author,
                 description:if chapter_id.is_some() {String::new()} else {book.input.description},
                 source_notes:if chapter_id.is_some() {String::new()} else {book.input.source_notes},
                 source_sha256,text_provider:text.input,image_provider:image.input,image_model_retry:enabled_retry(),model_retry:ModelRetry {enabled:true,..Default::default()},selection:input.clone(),account,chapter_source,
@@ -912,11 +972,7 @@ impl Database {
                 serde_json::from_str(&json).map_err(|e| e.to_string())?;
             // A fallback model must not invalidate successful images from the earlier model.
             expected.provider_id.clone_from(&actual.provider_id);
-            let prompt = if expected.cover_text.is_some() {
-                super::image_generation::COMPLETE_PROMPT_VERSION
-            } else {
-                crate::ai::images::PROMPT_VERSION
-            };
+            let prompt = expected.cover_prompt_version();
             Ok(expected == actual && version == prompt)
         })
     }
@@ -988,6 +1044,7 @@ impl Database {
         }
         self.start_bound_generation(
             ai::GenerationInput {
+                cover_template_id: run.input.cover_layout_version.map(|_| BLUE_GOLD.into()),
                 chapter_id: run.chapter_id.clone(),
                 source_snapshot: run.input.chapter_source.clone(),
 
@@ -1007,9 +1064,10 @@ impl Database {
             let (video, version) = content_video(&tx,&current)?;
             let transcript = crate::video::to_srt(&video.plan.cues);
             if transcript.chars().count() > 80_000 { return Err("完整字幕超过8万字，已保留原稿和音频，请处理后再继续。".into()); }
-            let user = serde_json::json!({"bookTitle":run.input.title,"author":run.input.author,"chapterSource":run.input.chapter_source,"sourceVersionId":version.id,"currentContent":version.content,"audioJobId":current.audio_job_id,"audioAssetId":video.audio_asset_id,"videoJobId":video.id,"transcript":transcript,"transcriptSha256":content_digest(&video.plan)?});
+            let mut user = serde_json::json!({"bookTitle":run.input.title,"author":run.input.author,"chapterSource":run.input.chapter_source,"sourceVersionId":version.id,"currentContent":version.content,"audioJobId":current.audio_job_id,"audioAssetId":video.audio_asset_id,"videoJobId":video.id,"transcript":transcript,"transcriptSha256":content_digest(&video.plan)?});
+            if current.input.cover_layout_version.is_some() { user["coverLayout"] = blue_gold().clone(); }
             let id = new_id(&tx)?;
-            tx.execute(&format!("INSERT INTO ai_tasks(id,project_id,kind,provider_id,model_name,prompt_version,status,input_json,created_at,chapter_id) VALUES(?1,?2,'content_check',?3,?4,?5,'pending',?6,{NOW},?7)"),params![id,run.project_id,run.input.selection.text_provider_id,run.input.text_provider.model_name,CONTENT_CHECK_PROMPT,user.to_string(),run.chapter_id]).map_err(|e|e.to_string())?;
+            tx.execute(&format!("INSERT INTO ai_tasks(id,project_id,kind,provider_id,model_name,prompt_version,status,input_json,created_at,chapter_id) VALUES(?1,?2,'content_check',?3,?4,?5,'pending',?6,{NOW},?7)"),params![id,run.project_id,run.input.selection.text_provider_id,run.input.text_provider.model_name,current.content_check_prompt().0,user.to_string(),run.chapter_id]).map_err(|e|e.to_string())?;
             bind(&tx,&run.binding(Slot::ContentCheck),&run.project_id,&id)?;
             tx.commit().map_err(|e|e.to_string())?;
             Ok(id)
@@ -1082,7 +1140,7 @@ impl Database {
             if run.status!="running" { return Err("自动流程已暂停，校核尚未发送。".into()); }
             verify_content(c,&run)?;
             let input=c.query_row("SELECT input_json FROM ai_tasks WHERE id=?1 AND kind='content_check' AND status='pending'",[id],|row|row.get(0)).map_err(|_|"内容校核已执行，不能重复请求。")?;
-            c.execute("UPDATE ai_tasks SET status='running',prompt_version=?2 WHERE id=?1",params![id,CONTENT_CHECK_PROMPT]).map_err(|e|e.to_string())?;
+            c.execute("UPDATE ai_tasks SET status='running',prompt_version=?2 WHERE id=?1",params![id,run.content_check_prompt().0]).map_err(|e|e.to_string())?;
             Ok(input)
         })
     }
@@ -1096,10 +1154,11 @@ impl Database {
             let input:serde_json::Value=serde_json::from_str(&input).map_err(|e|e.to_string())?;
             let base=ai::version(&tx,input["sourceVersionId"].as_str().ok_or("缺少创作版本。")?)?;
             let content=crate::ai::content_check::apply(raw,&base.content,&run.input.title)?;
+            let prompt_version = run.content_check_prompt().0;
             let version = if content == base.content { base.id } else {
                 ai::append(&tx,&ai::SaveWritingInput {
         chapter_id: run.chapter_id.clone(),
- project_id:run.project_id,kind:"publishing".into(),content,based_on:Some(base.id),is_confirmed:false },"ai",&model,CONTENT_CHECK_PROMPT, None)?.id
+ project_id:run.project_id,kind:"publishing".into(),content,based_on:Some(base.id),is_confirmed:false },"ai",&model,prompt_version, None)?.id
             };
             tx.execute(&format!("UPDATE ai_tasks SET status='succeeded',version_id=?1,preview_json=?2,completed_at={NOW} WHERE id=?3"),params![version,raw,id]).map_err(|e|e.to_string())?;
             tx.commit().map_err(|e|e.to_string())
@@ -1129,6 +1188,12 @@ impl Database {
         };
         let design = cover_design.ok_or("缺少封面排版配置。")?;
         let mut config = CoverConfig {
+            book_label: run
+                .input
+                .cover_layout_version
+                .map(|_| run.input.title.clone()),
+            footer: run.input.selection.cover_footer.clone(),
+            layout_version: run.input.cover_layout_version,
             text_mode: run.input.selection.cover_text_mode.clone(),
             schema_version: 1,
             template_id: "spotlight".into(),

@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 典藏蓝金封面（2026-12-19）
+
+版式分区、焦点和字号共用 coverTemplates.json。工坊与自动导出共用 Canvas 渲染器，蓝金实际提示词预览与发送共用 Rust 拼词逻辑。提前生图后按实际输入对账，整图额外比较内嵌文字。详见[版式设计与实施验证](COVER-BLUE-GOLD-DESIGN.md)。
+
 ## 快手发布合集与原生时间控件（2026-12-19）
 
 发布准备的定时发布时间与实际发布时间改用浏览器原生 `datetime-local`（`Input` 透传 `type`），切换定时发布默认填当前北京时间，不再自建日历与时分下拉；`DateTimePicker` 仍供自动制作设置使用。快手任务新增可空 `kuaishou_collection`（迁移 v32），发布设置可选「加入合集」，随任务保存与快照保留；`start_kuaishou_task` 读取后由 `kuaishou_editor.js` 在官方「加入合集」下拉按名唯一匹配，失败提示人工核对。详见[快手合集与时间控件](KUAISHOU-COLLECTION-20261219.md)。

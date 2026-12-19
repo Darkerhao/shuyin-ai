@@ -14,6 +14,14 @@ use crate::{
 use tauri::{ipc::Response, State};
 
 #[tauri::command]
+pub fn preview_cover_prompt(
+    database: State<'_, Database>,
+    input: ImageGenerationInput,
+) -> Result<String, String> {
+    database.preview_cover_prompt(input)
+}
+
+#[tauri::command]
 pub fn start_cover_generation(
     database: State<'_, Database>,
     input: ImageGenerationInput,

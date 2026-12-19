@@ -39,10 +39,9 @@ function updateSubtitle(value: Partial<StaticVideoConfig['subtitle']>) {
         alt="视频背景图"
         :style="{ objectFit: fit }"
       >
-      <span
-        v-else
-        class="static-placeholder"
-      >{{ placeholder }}</span>
+      <slot v-else>
+        <span class="static-placeholder">{{ placeholder }}</span>
+      </slot>
       <div
         class="static-caption"
         :class="{ centered: modelValue.position === 'center' }"
@@ -194,6 +193,7 @@ function updateSubtitle(value: Partial<StaticVideoConfig['subtitle']>) {
 .static-controls label { display: block; margin: 0 0 8px; }
 .static-preview { container-type: inline-size; position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; border-radius: 12px; }
 .static-preview img { width: 100%; height: 100%; }
+.static-preview :deep(canvas) { width: 100%; height: 100%; max-height: none; }
 .static-placeholder { position: absolute; inset: 20% 0 auto; color: #aaa; text-align: center; }
 .static-caption { position: absolute; left: 8%; width: 84%; bottom: 10%; text-align: center; font-family: 'LXGW WenKai', 'Microsoft YaHei', sans-serif; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; }
 .static-caption-text { display: inline-block; max-width: 100%; line-height: 1.35; paint-order: stroke fill; vertical-align: bottom; }

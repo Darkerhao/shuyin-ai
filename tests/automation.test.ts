@@ -25,7 +25,7 @@ vi.mock('../src/services/projects', () => ({ isDesktop: () => true, listMusicAss
 vi.mock('../src/services/ai', () => ({ listProviders: vi.fn() }))
 vi.mock('../src/services/publishing', () => ({ douyinCollectionOptions: vi.fn(), saveDouyinCollectionOptions: vi.fn() }))
 vi.mock('../src/services/covers', () => ({ readBackground: vi.fn() }))
-vi.mock('../src/services/coverRenderer', () => ({ coverPng: vi.fn(), decodeBackground: vi.fn() }))
+vi.mock('../src/services/coverRenderer', () => ({ renderCover: vi.fn(), coverPng: vi.fn(), decodeBackground: vi.fn() }))
 
 const run = (overrides: Partial<AutomationRun> = {}): AutomationRun => ({
   id: 'run1', projectId: 'book1', input: { workflowVersion: 2, title: '原书', author: '作者', selection: { projectId: 'book1', source: { kind: 'asset', assetId: 'source1' }, textProviderId: 'text1', imageProviderId: 'image1', format: 'deep_dive', requestKey: 'request1' } },
@@ -85,6 +85,21 @@ beforeEach(() => {
 })
 
 describe('automatic cover execution outside the cover page', () => {
+  it('keeps blue gold and an explicitly empty footer when switching to complete covers', async () => {
+    automationConsent.value = true
+    automationAccount.value = { id: null, name: '已确认账号', key: 'identity' }
+    vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
+    const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn().mockResolvedValue({ projectId: 'book1', source: { kind: 'asset', assetId: 'source1' } }) } })
+    await flushPromises()
+    await chooseSelect(wrapper, '#automation-cover-template', '典藏蓝金 · 系列读书 · 章节解读')
+    await wrapper.get('#automation-cover-footer').setValue('')
+    await chooseSelect(wrapper, '#automation-cover-mode', 'AI 整图封面')
+    expect(wrapper.get('[aria-label="整图使用典藏蓝金"]').attributes('aria-checked')).toBe('true')
+    await wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!.trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ coverTemplateId: 'blueGold', coverTextMode: 'embedded', coverFooter: '' }) })
+    wrapper.unmount()
+  })
   it('applies a default across books, keeps authorization separate and rejects unavailable models', async () => {
     const settings = { textProviderId: 'deleted-model', imageProviderId: 'image1', videoMode: 'static' as const, theme: 'classic' as const, coverTextMode: 'overlay' as const, coverTemplateId: 'spotlight' as const, videoSubtitle: { ...emptyStaticConfig().subtitle, fontSize: 96 }, musicVolume: 0.3, collectionName: '读书', allowDownload: false }
     vi.mocked(loadAutomationPresets).mockResolvedValue({ defaultId: 'preset1', items: [{ id: 'preset1', name: '我的常用', settings }] })

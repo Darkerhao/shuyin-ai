@@ -57,6 +57,7 @@ fn main() {
             "list_cover_presets",
             "save_cover_preset",
             "delete_cover_preset",
+            "preview_cover_prompt",
             "start_cover_generation",
             "execute_cover_generation",
             "list_model_providers",

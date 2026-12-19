@@ -1,4 +1,28 @@
 {
+  "blueGold": {
+    "label": "典藏蓝金",
+    "description": "系列读书 · 章节解读",
+    "version": 1,
+    "embedded": true,
+    "footer": "深度解读",
+    "layouts": [
+      { "width": 1440, "height": 1080, "ratio": "4:3", "left": 10, "top": 22, "bottom": 66, "focusX": 79, "focusY": 74, "titleSize": 132, "subtitleSize": 44, "meta": 36, "scene": "主体落在右下方，前景向左展开，亮部低于标题区。" },
+      { "width": 1080, "height": 1440, "ratio": "3:4", "left": 8, "top": 21, "bottom": 58, "focusX": 63, "focusY": 72, "titleSize": 110, "subtitleSize": 42, "meta": 34, "scene": "标题区上移，上虚下实，主体集中在下三分之一，强调纵深。" },
+      { "width": 1920, "height": 1080, "ratio": "16:9", "left": 16, "top": 23, "bottom": 68, "focusX": 86, "focusY": 71, "titleSize": 146, "subtitleSize": 46, "meta": 40, "scene": "环境横向延伸，主体靠右，左侧弱远景平衡画面。" }
+    ],
+    "style": {
+      "backgroundColor": "#18293b",
+      "textColor": "#ffda82",
+      "subtitleColor": "#faf3e5",
+      "accentColor": "#e8bf72",
+      "titleSize": 132,
+      "subtitleSize": 44,
+      "overlayOpacity": 0.38,
+      "fontFamily": "sans",
+      "align": "center",
+      "position": "center"
+    }
+  },
   "classic": {
     "label": "纸页",
     "description": "温暖人文 · 观点解读",

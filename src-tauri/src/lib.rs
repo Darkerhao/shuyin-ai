@@ -189,6 +189,7 @@ pub fn run() {
             cover_commands::list_cover_presets,
             cover_commands::save_cover_preset,
             cover_commands::delete_cover_preset,
+            cover_commands::preview_cover_prompt,
             cover_commands::start_cover_generation,
             cover_commands::execute_cover_generation,
             ai_commands::list_model_providers,
