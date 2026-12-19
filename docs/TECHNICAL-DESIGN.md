@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 快手发布合集与原生时间控件（2026-12-19）
+
+发布准备的定时发布时间与实际发布时间改用浏览器原生 `datetime-local`（`Input` 透传 `type`），切换定时发布默认填当前北京时间，不再自建日历与时分下拉；`DateTimePicker` 仍供自动制作设置使用。快手任务新增可空 `kuaishou_collection`（迁移 v32），发布设置可选「加入合集」，随任务保存与快照保留；`start_kuaishou_task` 读取后由 `kuaishou_editor.js` 在官方「加入合集」下拉按名唯一匹配，失败提示人工核对。详见[快手合集与时间控件](KUAISHOU-COLLECTION-20261219.md)。
+
 ## 快手发布准备（2026-12-16）
 
 快手辅助发布使用独立的 Windows WebView2 窗口和站点数据目录。主窗口通过 open_kuaishou_window 读取页面展示的账号，确认后调用 start_kuaishou_task。Rust 校验已准备的快手任务，复用 webview_host 向官方页面选择本地文件。自动制作仍生成抖音任务，快手从发布准备页创建。详见[快手接入与验证](KUAISHOU-PUBLISHING.md)。

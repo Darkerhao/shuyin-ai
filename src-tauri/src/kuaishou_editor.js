@@ -60,6 +60,13 @@
   }
   const picker = () => one(panel, '.ant-picker-input input[placeholder="选择日期时间"]')
   const clean = s => s.replace(/\u00a0/g, ' ').replace(/\r\n/g, '\n').trim()
+  const collectionControl = () => {
+    const byPlaceholder = [...panel.querySelectorAll('.ant-select')].find(el => (el.querySelector('.ant-select-selection-placeholder')?.textContent || '').includes('合集') || (el.querySelector('input')?.getAttribute('placeholder') || '').includes('合集'))
+    if (byPlaceholder) return byPlaceholder
+    const item = [...panel.querySelectorAll('.ant-form-item, .ant-col')].find(el => el.innerText.includes('加入合集'))
+    return item?.querySelector('.ant-select') || null
+  }
+  const selectedCollection = control => control?.querySelector('.ant-select-selection-item')?.getAttribute('title')?.trim() || ''
   if (action === 'fill') {
     const description = editor()
     const value = clean(data.text)
@@ -100,9 +107,23 @@
         await waitFor(() => !visible(popup) && picker()?.value === data.time, '快手未确认定时时间，请检查。')
       }
     }
+    if (data.collection) {
+      const control = collectionControl()
+      requireState(control, '请在快手页面手动选择合集。')
+      if (selectedCollection(control) !== data.collection) {
+        const selector = control.querySelector('.ant-select-selector') || control
+        selector.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+        selector.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+        const dropdown = await waitFor(() => [...document.querySelectorAll('.ant-select-dropdown')].find(visible), '请在快手页面手动选择合集。')
+        const option = [...dropdown.querySelectorAll('.ant-select-item-option')].find(el => (el.getAttribute('title') || el.textContent || '').trim() === data.collection)
+        requireState(option && !option.classList.contains('ant-select-item-option-disabled'), '快手合集未找到或不可选，请手动核对。')
+        option.click()
+        await waitFor(() => selectedCollection(control) === data.collection, '快手合集未选中，请手动核对。')
+      }
+    }
   }
   if (action === 'fill' || action === 'review') {
-    requireState(clean(editor().innerText) === clean(data.text) && radio(data.visibility).checked && radio(data.time ? '定时发布' : '立即发布').checked && (!data.time || picker()?.value === data.time), '作品描述、可见范围或定时与任务不符，请手动核对。')
+    requireState(clean(editor().innerText) === clean(data.text) && radio(data.visibility).checked && radio(data.time ? '定时发布' : '立即发布').checked && (!data.time || picker()?.value === data.time) && (!data.collection || selectedCollection(collectionControl()) === data.collection), '作品描述、可见范围、定时或合集与任务不符，请手动核对。')
     return true
   }
   const dialog = () => [...document.querySelectorAll('[role=dialog]')].find(el => visible(el) && el.innerText.includes('封面截取') && el.innerText.includes('上传封面'))

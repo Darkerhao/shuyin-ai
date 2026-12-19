@@ -15,6 +15,7 @@ export interface PublishInput {
   coversConfirmed: boolean
   allowDownload: boolean
   scheduledAt: string | null
+  kuaishouCollection?: string | null
 }
 export interface PublishRecord { publishedAt: string; postUrl: string; notes: string }
 export interface DouyinCollection { accountId: string | null; accountName: string; id: string | null; name: string | null }
@@ -33,7 +34,7 @@ export const publishPlatforms = { douyin: '抖音', kuaishou: '快手' } as cons
 export interface PublishQueueItem extends PublishTask { projectTitle: string }
 export function publishInput(task: PublishInput): PublishInput {
   const { projectId, title, description, tags, videoAssetId, audioAssetId, landscapeCoverId, portraitCoverId, titleConfirmed, coversConfirmed } = task
-  return { platform: task.platform ?? 'douyin', visibility: task.visibility ?? 'public', ...(task.chapterId ? { chapterId: task.chapterId } : {}), projectId, title, description, tags, videoAssetId, audioAssetId, landscapeCoverId, portraitCoverId, titleConfirmed, coversConfirmed, allowDownload: task.allowDownload, scheduledAt: task.scheduledAt, writingVersionId: task.writingVersionId ?? null }
+  return { platform: task.platform ?? 'douyin', visibility: task.visibility ?? 'public', ...(task.chapterId ? { chapterId: task.chapterId } : {}), projectId, title, description, tags, videoAssetId, audioAssetId, landscapeCoverId, portraitCoverId, titleConfirmed, coversConfirmed, allowDownload: task.allowDownload, scheduledAt: task.scheduledAt, kuaishouCollection: task.kuaishouCollection ?? null, writingVersionId: task.writingVersionId ?? null }
 }
 
 export function publishScheduleError(scheduledAt: string | null, now = Date.now(), platform: PublishInput['platform'] = 'douyin'): string {

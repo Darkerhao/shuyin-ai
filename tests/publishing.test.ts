@@ -6,7 +6,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import App from '../src/App.vue'
 import PublishingPage from '../src/modules/publishing/PublishingPage.vue'
-import { DateTimePicker } from '../src/components/ui/date-time-picker'
 import * as api from '../src/services/publishing'
 import * as projects from '../src/services/projects'
 import * as ai from '../src/services/ai'
@@ -19,7 +18,7 @@ import { emptyPublishing } from '../src/types/ai'
 import { emptyProject, type Asset } from '../src/types/project'
 import { newCover } from '../src/types/cover'
 import { publishScheduleError, type PublishTask } from '../src/types/publishing'
-vi.mock('../src/services/publishing', () => ({ listPublishTasks: vi.fn(), listPublishQueue: vi.fn(), savePublishTask: vi.fn(), preparePublishTask: vi.fn(), recordPublishSuccess: vi.fn(), openPublishItem: vi.fn(), openKuaishouWindow: vi.fn(), startKuaishouTask: vi.fn() }))
+vi.mock('../src/services/publishing', () => ({ listPublishTasks: vi.fn(), listPublishQueue: vi.fn(), savePublishTask: vi.fn(), preparePublishTask: vi.fn(), recordPublishSuccess: vi.fn(), openPublishItem: vi.fn(), openKuaishouWindow: vi.fn(), startKuaishouTask: vi.fn(), douyinCollectionOptions: vi.fn(), saveDouyinCollectionOptions: vi.fn() }))
 vi.mock('../src/services/projects', () => ({ isDesktop: vi.fn(), getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), listAssets: vi.fn(), videoAssetMetadata: vi.fn(), linkAsset: vi.fn(), chooseAsset: vi.fn(), unlinkAsset: vi.fn(), openAsset: vi.fn() }))
 vi.mock('../src/services/ai', () => ({ listVersions: vi.fn() }))
 vi.mock('../src/services/covers', () => ({ listCovers: vi.fn(), readCoverExport: vi.fn() }))
@@ -80,6 +79,27 @@ it('validates Kuaishou future scheduling without inheriting Douyin two-hour rest
   expect(publishScheduleError('2026-12-16T12:30:00+08:00', now, 'kuaishou')).toBe('')
   expect(publishScheduleError('2026-12-16T12:30:00+08:00', now, 'douyin')).toContain('两小时')
   expect(publishScheduleError('2026-12-16T12:00:00+08:00', now, 'kuaishou')).toContain('晚于当前时间')
+})
+
+it('uses a native datetime input for the schedule and defaults it to the current Beijing time', async () => {
+  const { wrapper } = await render()
+  await chooseSelect(wrapper, '#publish-mode', '定时发布')
+  await flushPromises()
+  const input = wrapper.get('#publish-scheduled-at').element as HTMLInputElement
+  expect(input.type).toBe('datetime-local')
+  expect(input.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+  const nowBeijing = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16)
+  expect(Math.abs(Date.parse(`${input.value}Z`) - Date.parse(`${nowBeijing}Z`))).toBeLessThan(120000)
+})
+
+it('saves the selected Kuaishou collection name with the task', async () => {
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, platform: 'kuaishou' }])
+  const { wrapper } = await render()
+  await wrapper.get('#publish-collection').setValue('读书合集')
+  await flushPromises()
+  await button(wrapper, '保存发布草稿').trigger('click')
+  await flushPromises()
+  expect(api.savePublishTask).toHaveBeenCalledWith('t1', expect.objectContaining({ platform: 'kuaishou', kuaishouCollection: '读书合集' }))
 })
 
 it('uses the explicitly selected MG result and its original audio only in a new publishing draft', async () => {
@@ -150,15 +170,15 @@ describe('M4 publish preparation', () => {
     await wrapper.get('#publish-allow-download').trigger('click')
     await chooseSelect(wrapper, '#publish-mode', '定时发布')
     expect(button(wrapper, '确认并开始辅助发布').element.disabled).toBe(true)
-    wrapper.getComponent(DateTimePicker).vm.$emit('update:modelValue', '2099-01-05T18:30'); await flushPromises()
+    await wrapper.get('#publish-scheduled-at').setValue('2099-01-05T18:30'); await flushPromises()
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(api.savePublishTask).toHaveBeenCalledWith('t1', expect.objectContaining({ allowDownload: false, scheduledAt: '2099-01-05T18:30:00+08:00' }))
-    expect(wrapper.get('#publish-scheduled-at').text()).toContain('2099-01-05 18:30')
+    expect((wrapper.get('#publish-scheduled-at').element as HTMLInputElement).value).toBe('2099-01-05T18:30')
     expect(douyin.startDouyinTask).not.toHaveBeenCalled()
     vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, allowDownload: false, scheduledAt: '2099-01-05T18:30:00+08:00' }])
     const restored = await render()
     expect(restored.wrapper.get('#publish-allow-download').attributes('data-state')).toBe('unchecked')
-    expect(restored.wrapper.get('#publish-scheduled-at').text()).toContain('2099-01-05 18:30')
+    expect((restored.wrapper.get('#publish-scheduled-at').element as HTMLInputElement).value).toBe('2099-01-05T18:30')
     await chooseSelect(wrapper, '#publish-mode', '立即发布')
     expect(wrapper.find('#publish-scheduled-at').exists()).toBe(false)
     await wrapper.get('form').trigger('submit'); await flushPromises()
@@ -167,7 +187,7 @@ describe('M4 publish preparation', () => {
   it('rejects expired schedule before saving or starting and preserves the current text', async () => {
     const { wrapper } = await render()
     await chooseSelect(wrapper, '#publish-mode', '定时发布')
-    wrapper.getComponent(DateTimePicker).vm.$emit('update:modelValue', '2020-01-01T12:00'); await flushPromises()
+    await wrapper.get('#publish-scheduled-at').setValue('2020-01-01T12:00'); await flushPromises()
     expect(wrapper.get('#publish-schedule-error').text()).toContain('两小时')
     expect(button(wrapper, '确认并开始辅助发布').element.disabled).toBe(true)
     expect(button(wrapper, '确认并导出任务包').element.disabled).toBe(true)
@@ -194,17 +214,16 @@ describe('M4 publish preparation', () => {
     expect(api.savePublishTask).not.toHaveBeenCalled()
     expect(douyin.startDouyinTask).not.toHaveBeenCalled()
   })
-  it('requires a time from the shared UI picker before recording publication', async () => {
+  it('requires a time before recording publication', async () => {
     const { wrapper } = await render()
     await button(wrapper, '记录发布成功').trigger('click'); await flushPromises()
-    const picker = wrapper.findAllComponents(DateTimePicker).find(component => component.props('id') === 'published-at')!
-    expect(picker.exists()).toBe(true)
-    expect(document.querySelector('input[type="datetime-local"]')).toBeNull()
-    picker.vm.$emit('update:modelValue', ''); await flushPromises()
+    const picker = dialog().get('#published-at')
+    expect((picker.element as HTMLInputElement).type).toBe('datetime-local')
+    await picker.setValue(''); await flushPromises()
     expect(button(wrapper, '确认已发布并保存').element.disabled).toBe(true)
     await dialog().get('form').trigger('submit'); await flushPromises()
     expect(api.recordPublishSuccess).not.toHaveBeenCalled()
-    picker.vm.$emit('update:modelValue', '2026-11-06T18:30'); await flushPromises()
+    await picker.setValue('2026-11-06T18:30'); await flushPromises()
     expect(button(wrapper, '确认已发布并保存').element.disabled).toBe(false)
   })
   it('validates real calendar dates and the exact instant independently of device timezone', () => {
@@ -469,7 +488,9 @@ describe('M4 publish preparation', () => {
     await chooseSelect(wrapper, '#publish-task', /^中文标题 ·/)
     expect(wrapper.get('#publish-title').element).toHaveProperty('value', '未保存的任务标题')
     expect(wrapper.find('#publish-scheduled-at').exists()).toBe(true)
-    expect(stored.get('p1:t1')).toMatchObject({ content: { scheduledAt: '', title: '未保存的任务标题' } })
+    const saved = stored.get('p1:t1') as unknown as { content: { title: string; scheduledAt: string } }
+    expect(saved.content.title).toBe('未保存的任务标题')
+    expect(saved.content.scheduledAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\+08:00$/)
     expect(api.savePublishTask).not.toHaveBeenCalled()
     expect(api.preparePublishTask).not.toHaveBeenCalled()
     expect(douyin.startDouyinTask).not.toHaveBeenCalled()

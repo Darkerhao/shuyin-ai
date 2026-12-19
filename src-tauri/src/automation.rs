@@ -709,6 +709,7 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                             covers_confirmed: false,
                             allow_download: run.input.selection.allow_download,
                             scheduled_at: database.automation_schedule(run)?,
+                            kuaishou_collection: None,
                         },
                         Some(&run.binding(Slot::Publish)),
                     )?;

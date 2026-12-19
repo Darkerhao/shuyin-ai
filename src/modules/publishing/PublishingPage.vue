@@ -4,7 +4,6 @@ import { displayPath } from '@/lib/displayPath'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { DateTimePicker } from '@/components/ui/date-time-picker'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -53,16 +52,17 @@ const selected = ref<PublishTask | null>(null)
 const assets = ref<Asset[]>([])
 const covers = ref<CoverVersion[]>([])
 const writing = ref<WritingVersion[]>([])
-const draft = ref<PublishInput>({ projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: null, audioAssetId: null, landscapeCoverId: null, portraitCoverId: null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, scheduledAt: null })
+const draft = ref<PublishInput>({ projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: null, audioAssetId: null, landscapeCoverId: null, portraitCoverId: null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, scheduledAt: null, kuaishouCollection: null })
 const original = ref(JSON.stringify(draft.value))
 const dirty = computed(() => JSON.stringify(draft.value) !== original.value)
 const platform = computed(() => draft.value.platform ?? 'douyin')
 const platformLabel = computed(() => publishPlatforms[platform.value])
 const isKuaishou = computed(() => platform.value === 'kuaishou')
 const published = computed(() => selected.value?.status === 'published')
+const nowScheduled = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16) + ':00+08:00'
 const publishMode = computed({
   get: () => draft.value.scheduledAt === null ? 'immediate' : 'scheduled',
-  set: (mode: string) => { draft.value.scheduledAt = mode === 'scheduled' ? '' : null },
+  set: (mode: string) => { draft.value.scheduledAt = mode === 'scheduled' ? nowScheduled() : null },
 })
 const scheduledTime = computed({
   get: () => draft.value.scheduledAt?.slice(0, 16) ?? '',
@@ -105,19 +105,27 @@ const materialsHelp = computed(() => isKuaishou.value ? '请填写作品描述�
 const kuaishouAccount = ref<api.KuaishouAccount | null>(null)
 const kuaishouStatus = ref('')
 const kuaishouCover = ref<api.KuaishouCover>('frame')
+const kuaishouCollection = computed({
+  get: () => draft.value.kuaishouCollection ?? '',
+  set: (value: string) => { draft.value.kuaishouCollection = value.trim() ? value.trim() : null },
+})
+const collectionOptions = ref<string[]>([])
+async function loadCollectionOptions() {
+  try { collectionOptions.value = (await api.douyinCollectionOptions()) ?? [] }
+  catch { collectionOptions.value = [] }
+}
 watch([draft, () => selected.value?.id], () => {
   kuaishouAccount.value = null
   kuaishouStatus.value = ''
 }, { deep: true })
 function changePlatform(next: NonNullable<PublishInput['platform']>) {
   if (selected.value || next === platform.value) return
-  Object.assign(draft.value, { platform: next, scheduledAt: null, visibility: 'public', allowDownload: true })
+  Object.assign(draft.value, { platform: next, scheduledAt: null, kuaishouCollection: null, visibility: 'public', allowDownload: true })
   resetReview()
 }
 const recordOpen = ref(false)
 const assetsOpen = ref(false)
 const record = ref({ publishedAt: '', postUrl: '', notes: '' })
-const recordTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const { busy: operationBusy, error, message, run } = useOperation()
 const douyinBusy = ref(false)
 const preferenceBusy = ref(false)
@@ -131,7 +139,7 @@ const taskLabel = (task: PublishTask) => `${task.title || (task.platform === 'ku
 const assetLabel = (asset: Asset) => `${asset.originalName}${asset.existsStatus !== 'available' ? '（文件不可用）' : ''}`
 
 function defaults(): PublishInput {
-  return { platform: 'douyin', visibility: 'public', projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: videos.value.find(v => v.existsStatus === 'available')?.id ?? null, audioAssetId: audios.value.find(v => v.existsStatus === 'available')?.id ?? null, landscapeCoverId: landscape.value[0]?.id ?? null, portraitCoverId: portrait.value[0]?.id ?? null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, scheduledAt: null }
+  return { platform: 'douyin', visibility: 'public', projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: videos.value.find(v => v.existsStatus === 'available')?.id ?? null, audioAssetId: audios.value.find(v => v.existsStatus === 'available')?.id ?? null, landscapeCoverId: landscape.value[0]?.id ?? null, portraitCoverId: portrait.value[0]?.id ?? null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, scheduledAt: null, kuaishouCollection: null }
 }
 async function selectWriting(id: string | null) {
   if (id === draft.value.writingVersionId) return
@@ -237,7 +245,7 @@ async function newPlatformTask() {
     if (pending && !await requestConfirmation('已有未保存的新任务，使用当前素材替换这份暂存？', 'replace-new-publish-draft')) return
     accept(null)
     autosave.reset()
-    draft.value = { ...source, allowDownload: true, platform: source.platform === 'kuaishou' ? 'douyin' : 'kuaishou', visibility: 'public', scheduledAt: null, titleConfirmed: false, coversConfirmed: false }
+    draft.value = { ...source, allowDownload: true, platform: source.platform === 'kuaishou' ? 'douyin' : 'kuaishou', kuaishouCollection: null, visibility: 'public', scheduledAt: null, titleConfirmed: false, coversConfirmed: false }
     await syncTaskUrl(null)
   })
 }
@@ -301,6 +309,7 @@ async function prepareAssistantTask() {
 }
 const startKuaishou = () => run(async () => {
   kuaishouAccount.value = null
+  void loadCollectionOptions()
   const task = await prepareAssistantTask()
   if (task.platform !== 'kuaishou') throw new Error('请先选择快手发布任务。')
   kuaishouStatus.value = '正在读取快手账号…'
@@ -951,9 +960,10 @@ onMounted(() => { if (desktop) void loadTask() })
                 </Select>
                 <template v-if="publishMode === 'scheduled'">
                   <label for="publish-scheduled-at">定时发布时间（北京时间）</label>
-                  <DateTimePicker
+                  <Input
                     id="publish-scheduled-at"
                     v-model="scheduledTime"
+                    type="datetime-local"
                     :disabled="busy || published || recordOpen"
                     :aria-invalid="!!scheduleError"
                     aria-describedby="publish-schedule-help publish-schedule-error"
@@ -972,6 +982,31 @@ onMounted(() => { if (desktop) void loadTask() })
                   class="muted"
                 >
                   {{ isKuaishou ? '辅助上传后请在快手核对设置。' : '设置随本次任务保存并填入官方页。' }}定时范围以当前{{ platformLabel }}账号为准；定时作品实际发布后再记录成功。
+                </p>
+              </div>
+              <div v-if="isKuaishou">
+                <label for="publish-collection">加入合集 <span class="optional">选填</span></label>
+                <Input
+                  id="publish-collection"
+                  v-model="kuaishouCollection"
+                  list="publish-collection-options"
+                  maxlength="200"
+                  placeholder="填写快手账号已有合集完整名称，留空则不加入合集"
+                  :disabled="busy || published || recordOpen"
+                  aria-describedby="publish-collection-hint"
+                />
+                <datalist id="publish-collection-options">
+                  <option
+                    v-for="name in collectionOptions"
+                    :key="name"
+                    :value="name"
+                  />
+                </datalist>
+                <p
+                  id="publish-collection-hint"
+                  class="muted"
+                >
+                  留空表示不加入合集；请填写当前快手账号已有的合集完整名称，辅助上传时按名选中，无法唯一匹配会提示人工核对。
                 </p>
               </div>
             </div>
@@ -1402,10 +1437,10 @@ onMounted(() => { if (desktop) void loadTask() })
           >
             <div class="publish-record-field">
               <label for="published-at">实际发布时间</label>
-              <DateTimePicker
+              <Input
                 id="published-at"
                 v-model="record.publishedAt"
-                :time-zone="recordTimeZone"
+                type="datetime-local"
                 :disabled="busy"
               />
             </div>

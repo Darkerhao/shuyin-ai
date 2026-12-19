@@ -198,6 +198,11 @@ pub async fn start_kuaishou_task(
         .scheduled_at
         .as_ref()
         .map(|s| s[..16].replace('T', " ")));
+    data["collection"] = json!(input
+        .kuaishou_collection
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty()));
     run(&site, "fill", &data).await?;
     if let Some(path) = image {
         let field = webview_host::file_input(&site, script(&site, "cover", &data)?).await?;

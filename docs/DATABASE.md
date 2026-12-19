@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 快手发布合集（2026-12-19）
+
+`0032_kuaishou_collection.sql` 为 `publish_tasks` 增加可空 `kuaishou_collection TEXT`，保存当前快手任务选择加入的合集完整名称；NULL 或空串表示不加入合集。名称随任务保存、`publish_snapshot` 读取与完整备份保留，辅助上传时按名称在快手官方「加入合集」下拉中匹配选择。仅新增列，不重建或改写抖音合集字段 `douyin_collection`，历史任务为 NULL。数据库版本为 v32。发布页定时发布时间与实际发布时间改用浏览器原生 `datetime-local` 控件并默认填当前时间，不涉及数据结构变更。详见[快手合集与时间控件](KUAISHOU-COLLECTION-20261219.md)。
+
 ## 快手发布准备（2026-12-16）
 
 0031_publish_platforms.sql 为 publish_tasks 增加 platform（douyin/kuaishou，默认 douyin）与 visibility（public/friends/private，默认 public）。历史快照缺省值沿用抖音和公开。快手任务可省略制作原声和封面，完整备份仅收录相应的封面文件。数据库版本为 v31。详见[快手接入与验证](KUAISHOU-PUBLISHING.md)。

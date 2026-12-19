@@ -430,7 +430,7 @@ fn background_music_migration_keeps_used_tracks_without_importing_narration() {
             "INSERT INTO video_jobs(id,project_id,status,stage,plan_json,created_at,updated_at) VALUES('old-job',?1,'draft','preparing',?2,'now','now')",
             rusqlite::params![project.id, format!(r#"{{"backgroundMusic":{{"assetId":"{music_id}","sha256":"hash","volume":0.12}}}}"#)],
         ).map_err(|error| error.to_string())?;
-        connection.execute_batch("DROP TABLE background_music_assets; ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; PRAGMA user_version=29;")
+        connection.execute_batch("DROP TABLE background_music_assets; ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection; PRAGMA user_version=29;")
             .map_err(|error| error.to_string())?;
         Ok(())
     }).unwrap();
