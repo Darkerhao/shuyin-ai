@@ -284,8 +284,9 @@ pub fn fail_automation_cover(
     id: String,
     run_id: i64,
     stage: String,
+    layout_error: Option<String>,
 ) -> Result<(), String> {
-    database.fail_automation_cover(&id, run_id, &stage)
+    database.fail_automation_cover(&id, run_id, &stage, layout_error.as_deref())
 }
 
 /// One application-owned dispatcher; navigation and snapshot polling do not control execution.
@@ -743,7 +744,7 @@ async fn check_content(app: &AppHandle, run: &AutomationRun, id: &str) -> Result
     let active = app.state::<ActiveTasks>();
     ai_commands::run_task(database,&active,id,|mut receiver| async move {
         let user = database.prepare_content_check_task(id).map_err(AiError::database)?;
-        let request = ai_commands::request(database.get_provider(&run.input.selection.text_provider_id).map_err(AiError::database)?,&app.state::<SystemCredentials>(),crate::ai::content_check::PROMPT,user)?;
+        let request = ai_commands::request(database.get_provider(&run.input.selection.text_provider_id).map_err(AiError::database)?,&app.state::<SystemCredentials>(),run.content_check_prompt().1,user)?;
         let provider = OpenAiCompatible::new(TIMEOUT,&request.base_url)?.observed(database,Some(id),"content_check");
         let raw = tokio::select! { biased; _=receiver.changed()=>return Err(AiError::new("cancelled","自动文案已取消。")), response=provider.generate(request)=>response? };
         database.finish_content_check_task(id,&raw).map_err(AiError::database)

@@ -989,6 +989,7 @@ fn three_book_workflows_keep_writing_covers_packages_and_credentials_after_resto
         p.input.title = title.into();
         let p = db.save_project(Some(&p.id), p.input).unwrap();
         let generation = GenerationInput {
+            cover_template_id: None,
             chapter_id: None,
             source_snapshot: None,
 

@@ -107,6 +107,11 @@ fn cover_catalog_styles_save_and_survive_restart() {
     let mut expected = Vec::new();
     for (id, template) in templates.as_object().unwrap() {
         let mut value = template["style"].clone();
+        if id == covers::BLUE_GOLD {
+            value["layoutVersion"] = template["version"].clone();
+            value["bookLabel"] = "三国演义".into();
+            value["footer"] = "经典名著 · 深度解读".into();
+        }
         for (key, field) in serde_json::json!({
             "schemaVersion": 1, "templateId": id, "width": 1440, "height": 1080,
             "title": "为什么越努力\n越焦虑？", "subtitle": "读书示例", "brand": "甲子 · 读书",
@@ -130,6 +135,12 @@ fn cover_catalog_styles_save_and_survive_restart() {
     let db = Database::open(path);
     let versions = db.list_cover_versions(&p.id, None).unwrap();
     let presets = db.list_cover_presets().unwrap();
+    let blue = presets
+        .iter()
+        .find(|preset| preset.name == covers::BLUE_GOLD)
+        .unwrap();
+    assert_eq!(blue.style["footer"], "经典名著 · 深度解读");
+    assert!(blue.style.get("bookLabel").is_none());
     for config in expected {
         assert!(versions.iter().any(|version| version.config == config));
         assert!(presets

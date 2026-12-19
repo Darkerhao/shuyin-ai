@@ -8,6 +8,9 @@ export interface CoverConfig {
   title: string
   subtitle: string
   brand: string
+  bookLabel?: string
+  footer?: string
+  layoutVersion?: number
   fontFamily: 'sans' | 'serif'
   titleSize: number
   subtitleSize: number
@@ -25,9 +28,10 @@ export interface CoverConfig {
   backgroundPrompt: string
   textMode: 'overlay' | 'embedded'
 }
-export type CoverText = Pick<CoverConfig, 'title' | 'subtitle' | 'brand'>
+export type CoverText = Pick<CoverConfig, 'title' | 'subtitle' | 'brand' | 'bookLabel' | 'footer'>
+export type CoverLayout = Pick<CoverConfig, 'backgroundColor' | 'textColor' | 'subtitleColor' | 'accentColor'> & { version: number }
 export type CoverDesign = Pick<CoverConfig, 'titleSize' | 'subtitleSize' | 'backgroundColor' | 'textColor' | 'subtitleColor' | 'accentColor' | 'overlayOpacity'>
-export type CoverStyle = Pick<CoverConfig, 'templateId' | 'brand' | 'fontFamily' | 'align' | 'position'> & CoverDesign
+export type CoverStyle = Pick<CoverConfig, 'templateId' | 'brand' | 'footer' | 'layoutVersion' | 'fontFamily' | 'align' | 'position'> & CoverDesign
 export interface CoverPreset { id: string; name: string; style: CoverStyle }
 export interface CoverVersion {
   id: string
@@ -54,7 +58,12 @@ export function coverSizeIndex(config: CoverConfig): number {
 }
 export function normalizeCover(config: CoverConfig, index = coverSizeIndex(config)): CoverConfig {
   const { width, height } = coverSizes[index]!
-  return { ...newCover(), ...config, width, height, subtitleColor: config.subtitleColor ?? config.textColor }
+  const result = { ...newCover(), ...config, width, height, subtitleColor: config.subtitleColor ?? config.textColor }
+  if (config.templateId === 'blueGold' && width !== config.width) {
+    const { titleSize, subtitleSize } = blueGoldLayout(width)
+    Object.assign(result, { titleSize, subtitleSize, backgroundPrompt: '' })
+  }
+  return result
 }
 export function coverWorkspace(versions: CoverVersion[], fallback = newCover()): CoverWorkspace {
   const latest = versions[0]?.config ?? fallback
@@ -73,6 +82,28 @@ export function recoverCoverWorkspace(content: CoverWorkspace | CoverConfig): Co
   return { ...content, covers: content.covers.map((config, index) => normalizeCover(config, index)) }
 }
 export const coverTemplates = templates as { [K in CoverConfig['templateId']]: { label: string; description: string; style: Omit<CoverStyle, 'templateId' | 'brand'> } }
+export const blueGold = templates.blueGold
+export function blueGoldLayout(width: number) {
+  return blueGold.layouts.find(layout => layout.width === width)!
+}
+export function applyCoverTemplate(config: CoverConfig, key: CoverConfig['templateId'], book: string) {
+  Object.assign(config, coverTemplates[key].style, { templateId: key })
+  if (key === 'blueGold') {
+    const { titleSize, subtitleSize } = blueGoldLayout(config.width)
+    Object.assign(config, { titleSize, subtitleSize, layoutVersion: blueGold.version })
+    config.bookLabel ??= book
+    config.footer ??= blueGold.footer
+  } else {
+    delete config.layoutVersion
+    delete config.bookLabel
+    delete config.footer
+  }
+}
+export function coverLayout(config: CoverConfig): CoverLayout | undefined {
+  if (config.templateId !== 'blueGold') return
+  const { backgroundColor, textColor, subtitleColor, accentColor } = config
+  return { version: config.layoutVersion ?? blueGold.version, backgroundColor, textColor, subtitleColor, accentColor }
+}
 export function newCover(title = ''): CoverConfig {
   return { schemaVersion: 1, templateId: 'spotlight', width: 1440, height: 1080, title, subtitle: '读懂一本书', brand: '甲子 · 读书', backgroundAssetId: null, backgroundX: 0.5, backgroundY: 0.5, backgroundZoom: 1, backgroundPrompt: '', textMode: 'overlay', ...coverTemplates.spotlight.style }
 }

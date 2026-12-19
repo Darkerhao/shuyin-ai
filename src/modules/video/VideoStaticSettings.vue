@@ -104,7 +104,7 @@ onBeforeUnmount(() => emit('working', false))
       </div>
     </div>
     <p class="muted">
-      仅选用你有权使用的图片。背景全程静止，图片中的文字会保留。
+      仅选用你有权使用的图片。背景全程静止，图片中的文字会保留。使用带字封面时，请检查多行字幕是否遮住标题或页脚。
     </p>
     <VideoSubtitleSettings
       :model-value="modelValue.subtitle"

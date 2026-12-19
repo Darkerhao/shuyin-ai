@@ -61,6 +61,12 @@ pub struct CoverConfig {
     pub title: String,
     pub subtitle: String,
     pub brand: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_version: Option<u32>,
     pub font_family: String,
     pub title_size: u32,
     pub subtitle_size: u32,
@@ -99,6 +105,12 @@ impl CoverConfig {
             config[key] = value.clone();
         }
         config["templateId"] = id.into();
+        if id == BLUE_GOLD {
+            let layout = blue_gold_layout(self.width)?;
+            config["titleSize"] = layout["titleSize"].clone();
+            config["subtitleSize"] = layout["subtitleSize"].clone();
+            config["layoutVersion"] = blue_gold()["version"].clone();
+        }
         *self = serde_json::from_value(config).map_err(|e| e.to_string())?;
         self.validate()
     }
@@ -125,6 +137,13 @@ impl CoverConfig {
         {
             return Err("封面尺寸、模板或排版设置无效。".into());
         }
+        if self.template_id == BLUE_GOLD
+            && self.layout_version.map(serde_json::Value::from).as_ref()
+                != Some(&blue_gold()["version"])
+        {
+            return Err("典藏蓝金版式版本无效。".into());
+        }
+        validate_labels(self.book_label.as_deref(), self.footer.as_deref())?;
         if self.title.trim().is_empty()
             || self.title.chars().count() > 200
             || self.subtitle.chars().count() > 300
@@ -139,10 +158,7 @@ impl CoverConfig {
             &self.accent_color,
             self.subtitle_color.as_ref().unwrap_or(&self.text_color),
         ] {
-            if color.len() != 7
-                || !color.starts_with('#')
-                || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-            {
+            if !valid_color(color) {
                 return Err("封面颜色必须是六位十六进制颜色。".into());
             }
         }
@@ -150,11 +166,40 @@ impl CoverConfig {
     }
 }
 
+pub(super) fn valid_color(color: &str) -> bool {
+    color.len() == 7
+        && color.starts_with('#')
+        && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+pub(super) const BLUE_GOLD: &str = "blueGold";
+static TEMPLATES: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../src/types/coverTemplates.json"))
+        .expect("封面样式目录无效")
+});
+
+pub(super) fn blue_gold() -> &'static serde_json::Value {
+    &TEMPLATES[BLUE_GOLD]
+}
+
+pub(super) fn blue_gold_layout(width: u32) -> Result<&'static serde_json::Value, String> {
+    blue_gold()["layouts"]
+        .as_array()
+        .and_then(|layouts| layouts.iter().find(|item| item["width"] == width))
+        .ok_or_else(|| "典藏蓝金尺寸无效。".into())
+}
+
+pub(super) fn validate_labels(book: Option<&str>, footer: Option<&str>) -> Result<(), String> {
+    if book.is_some_and(|s| s.chars().count() > 200)
+        || footer.is_some_and(|s| s.chars().count() > 60)
+    {
+        return Err("封面书名最多 200 字，栏目文案最多 60 字。".into());
+    }
+    Ok(())
+}
+
 pub(super) fn template_style(id: &str) -> Result<serde_json::Value, String> {
-    let templates: serde_json::Value =
-        serde_json::from_str(include_str!("../../../src/types/coverTemplates.json"))
-            .map_err(|e| e.to_string())?;
-    templates
+    TEMPLATES
         .get(id)
         .and_then(|template| template.get("style"))
         .cloned()
@@ -240,6 +285,8 @@ impl Database {
                 key.as_str(),
                 "templateId"
                     | "brand"
+                    | "footer"
+                    | "layoutVersion"
                     | "fontFamily"
                     | "titleSize"
                     | "subtitleSize"

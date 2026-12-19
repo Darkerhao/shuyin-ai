@@ -4,7 +4,7 @@ import * as covers from './covers'
 import { errorMessage } from './verification'
 import type { GenerationInput, GenerationResult, GenerationTextPreview, RevisionInput } from '../types/ai'
 import type { Asset } from '../types/project'
-import type { CoverText } from '../types/cover'
+import { coverLayout, type CoverConfig, type CoverText } from '../types/cover'
 
 export interface GenerationJob {
   projectId: string
@@ -21,6 +21,7 @@ export interface GenerationJob {
   error: string
   size?: { width: number; height: number }
   coverText?: CoverText
+  coverSnapshot?: CoverConfig
   revision?: RevisionInput
 }
 
@@ -64,12 +65,14 @@ export function startWritingGeneration(input: GenerationInput, title: string) {
   }))
 }
 
-export function startBackgroundGeneration(projectId: string, title: string, providerId: string, description: string, width: number, height: number, chapterId: string | null = null, coverText?: CoverText) {
+export function startBackgroundGeneration(projectId: string, title: string, providerId: string, description: string, width: number, height: number, chapterId: string | null = null, coverText?: CoverText, snapshot?: CoverConfig) {
   const job = newJob(projectId, title, 'cover', 'cover')
   job.chapterId = chapterId
   job.size = { width, height }
   job.coverText = coverText ? { ...coverText } : undefined
-  return start(job, () => covers.startCoverGeneration(projectId, providerId, description, width, height, chapterId, job.coverText), covers.executeCoverGeneration)
+  job.coverSnapshot = snapshot ? { ...snapshot } : undefined
+  const layout = snapshot && coverLayout(snapshot)
+  return start(job, () => covers.startCoverGeneration(projectId, providerId, description, width, height, chapterId, job.coverText, ...(layout ? [layout] : [])), covers.executeCoverGeneration)
 }
 
 export async function cancelGenerationJob(job: GenerationJob) {

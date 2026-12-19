@@ -9,6 +9,7 @@ export interface AutomationPresetSettings {
   theme: keyof typeof videoThemes
   coverTextMode: CoverConfig['textMode']
   coverTemplateId: CoverConfig['templateId'] | null
+  coverFooter?: string
   videoSubtitle: StaticVideoConfig['subtitle']
   musicVolume: number
   collectionName: string | null
@@ -24,7 +25,7 @@ export function presetSignature(settings: AutomationPresetSettings): string {
   const subtitle = settings.videoSubtitle
   return JSON.stringify([
     settings.textProviderId, settings.imageProviderId, settings.videoMode, settings.theme,
-    settings.coverTextMode, settings.coverTemplateId, settings.musicVolume, settings.collectionName, settings.allowDownload,
+    settings.coverTextMode, settings.coverTemplateId, settings.coverFooter, settings.musicVolume, settings.collectionName, settings.allowDownload,
     subtitle.fontSize, subtitle.position, subtitle.textColor, subtitle.effectColor, subtitle.style, subtitle.bold,
   ])
 }

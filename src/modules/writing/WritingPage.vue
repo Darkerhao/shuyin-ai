@@ -60,6 +60,8 @@ const clock = ref(Date.now())
 let audioPollTimer: ReturnType<typeof globalThis.setInterval> | undefined
 let clockTimer: ReturnType<typeof globalThis.setInterval> | undefined
 const selected = ref<WritingVersion | null>(null)
+const blueGold = ref(false)
+const coverChoice = computed(() => blueGold.value ? { coverTemplateId: 'blueGold' as const } : {})
 const draft = ref(emptyPublishing())
 const original = ref(JSON.stringify(draft.value))
 const dirty = computed(() => JSON.stringify(draft.value) !== original.value)
@@ -160,6 +162,7 @@ const audioStageLabels: Record<string, string> = {
 }
 function accept(version: WritingVersion | null) {
   selected.value = version
+  blueGold.value = version?.coverTemplateId === 'blueGold'
   draft.value = { ...emptyPublishing(), ...version?.content }
   original.value = JSON.stringify(draft.value)
 }
@@ -248,6 +251,7 @@ const load = () => run(async () => {
       message.value = '本次创作方案已在历史对照中打开，当前暂存稿保持不变。'
     } else accept(requested)
   }
+  if (route.query.coverLayout === 'blueGold') blueGold.value = true
   if (generation.value?.revision) {
     revisionOpen.value = true
     revisionFields.value = [...generation.value.revision.fields]
@@ -283,7 +287,9 @@ async function switchVersion(id: string | null) {
 async function persistWriting() {
   await autosave.flush()
   const saved = await api.saveWriting({ projectId: props.id, ...scopeInput.value, kind: 'publishing', content: { ...draft.value }, basedOn: selected.value?.id ?? null, isConfirmed: false })
+  const selectedLayout = blueGold.value
   accept(saved); versions.value = [saved, ...versions.value]
+  blueGold.value = selectedLayout
   await autosave.flush()
 }
 const save = () => run(async () => { await persistWriting(); flashSave() })
@@ -368,7 +374,7 @@ async function playCompletedAudio() {
   void completedPlayer.value?.play()
 }
 const generate = () => run(async () => {
-  await startWritingGeneration({ projectId: props.id, ...scopeInput.value, providerId: providerId.value }, title.value)
+  await startWritingGeneration({ ...coverChoice.value, projectId: props.id, ...scopeInput.value, providerId: providerId.value }, title.value)
 })
 function openRevision() { revisionOpen.value = true }
 function selectRevision(field: PublishingField, checked: boolean | 'indeterminate') {
@@ -377,7 +383,7 @@ function selectRevision(field: PublishingField, checked: boolean | 'indeterminat
 const generateRevision = () => run(async () => {
   if (dirty.value) await persistWriting()
   if (!selected.value) throw new Error('请先生成或保存一套内容。')
-  await startWritingGeneration({ projectId: props.id, ...scopeInput.value, providerId: providerId.value, revision: { basedOn: selected.value.id, fields: [...revisionFields.value], instruction: revisionInstruction.value.trim() } }, title.value)
+  await startWritingGeneration({ ...coverChoice.value, projectId: props.id, ...scopeInput.value, providerId: providerId.value, revision: { basedOn: selected.value.id, fields: [...revisionFields.value], instruction: revisionInstruction.value.trim() } }, title.value)
 })
 const applyRevision = () => run(async () => {
   if (!preview.value) return
@@ -395,7 +401,7 @@ async function cancel() {
 }
 async function makeCover() {
   if (dirty.value) await save()
-  if (!dirty.value && selected.value) await router.push({ path: `/projects/${props.id}/covers`, query: { ...chapterQuery(chapterId.value), writingVersion: selected.value.id } })
+  if (!dirty.value && selected.value) await router.push({ path: `/projects/${props.id}/covers`, query: { ...chapterQuery(chapterId.value), writingVersion: selected.value.id, ...(blueGold.value ? { coverLayout: 'blueGold' } : selected.value.coverTemplateId ? { coverLayout: 'auto' } : {}) } })
 }
 async function copy(field: PublishingTextField, label: string) {
   copyLabel.value = label
@@ -534,7 +540,17 @@ onMounted(async () => {
           name="bolt"
           :class="{ spin: !!taskId }"
         /></span>
-        <div><h2>让灵感，成为这一期内容</h2><p>甲子 · {{ chapterId ? '读懂一章' : '读懂一本书' }} · 按内容自然展开</p></div>
+        <div>
+          <h2>让灵感，成为这一期内容</h2>
+          <p>甲子 · {{ chapterId ? '读懂一章' : '读懂一本书' }} · 按内容自然展开</p>
+          <label class="mt-2 flex items-center gap-2 text-sm">
+            <Checkbox
+              v-model="blueGold"
+              :disabled="busy || generating || revisionLocked"
+            />
+            典藏蓝金封面 · 书名独立，按三种比例留白
+          </label>
+        </div>
       </div>
       <div class="generation-actions">
         <template v-if="providers.length">
@@ -797,10 +813,16 @@ onMounted(async () => {
             :value="tab.value"
           >
             <p class="tab-intro sr-only">
-              {{ tab.value === 'publishing' ? '准备标题、介绍和话题标签，让感兴趣的观众找到你的作品。' : tab.value === 'audio' ? '自动生成或手动导入音频，再到视频制作识别字幕、生成原声 MG 成片。' : '为同一本书准备两种构图，用文字引出故事的第一眼。' }}
+              {{ tab.value === 'publishing' ? '准备标题、介绍和话题标签，让感兴趣的观众找到你的作品。' : tab.value === 'audio' ? '自动生成或手动导入音频，再到视频制作识别字幕、生成原声 MG 成片。' : '为同一本书准备三种构图，用文字引出故事的第一眼。' }}
+            </p>
+            <p
+              v-if="tab.value === 'cover' && blueGold"
+              class="mb-3 text-sm text-muted-foreground"
+            >
+              典藏蓝金 · 新封面采用固定版式。按项调整时勾选要更新的副标题或画面描述。
             </p>
             <section
-              v-if="tab.value === 'cover' && draft.coverDesign"
+              v-if="tab.value === 'cover' && draft.coverDesign && !blueGold"
               class="panel editor-section"
               aria-label="AI 推荐排版"
             >
@@ -915,7 +937,7 @@ onMounted(async () => {
                   :id="`result-help-${field.key}`"
                   class="muted editor-field-help"
                 >
-                  {{ field.help }}
+                  {{ blueGold && field.key === 'coverSubtitle' ? '右上角已显示书名。副标题只写短主题，章节有明确编号时使用「原编号 · 主题」。' : field.help }}
                 </p>
               </section>
             </div>

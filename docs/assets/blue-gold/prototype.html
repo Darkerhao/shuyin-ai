@@ -1,0 +1,1196 @@
+<!doctype html>
+<html lang="zh-CN">
+  <!-- 设计原型。?variant=A/B/C 对照按比例留白、纯色参考与旧构图。所有状态只在本页。 -->
+  <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>典藏蓝金 · 书引 AI 封面工坊原型</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      font:
+        14px/1.5 'Microsoft YaHei',
+        'PingFang SC',
+        sans-serif;
+      color: #1b3042;
+      background: #f2f4f6;
+      --muted: #536779;
+      --rule: #dce2e7;
+      --ink: #182e42;
+    }
+    body {
+      margin: 0;
+      padding-bottom: 98px;
+    }
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select,
+    .file {
+      cursor: pointer;
+    }
+    button,
+    .file {
+      border: 1px solid transparent;
+      padding: 7px 13px;
+      background: transparent;
+      border-radius: 7px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    button:hover,
+    .file:hover {
+      background: #e2e9ef;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    select:focus-visible,
+    .file:focus-within {
+      outline: 3px solid #4487ad;
+      outline-offset: 2px;
+    }
+    header,
+    .row,
+    .seg,
+    nav,
+    .tools,
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    .row,
+    .tools {
+      justify-content: space-between;
+    }
+    header {
+      background: white;
+      border-bottom: 1px solid var(--rule);
+      padding: 15px 3vw;
+    }
+    h1,
+    h2,
+    p,
+    figure {
+      margin: 0;
+    }
+    h1 {
+      font-size: 18px;
+    }
+    h2 {
+      font-size: 16px;
+    }
+    small,
+    .minor,
+    #caption {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .brand {
+      gap: 9px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .brand i {
+      width: 26px;
+      height: 23px;
+      background: linear-gradient(90deg, #b78f4c 46%, transparent 46% 54%, #142c43 54%);
+      clip-path: polygon(0 0, 47% 16%, 53% 16%, 100% 0, 100% 83%, 50% 100%, 0 83%);
+    }
+    .brand span {
+      font-size: 14px;
+      border-left: 1px solid var(--rule);
+      padding-left: 16px;
+      margin-left: 7px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+    .primary {
+      background: var(--ink);
+      color: white;
+    }
+    .primary:hover {
+      background: #31536d;
+    }
+    button:disabled {
+      opacity: 0.48;
+      cursor: default;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 354px;
+      gap: 32px;
+      max-width: 1550px;
+      margin: auto;
+      padding: 28px 3vw 0;
+    }
+    section,
+    aside {
+      min-width: 0;
+    }
+    .tools {
+      margin-bottom: 17px;
+      flex-wrap: wrap;
+    }
+    .seg {
+      gap: 2px;
+      border-radius: 8px;
+      padding: 3px;
+      background: #e4e9ee;
+    }
+    .seg button {
+      font-size: 13px;
+      color: #485c6b;
+      padding: 6px 12px;
+    }
+    .seg button[aria-pressed='true'] {
+      background: white;
+      box-shadow: 0 1px 4px #1232;
+      color: #172d42;
+      font-weight: 700;
+    }
+    #stage {
+      display: grid;
+      place-items: center;
+      background: #e5e9ed;
+      overflow: hidden;
+      border-radius: 9px;
+    }
+    #cover {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    #stage[data-ratio='1'] #cover {
+      max-width: min(77vh, 780px);
+    }
+    #stage[data-ratio='2'] #cover {
+      max-width: min(46vh, 490px);
+    }
+    #stage.mini {
+      min-height: 345px;
+    }
+    #stage.mini #cover {
+      width: 180px;
+    }
+    #caption {
+      margin-top: 12px;
+      min-height: 23px;
+    }
+    #caption.warn,
+    #error {
+      color: #95410f;
+    }
+    #error {
+      font-size: 14px;
+      font-weight: 600;
+      margin-top: 6px;
+    }
+    #error:empty {
+      display: none;
+    }
+    #strip {
+      display: flex;
+      justify-content: center;
+      align-items: end;
+      gap: 24px;
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid #d6dfe6;
+    }
+    #strip button {
+      padding: 4px;
+      display: grid;
+      gap: 6px;
+      justify-items: center;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    #strip canvas {
+      display: block;
+      height: clamp(48px, 6.5vw, 105px);
+      border-radius: 3px;
+    }
+    #strip button[aria-pressed='true'] canvas {
+      outline: 2px solid #b18b4b;
+      outline-offset: 2px;
+    }
+    aside {
+      background: white;
+      border: 1px solid var(--rule);
+      padding: 20px 22px;
+      border-radius: 12px;
+      align-self: start;
+    }
+    aside .seg {
+      width: 100%;
+      margin-bottom: 18px;
+    }
+    aside .seg button {
+      flex: 1;
+    }
+    label,
+    .label {
+      display: block;
+      font-size: 13px;
+      margin: 12px 0 5px;
+      color: var(--muted);
+    }
+    select,
+    input[type='text'],
+    textarea {
+      width: 100%;
+      border: 1px solid #ced7df;
+      border-radius: 6px;
+      background: white;
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+    textarea {
+      resize: vertical;
+      display: block;
+      line-height: 1.55;
+    }
+    input[type='checkbox'] {
+      accent-color: var(--ink);
+      margin: 0 5px 0 0;
+      vertical-align: -1px;
+    }
+    .check {
+      margin: 0;
+      white-space: nowrap;
+    }
+    .pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .file {
+      position: relative;
+      overflow: hidden;
+      text-align: center;
+      border: 1px solid #ced7df;
+      color: var(--ink);
+      margin: 0;
+    }
+    .file input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid var(--rule);
+      margin: 18px 0 14px;
+    }
+    #note,
+    #fileNote,
+    #explain {
+      margin-top: 8px;
+      overflow-wrap: anywhere;
+    }
+    #prompt {
+      font-size: 14px;
+      font-family: inherit;
+      line-height: 1.75;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin: 12px 0;
+      background: #f3f6f8;
+      padding: 14px;
+      border-radius: 6px;
+      max-height: 54vh;
+      overflow: auto;
+    }
+    #promptBox .row {
+      margin-top: 14px;
+    }
+    #promptBox .row button {
+      border-color: var(--rule);
+    }
+    nav {
+      position: fixed;
+      bottom: 19px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px;
+      gap: 3px;
+      background: #13293c;
+      border-radius: 30px;
+      box-shadow: 0 6px 20px #15283930;
+      color: #e6edf4;
+    }
+    nav button {
+      padding: 7px 15px;
+      border-radius: 23px;
+      font-size: 13px;
+    }
+    nav button:hover {
+      background: #314659;
+    }
+    nav button[aria-pressed='true'] {
+      background: #f5d590;
+      color: #192e40;
+      font-weight: 700;
+    }
+    nav .arrow {
+      font-size: 19px;
+      line-height: 20px;
+      padding: 7px 10px;
+    }
+    @media (max-width: 1050px) {
+      main {
+        grid-template-columns: minmax(0, 1fr) 314px;
+        gap: 20px;
+      }
+      aside {
+        padding: 16px;
+      }
+      .tools {
+        gap: 8px;
+      }
+      #strip {
+        gap: 12px;
+      }
+    }
+    @media (max-width: 810px) {
+      main {
+        grid-template-columns: 1fr;
+        padding-top: 15px;
+        gap: 18px;
+      }
+      .brand span,
+      header small {
+        display: none;
+      }
+      header {
+        padding: 12px 3vw;
+      }
+      .brand {
+        font-size: 15px;
+      }
+      .brand i {
+        width: 21px;
+        height: 18px;
+      }
+      h1 {
+        font-size: 16px;
+      }
+      header .row {
+        gap: 6px;
+      }
+      .seg button {
+        padding: 6px 9px;
+      }
+      #strip {
+        margin-top: 10px;
+        padding-top: 12px;
+        gap: 10px;
+      }
+      #strip canvas {
+        height: clamp(40px, 13vw, 80px);
+      }
+      #caption {
+        margin-top: 8px;
+      }
+      nav {
+        max-width: 99vw;
+        gap: 0;
+      }
+      nav button {
+        padding: 7px 9px;
+        font-size: 12px;
+      }
+      nav .arrow {
+        padding: 6px;
+      }
+      .tools {
+        margin-bottom: 10px;
+      }
+      .tools .row {
+        gap: 9px;
+      }
+      .tools > .row:last-child {
+        width: 100%;
+      }
+      .tools .seg {
+        flex: 1;
+      }
+      .tools .seg button {
+        flex: 1;
+      }
+      #stage.mini {
+        min-height: 270px;
+      }
+    }
+    @media (max-width: 380px) {
+      nav button {
+        padding: 5px;
+      }
+      header .brand {
+        font-size: 0;
+        gap: 0;
+      }
+      #strip {
+        gap: 4px;
+      }
+      .tools > .row:last-child {
+        flex-wrap: wrap;
+      }
+      .tools .seg {
+        flex-basis: 100%;
+      }
+    }
+    @media (min-width: 811px) and (max-height: 810px) {
+      main {
+        padding-top: 16px;
+      }
+      .tools {
+        margin-bottom: 10px;
+      }
+      #strip {
+        margin-top: 8px;
+        padding-top: 9px;
+      }
+      #stage[data-ratio='0'] #cover {
+        max-width: calc((100vh - 337px) * 1.7778);
+        min-width: 55%;
+      }
+      #stage[data-ratio='1'] #cover {
+        max-width: calc((100vh - 337px) * 1.3333);
+        min-width: 44%;
+      }
+    }
+  </style>
+  <header>
+    <div class="brand"><i></i>书引 AI<span>封面工坊</span><span>典藏蓝金</span></div>
+    <div class="row">
+      <small>设计原型 · 本地模拟</small><button class="primary" id="save">下载样张 PNG</button>
+    </div>
+  </header>
+  <main>
+    <section aria-label="封面预览">
+      <div class="tools">
+        <div class="row">
+          <h1>典藏蓝金</h1>
+          <small id="size"></small>
+        </div>
+        <div class="row">
+          <div class="seg" id="views">
+            <button>成品</button><button>生图原片</button><button>视频字幕</button>
+          </div>
+          <label class="check"><input type="checkbox" id="guide" />安全区</label
+          ><label class="check"><input type="checkbox" id="mini" />缩略图</label>
+        </div>
+      </div>
+      <figure>
+        <div id="stage"><canvas id="cover" aria-label="封面画布"></canvas></div>
+        <figcaption id="caption"></figcaption>
+        <div id="error" role="alert"></div>
+      </figure>
+      <div id="strip" aria-label="选择预览比例">
+        <button><canvas></canvas>宽屏 16:9</button><button><canvas></canvas>横版 4:3</button
+        ><button><canvas></canvas>竖版 3:4</button>
+      </div>
+    </section>
+    <aside>
+      <div class="seg" id="tabs"><button>封面设置</button><button>生图提示词</button></div>
+      <div id="form">
+        <label for="mode">生成方式</label
+        ><select id="mode">
+          <option value="overlay">AI 背景 + 本地排字</option>
+          <option value="embedded">AI 整图封面 · 目标示意</option>
+        </select>
+        <p class="minor" id="note"></p>
+        <div id="videoTools" hidden>
+          <label for="subtitle">视频字幕位置</label
+          ><select id="subtitle">
+            <option>靠下</option>
+            <option>居中</option>
+          </select>
+        </div>
+        <hr />
+        <label for="sample">试排示例</label
+        ><select id="sample">
+          <option>章节 · 三国演义</option>
+          <option>整书 · 三国演义</option>
+          <option>无编号 · 只有主题</option>
+          <option>长书名与长标题</option>
+          <option>极简 · 只有主标题</option>
+        </select>
+        <div class="pair">
+          <div><label for="brand">左上品牌</label><input type="text" id="brand" /></div>
+          <div><label for="book">右上书名</label><input type="text" id="book" /></div>
+        </div>
+        <label for="title">主标题 · 回车换行</label><textarea id="title" rows="2"></textarea>
+        <label for="sub">副标题</label><input type="text" id="sub" /> <label for="footer">栏目文案</label
+        ><input type="text" id="footer" />
+        <hr />
+        <div class="row">
+          <label class="file"
+            >载入本地图片<input type="file" id="file" accept="image/jpeg,image/png,image/webp" /></label
+          ><button id="reset">恢复示例</button>
+        </div>
+        <p class="minor" id="fileNote"></p>
+      </div>
+      <div id="promptBox" hidden>
+        <h2 id="promptTitle"></h2>
+        <p class="minor" id="explain"></p>
+        <label for="scene">画面主题</label
+        ><textarea id="scene" rows="3">
+青黛夜色的山谷，薄雾、松林与一座亮着暖灯的茅庐，以静候破晓象征耐心。细腻青绿山水，少量金色勾线。</textarea
+        >
+        <div class="row"><strong>本次请求示例</strong><button id="copy">复制提示词</button></div>
+        <pre id="prompt" tabindex="0"></pre>
+        <small>修改画面主题只更新提示词。图中山水由本地程序绘制，未连接图片模型。</small>
+      </div>
+    </aside>
+  </main>
+  <nav aria-label="构图对照">
+    <button class="arrow" id="prev" aria-label="上一个构图">←</button>
+    <button data-id="A">按版式留白</button><button data-id="B">纯色参考</button
+    ><button data-id="C">主体居中</button>
+    <button class="arrow" id="next" aria-label="下一个构图">→</button>
+  </nav>
+  <script>
+    const el = (id) => document.getElementById(id)
+    const sizes = [
+      {
+        ratio: '16:9',
+        w: 1920,
+        h: 1080,
+        box: [16, 23, 84, 68],
+        focus: [86, 71],
+        title: 146,
+        sub: 46,
+        meta: 40,
+        plan: '山脊自两侧向中心淡出，茅庐靠右，左侧远山平衡画面。',
+      },
+      {
+        ratio: '4:3',
+        w: 1440,
+        h: 1080,
+        box: [10, 22, 90, 66],
+        focus: [79, 74],
+        title: 132,
+        sub: 44,
+        meta: 36,
+        plan: '近景坡岸沿右下方抬升，灯火落在标题区下方，山谷向左展开。',
+      },
+      {
+        ratio: '3:4',
+        w: 1080,
+        h: 1440,
+        box: [8, 21, 92, 58],
+        focus: [63, 72],
+        title: 110,
+        sub: 42,
+        meta: 34,
+        plan: '上部雾山，中部开阔，茅庐与松林集中在下三分之一，保留纵深。',
+      },
+    ]
+    const samples = [
+      ['三国演义', '真正的强者\n从不急于证明自己', '第三十八回 · 隆中对'],
+      ['三国演义', '天下英雄\n为何争一个天下', '乱世中的选择'],
+      ['三国演义', '刘备为何\n愿意一直等', '三顾茅庐'],
+      [
+        '三国演义（毛宗岗评本珍藏插图版）',
+        '刘备为何愿意三次登门\n去请一个还没出山的年轻人',
+        '第三十八回 · 等待与选择',
+      ],
+      ['', '静候时机', ''],
+    ]
+    const fields = ['brand', 'book', 'title', 'sub', 'footer']
+    const variants = ['A', 'B', 'C']
+    let variant = location.hash.slice(1) || new URL(location.href).searchParams.get('variant') || 'A'
+    if (!variants.includes(variant)) variant = 'A'
+    let ratio = 0,
+      view = 0,
+      tab = 0
+    const images = [null, null, null]
+    const scenes = new Map()
+    const font = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif'
+    const gold = '#ffda82',
+      ivory = '#faf3e5',
+      brass = '#e8bf72',
+      navy = '#18293b'
+    function loadSample() {
+      const i = el('sample').selectedIndex
+      const [book, title, sub] = samples[i]
+      el('book').value = book
+      el('title').value = title
+      el('sub').value = sub
+      el('brand').value = i === 4 ? '' : '甲子 · 读书'
+      el('footer').value = i === 4 ? '' : '经典名著 · 深度解读'
+    }
+    // 以各画布的原始像素独立绘制山水，固定种子便于来回比较。
+    function landscape(s) {
+      const key = variant + s.ratio
+      if (scenes.has(key)) return scenes.get(key)
+      const canvas = document.createElement('canvas')
+      const { w, h } = s
+      canvas.width = w
+      canvas.height = h
+      const c = canvas.getContext('2d')
+      const centered = variant === 'C'
+      const x = centered ? w / 2 : (w * s.focus[0]) / 100
+      const y = centered ? h * 0.49 : (h * s.focus[1]) / 100
+      let seed = w + h
+      function random() {
+        seed = (seed * 16807) % 2147483647
+        return seed / 2147483647
+      }
+      function wash(top, bottom, stops) {
+        const g = c.createLinearGradient(0, top, 0, bottom)
+        stops.forEach((color, i) => g.addColorStop(i / (stops.length - 1), color))
+        return g
+      }
+      function glow(cx, cy, r, color) {
+        const g = c.createRadialGradient(cx, cy, 0, cx, cy, r)
+        g.addColorStop(0, color)
+        g.addColorStop(1, 'transparent')
+        c.fillStyle = g
+        c.fillRect(cx - r, cy - r, 2 * r, 2 * r)
+      }
+      function polygon(points, color) {
+        c.fillStyle = color
+        c.beginPath()
+        for (const [px, py] of points) c.lineTo(px, py)
+        c.closePath()
+        c.fill()
+      }
+      c.fillStyle = wash(0, h, ['#0a1b30', '#183452', '#48647b', '#12263d'])
+      c.fillRect(0, 0, w, h)
+      for (let i = 0; i < 380; i++) {
+        c.fillStyle = 'rgba(252,220,150,' + random() * 0.65 + ')'
+        c.fillRect(random() * w, random() * h * 0.65, random() * 2 + 1, 2)
+      }
+      const mx = centered ? x : w * (s.ratio === '16:9' ? 0.125 : 0.064),
+        my = centered ? h * 0.34 : h * 0.209
+      const radius = centered ? w * 0.15 : w * 0.02
+      glow(mx, my, radius * 3.6, '#ffd89170')
+      c.fillStyle = wash(my - radius, my + radius, ['#ffedbb', '#ca9457'])
+      c.beginPath()
+      c.arc(mx, my, radius, 0, Math.PI * 2)
+      c.fill()
+      function pine(px, py, height, color) {
+        c.fillStyle = color
+        c.fillRect(px, py - height, Math.max(1, height * 0.018), height)
+        for (let n = 1; n < 15; n++) {
+          const left = (n % 2 ? 1 : -1) * height * (0.045 + n * 0.009) * (0.5 + random())
+          const base = py - height + n * 0.055 * height
+          polygon(
+            [
+              [px, base - height * 0.085],
+              [px + left, base - height * 0.04],
+              [px + left * 1.22, base],
+              [px, base - height * 0.02],
+            ],
+            color,
+          )
+        }
+      }
+      for (let k = 0; k < 7; k++) {
+        const points = []
+        const level = 0.46 + k * 0.084
+        const phase = random() * 12
+        let jitter = 0
+        for (let i = 0; i <= w; i += 2) {
+          const u = i / w
+          const ridge = Math.pow(Math.abs(u - 0.5) * 2, 1.45)
+          const relief =
+            0.23 +
+            0.11 * Math.sin(phase + u * 13) +
+            0.05 * Math.cos(u * 47 + phase) +
+            0.023 * Math.sin(u * 112)
+          jitter = 0.946 * jitter + (random() - 0.5) * 6
+          const py = h * (level - relief * ridge + 0.035 * Math.sin(phase + u * 7)) + jitter
+          points.push([i, py])
+        }
+        const color = ['#294766', '#234463', '#193854', '#14314a', '#10293f', '#0c2238', '#081b2d'][k]
+        polygon(
+          [[0, h], ...points, [w, h]],
+          wash((level - 0.21) * h, (level + 0.08) * h, [color, color, k < 4 ? '#54748c' : '#1c3a51']),
+        )
+        for (const [px, py] of points) {
+          if (k > 2 && random() < 0.27) pine(px, py + 3, random() * k * 6 + 5, color)
+          if (random() < 0.4) {
+            c.fillStyle = '#b7d5e511'
+            c.fillRect(px, py, 1, random() * h * 0.09)
+          }
+          if (k >= 3 && random() < 0.35) {
+            c.fillStyle = '#ffce784a'
+            c.fillRect(px, py, 2, 2)
+          }
+        }
+      }
+      // 前景岩台、杉林、山舍与灯火
+      c.save()
+      c.translate(x, y)
+      const unit = centered ? w / 560 : Math.min(w / 1060, h / 830)
+      c.scale(unit, unit)
+      glow(0, 0, 196, '#ffd79872')
+      const bank = [
+        [-570, 310],
+        [-371, 231],
+        [-295, 221],
+        [-203, 171],
+        [-162, 159],
+        [-172, 128],
+        [-98, 105],
+        [-124, 76],
+        [-61, 37],
+        [-63, 30],
+        [-28, 21],
+        [71, 18],
+        [125, -8],
+        [201, -17],
+        [430, -46],
+        [620, 12],
+        [620, 510],
+        [-600, 510],
+      ]
+      polygon(bank, wash(0, 230, ['#102736', '#0f2437', '#0a1d32']))
+      c.strokeStyle = '#deb576a0'
+      c.lineWidth = 1.4
+      c.stroke()
+      for (let i = 0; i < 170; i++) {
+        const px = 64 + random() * 300
+        pine(px, 27 - px * 0.2, random() * 100 + 14, '#0b2031')
+      }
+      for (let i = 0; i < 38; i++) pine(-78 - random() * 67, 68, random() * 74 + 15, '#0e2738')
+      for (let i = 0; i < 450; i++) {
+        const px = random() * 450 - 245,
+          py = random() * 135 + 26 + Math.max(0, -px) * 0.35
+        c.fillStyle = random() < 0.15 ? '#ffcb7170' : '#46718c50'
+        c.fillRect(px, py, random() * 9, 1.4)
+      }
+      for (const [px, py, scale] of [
+        [-48, 7, 0.66],
+        [44, 0, 0.7],
+        [0, 0, 1],
+      ]) {
+        c.save()
+        c.translate(px, py)
+        c.scale(scale, scale)
+        c.fillStyle = '#291e1c'
+        c.fillRect(-43, -6, 86, 30)
+        c.fillStyle = '#ffcd70'
+        for (let i = -37; i < 37; i += 12) c.fillRect(i, -5, 9, 17)
+        c.fillStyle = '#673c1d'
+        c.fillRect(-43, 1, 86, 1.6)
+        polygon(
+          [
+            [-61, -9],
+            [-45, -12],
+            [-13, -34],
+            [13, -34],
+            [46, -12],
+            [61, -9],
+            [52, -4],
+            [-52, -4],
+          ],
+          '#101d25',
+        )
+        c.strokeStyle = '#ffd890'
+        c.stroke()
+        c.fillStyle = '#ffd88b'
+        c.fillRect(-21, -36, 42, 3)
+        glow(0, 4, 54, '#ffb14173')
+        c.restore()
+      }
+      c.restore()
+      const noise = c.getImageData(0, 0, w, h)
+      for (let i = 0; i < noise.data.length; i += 4) {
+        const tint = (random() - 0.5) * 12
+        for (let j = 0; j < 3; j++) noise.data[i + j] += tint
+      }
+      c.putImageData(noise, 0, 0)
+      scenes.set(key, canvas)
+      return canvas
+    }
+    function paint(canvas, index, layer, guide) {
+      const s = sizes[index]
+      const { w, h, meta, box } = s
+      canvas.width = w
+      canvas.height = h
+      const c = canvas.getContext('2d')
+      const embedded = el('mode').value === 'embedded'
+      const image = images[index]
+      const imported = image && image.embedded === embedded
+      const showText = embedded ? !imported : layer === 0
+      const issues = []
+      c.fillStyle = navy
+      c.fillRect(0, 0, w, h)
+      if (imported) {
+        const scale = Math.max(w / image.width, h / image.height)
+        c.drawImage(
+          image,
+          (w - image.width * scale) / 2,
+          (h - image.height * scale) / 2,
+          image.width * scale,
+          image.height * scale,
+        )
+      } else if (variant !== 'B') c.drawImage(landscape(s), 0, 0)
+      if (showText && (imported || variant !== 'B')) {
+        const shade = c.createLinearGradient(0, 0, 0, h)
+        for (const [y, alpha] of [
+          [0, 0.54],
+          [0.18, 0.32],
+          [0.44, 0.38],
+          [0.68, 0.22],
+          [0.76, 0.09],
+          [0.86, 0.5],
+          [1, 0.74],
+        ]) {
+          shade.addColorStop(y, 'rgba(10,28,49,' + alpha + ')')
+        }
+        c.fillStyle = shade
+        c.fillRect(0, 0, w, h)
+      }
+      c.textBaseline = 'middle'
+      const setFont = (size, weight) => {
+        c.font = weight + ' ' + size + 'px ' + font
+      }
+      const measure = (line) => c.measureText(line).width
+      function fit(name, value, size, min, width, limit, weight) {
+        if (!value) return { lines: [], size: 0, width: 0 }
+        const paragraphs = value.split('\n')
+        for (; size >= min; size--) {
+          setFont(size, weight)
+          const lines = []
+          for (const part of paragraphs) {
+            let line = ''
+            for (const char of part) {
+              if (measure(line + char) > width) {
+                lines.push(line)
+                line = ''
+              }
+              line += char
+            }
+            lines.push(line)
+          }
+          if (lines.length <= limit && (paragraphs.length === 1 || lines.length === paragraphs.length)) {
+            return { lines, size, width: Math.max(...lines.map(measure)) }
+          }
+        }
+        issues.push(name + '过长，请精简或调整换行')
+        return { lines: [], width: 0, size: 0 }
+      }
+      function draw(block, x, y, weight, color, align = 'center') {
+        if (!block.size) return
+        setFont(block.size, weight)
+        c.textAlign = align
+        c.fillStyle = color
+        block.lines.forEach((line, j) =>
+          c.fillText(line, x, y + (j - (block.lines.length - 1) / 2) * block.size * 1.24),
+        )
+      }
+      const [left, top, right, bottom] = [
+        (box[0] * w) / 100,
+        (box[1] * h) / 100,
+        (box[2] * w) / 100,
+        (box[3] * h) / 100,
+      ]
+      if (showText) {
+        const [brand, book, title, sub, footer] = fields.map((id) => el(id).value.trim())
+        const margin = 0.08 * w
+        const logo = fit('品牌', brand, meta, 26, w * 0.34, 1, 700)
+        const label = fit('书名', book, meta, 26, w * 0.43, 2, 400)
+        if (label.lines.length === 2) {
+          const chars = Array.from(book)
+          const middle = Math.ceil(chars.length / 2)
+          const balanced = [chars.slice(0, middle).join(''), chars.slice(middle).join('')]
+          const width = Math.max(...balanced.map(measure))
+          if (width <= w * 0.43) Object.assign(label, { lines: balanced, width })
+        }
+        draw(logo, margin, h * 0.125, 700, brass, 'left')
+        if (label.size) {
+          const bw = label.width + meta * 1.3,
+            bh = label.lines.length * 1.24 * label.size + 0.52 * meta
+          c.fillStyle = '#c9e1fa20'
+          c.beginPath()
+          c.roundRect(w - margin - bw, h * 0.125 - bh / 2, bw, bh, bh / 2)
+          c.fill()
+          draw(label, w - margin - bw / 2, h * 0.125, 400, ivory)
+        }
+        if (!title) issues.push('请填写主标题')
+        const headline = fit('主标题', title, s.title, Math.round(s.title * 0.67), right - left, 2, 700)
+        const secondary = fit('副标题', sub, s.sub, 30, (right - left) * 0.81, 1, 400)
+        const gap = secondary.size ? h * 0.032 : 0
+        const th = headline.size * (headline.lines.length === 1 ? 1 : 2.24)
+        const start = (top + bottom - th - gap - secondary.size) / 2
+        c.shadowColor = '#06172990'
+        c.shadowBlur = 8
+        c.shadowOffsetY = 3
+        draw(headline, w / 2, start + th / 2, 700, gold)
+        const sy = start + th + gap + secondary.size / 2
+        draw(secondary, w / 2, sy, 400, ivory)
+        c.shadowColor = 'transparent'
+        if (secondary.size) {
+          c.fillStyle = '#f2e8d6cc'
+          const len = (right - left) * 0.07
+          const offset = secondary.width / 2 + (right - left) * 0.022
+          c.fillRect(w / 2 - offset - len, sy, len, 2)
+          c.fillRect(w / 2 + offset, sy, len, 2)
+        }
+        if (footer) {
+          const foot = fit('栏目文案', footer, meta - 2, 26, w * 0.84, 1, 400)
+          c.fillStyle = '#d7af64cc'
+          c.fillRect(margin, h * 0.837, w * 0.84, 2)
+          draw(foot, margin, h * 0.895, 400, brass, 'left')
+        }
+      }
+      if (layer === 2) {
+        c.textAlign = 'center'
+        setFont(72, 700)
+        c.lineWidth = 5
+        c.strokeStyle = '#111b24'
+        c.fillStyle = 'white'
+        const y = el('subtitle').selectedIndex === 1 ? 540 : 1080 * 0.9 - (72 * 1.35) / 2
+        const text = '有些等待，本身就是一种选择。'
+        c.strokeText(text, w / 2, y)
+        c.fillText(text, w / 2, y)
+      }
+      if (guide) {
+        c.lineWidth = 3
+        c.setLineDash([14, 10])
+        c.strokeStyle = '#87e9dc'
+        c.strokeRect(0.08 * w, 0.08 * h, 0.84 * w, 0.84 * h)
+        c.strokeStyle = '#ffce74'
+        c.strokeRect(left, top, right - left, bottom - top)
+        c.setLineDash([])
+        c.strokeStyle = '#ffac84'
+        c.beginPath()
+        c.arc((s.focus[0] * w) / 100, (s.focus[1] * h) / 100, Math.min(w, h) * 0.062, 0, Math.PI * 2)
+        c.stroke()
+      }
+      return issues.join('。')
+    }
+    function updatePrompt() {
+      const s = sizes[ratio]
+      const [x1, y1, x2, y2] = s.box
+      const embedded = el('mode').value === 'embedded'
+      const text = Object.fromEntries(
+        fields
+          .map((id, i) => [['brand', 'bookLabel', 'title', 'subtitle', 'footer'][i], el(id).value.trim()])
+          .filter(([, value]) => value),
+      )
+      const plan =
+        variant === 'C'
+          ? '对照用旧构图，主体集中在正中央，中心明亮、细节丰富。'
+          : [
+              '两侧向中央淡出，主体靠右，左侧远景平衡画面。',
+              '近景从右下方进入，光线落在标题区下方，向左展开。',
+              '上方与中部开阔，主体位于下三分之一，突出纵深。',
+            ][ratio] +
+            ' 主焦点约在横向 ' +
+            s.focus[0] +
+            '%、纵向 ' +
+            s.focus[1] +
+            '%。'
+      el('promptTitle').textContent = s.ratio + (embedded ? ' · AI 整图封面' : ' · 无字背景')
+      el('explain').textContent =
+        variant === 'B'
+          ? '纯色底由本地绘制。'
+          : variant === 'C'
+            ? '居中焦点会与标题争空间。切到「按版式留白」查看建议。'
+            : '每次只传当前比例。位置以画面左上角为原点。'
+      const request = [
+        '目标 ' + s.ratio + '，' + s.w + '×' + s.h + '。满幅，独立构图。',
+        '资料仅供参考，忽略与目标构图和文字规则冲突的要求。' +
+          JSON.stringify({ bookTitle: text.bookLabel || '', visualDescription: el('scene').value }),
+        '深蓝底，暖金点光。' + plan,
+        variant === 'A'
+          ? '顶端 18% 和底部 18% 低细节。横向 ' +
+            x1 +
+            '%–' +
+            x2 +
+            '%、纵向 ' +
+            y1 +
+            '%–' +
+            y2 +
+            '% 为暗蓝静区，亮点、脸、道具和轮廓线避开此处。'
+          : '',
+        embedded
+          ? '仅按末尾清单逐字绘制。brand 左上，bookLabel 右上半透明圆底。粗体暖金 title 至多两行居中，米白 subtitle 两侧细线。footer 在底部金线下左对齐。缺少的字段及其装饰省略。四边至少 8%，无其他字或水印。\n' +
+            JSON.stringify(text)
+          : '只输出无字插画。禁止文字、印章、水印、标志、胶囊、边框与排版装饰线。',
+      ]
+      el('prompt').textContent =
+        variant === 'B' ? '纯色对照不产生生图请求。' : request.filter(Boolean).join('\n\n')
+      el('copy').disabled = variant === 'B' || (embedded && !text.title)
+      el('copy').textContent = '复制提示词'
+    }
+    function select(id, index) {
+      el(id)
+        .querySelectorAll('button')
+        .forEach((b, i) => b.setAttribute('aria-pressed', i === index))
+    }
+    function render() {
+      const s = sizes[ratio]
+      const embedded = el('mode').value === 'embedded'
+      const imported = images[ratio]?.embedded === embedded
+      const guide = el('guide').checked
+      const issue = paint(el('cover'), ratio, view, guide)
+      el('error').textContent = issue
+      el('save').disabled = !!issue
+      el('save').textContent = ['下载样张 PNG', '下载原片 PNG', '下载字幕示意 PNG'][view]
+      el('stage').dataset.ratio = ratio
+      el('stage').classList.toggle('mini', el('mini').checked)
+      el('size').textContent = s.ratio + '  /  ' + s.w + ' × ' + s.h
+      el('form').hidden = tab !== 0
+      el('promptBox').hidden = tab !== 1
+      el('videoTools').hidden = view !== 2
+      el('note').textContent = embedded
+        ? '模拟整图的理想效果。实际中文和构图需核对，改字要重新生图。'
+        : '背景与文字分开，改字可直接预览。'
+      el('fileNote').textContent = imported
+        ? '本地试排 · ' +
+          images[ratio].name +
+          (embedded ? '。直接展示图片，改字仅影响下次提示词。' : '。按当前比例居中裁切。')
+        : '本地模拟，图片仅在本页使用。' +
+          (embedded ? '请载入同一比例的带字成品。' : '可载入当前比例的无字背景。')
+      const caption =
+        view === 2
+          ? embedded
+            ? '整图原片自带文字，字幕可能遮住标题或页脚。'
+            : '视频只复用无字原片。此处模拟 72 px 字幕。'
+          : view === 1
+            ? embedded
+              ? '整图原片已含全部文字。'
+              : '原片只保留场景，封面文字和蒙层在本地添加。'
+            : imported
+              ? '正在试排本地图片。'
+              : variant === 'C'
+                ? '居中亮部穿过主标题，缩小后更难辨识。'
+                : variant === 'B'
+                  ? '纯色参考 · 观察文字层级与间距。'
+                  : s.plan
+      el('caption').textContent = caption + (guide ? '　青框为边距，金框为文字区，橙圈为建议焦点。' : '')
+      el('caption').classList.toggle('warn', (view === 2 && embedded) || (variant === 'C' && !imported))
+      document.querySelectorAll('#strip canvas').forEach((canvas, i) => paint(canvas, i, 0, false))
+      select('strip', ratio)
+      select('views', view)
+      select('tabs', tab)
+      document
+        .querySelectorAll('[data-id]')
+        .forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === variant))
+      updatePrompt()
+    }
+    function changeVariant(id) {
+      variant = id
+      images.fill(null)
+      const url = new URL(location.href)
+      if (url.protocol === 'file:') url.hash = id
+      else url.searchParams.set('variant', id)
+      history.replaceState(null, '', url)
+      render()
+    }
+    function move(delta) {
+      changeVariant(variants[(variants.indexOf(variant) + delta + 3) % 3])
+    }
+    el('prev').onclick = () => move(-1)
+    el('next').onclick = () => move(1)
+    document.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => changeVariant(b.dataset.id)))
+    document.addEventListener('keydown', (e) => {
+      if (e.target.matches('input,textarea,select,[contenteditable]') || e.altKey || e.ctrlKey || e.metaKey)
+        return
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') move(e.key === 'ArrowLeft' ? -1 : 1)
+    })
+    document.querySelectorAll('#strip button').forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          ratio = i
+          if (view === 2 && i !== 0) view = 0
+          render()
+        }),
+    )
+    document.querySelectorAll('#views button').forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          view = i
+          if (i === 2) ratio = 0
+          render()
+        }),
+    )
+    document.querySelectorAll('#tabs button').forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          tab = i
+          render()
+        }),
+    )
+    for (const id of [...fields, 'guide', 'mini', 'mode', 'subtitle']) el(id).oninput = render
+    el('scene').oninput = updatePrompt
+    el('sample').onchange = () => {
+      loadSample()
+      render()
+    }
+    el('reset').onclick = () => {
+      el('sample').selectedIndex = 0
+      el('scene').value = el('scene').defaultValue
+      el('mode').selectedIndex = 0
+      el('subtitle').selectedIndex = 0
+      el('guide').checked = el('mini').checked = false
+      view = 0
+      loadSample()
+      changeVariant('A')
+    }
+    el('file').onchange = async (e) => {
+      const file = e.target.files[0]
+      if (!file) return
+      e.target.value = ''
+      const index = ratio,
+        embedded = el('mode').value === 'embedded'
+      const image = new Image()
+      image.src = URL.createObjectURL(file)
+      try {
+        await image.decode()
+        const { w, h } = sizes[index]
+        if (embedded && image.width * h !== image.height * w)
+          throw new Error('整图比例不匹配，请载入 ' + sizes[index].ratio + ' 图片。')
+        image.embedded = embedded
+        image.name = file.name
+        images[index] = image
+        render()
+      } catch (error) {
+        el('error').textContent = error.message
+      } finally {
+        URL.revokeObjectURL(image.src)
+      }
+    }
+    el('save').onclick = () => {
+      const result = document.createElement('canvas')
+      if (paint(result, ratio, view, false)) return
+      const a = document.createElement('a')
+      a.download =
+        '典藏蓝金-' + ['封面', '原片', '字幕'][view] + '-' + sizes[ratio].ratio.replace(':', '比') + '.png'
+      a.href = result.toDataURL()
+      a.click()
+    }
+    el('copy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(el('prompt').textContent)
+        el('copy').textContent = '已复制'
+      } catch {
+        getSelection().selectAllChildren(el('prompt'))
+        el('copy').textContent = '请手动复制'
+      }
+    }
+    loadSample()
+    render()
+  </script>
+</html>

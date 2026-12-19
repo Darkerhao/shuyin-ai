@@ -13,6 +13,10 @@ use crate::{
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
+const BLUE_GOLD_WRITING: &str = "publishing-v17";
+const BLUE_GOLD_REVISION: &str = "publishing-revision-v15";
+pub(super) const BLUE_GOLD_CHECK: &str = "content-check-v8";
+
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ModelOptionField {
@@ -121,6 +125,8 @@ pub struct WritingVersion {
     pub source_type: String,
     pub model_name: String,
     pub prompt_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover_template_id: Option<&'static str>,
     pub is_confirmed: bool,
     pub created_at: String,
 }
@@ -129,6 +135,12 @@ fn row_version(r: &Row<'_>) -> rusqlite::Result<WritingVersion> {
     let content = serde_json::from_str(&json).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(e))
     })?;
+    let prompt_version: String = r.get(7)?;
+    let cover_template_id = matches!(
+        prompt_version.as_str(),
+        BLUE_GOLD_WRITING | BLUE_GOLD_REVISION | BLUE_GOLD_CHECK
+    )
+    .then_some(super::covers::BLUE_GOLD);
     Ok(WritingVersion {
         id: r.get(0)?,
         project_id: r.get(1)?,
@@ -149,7 +161,8 @@ fn row_version(r: &Row<'_>) -> rusqlite::Result<WritingVersion> {
         content,
         source_type: r.get(5)?,
         model_name: r.get(6)?,
-        prompt_version: r.get(7)?,
+        prompt_version,
+        cover_template_id,
         is_confirmed: r.get(8)?,
         created_at: r.get(9)?,
     })
@@ -177,6 +190,8 @@ pub struct SaveWritingInput {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GenerationInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_template_id: Option<String>,
     pub project_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapter_id: Option<String>,
@@ -185,6 +200,22 @@ pub struct GenerationInput {
     pub provider_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<RevisionInput>,
+}
+impl GenerationInput {
+    pub fn prompt(&self) -> (&'static str, &'static str) {
+        match (self.cover_template_id.as_deref(), self.revision.is_some()) {
+            (Some(super::covers::BLUE_GOLD), true) => (
+                BLUE_GOLD_REVISION,
+                include_str!("../../../prompts/publishing-revision-v15.md"),
+            ),
+            (Some(super::covers::BLUE_GOLD), false) => (
+                BLUE_GOLD_WRITING,
+                include_str!("../../../prompts/publishing-v17.md"),
+            ),
+            (_, true) => (revision::PROMPT_VERSION, revision::SYSTEM_PROMPT),
+            (_, false) => (PROMPT_VERSION, ai::SYSTEM_PROMPT),
+        }
+    }
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -511,7 +542,8 @@ impl Database {
             let p=provider(c,&input.provider_id)?;
             if !p.input.is_enabled || p.input.model_kind != "text" {return Err("请选择已启用的文本模型。".into());}
             let id=new_id(c)?;
-            let prompt = if input.revision.is_some() { revision::PROMPT_VERSION } else { PROMPT_VERSION };
+            if input.cover_template_id.as_deref().is_some_and(|id| id != super::covers::BLUE_GOLD) { return Err("创作版式无效。".into()); }
+            let prompt = input.prompt().0;
             c.execute(&format!("INSERT INTO ai_tasks(id,project_id,kind,provider_id,model_name,prompt_version,status,input_json,created_at,chapter_id) VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,{NOW},?8)"),params![id,input.project_id,"publishing",input.provider_id,p.input.model_name,prompt,serde_json::to_string(&input).map_err(|e|e.to_string())?,input.chapter_id]).map_err(|e|e.to_string())?;
             if let Some(binding) = binding { super::automation::bind(c, binding, &input.project_id, &id)?; }
             transaction.commit().map_err(|e| e.to_string())?;
@@ -528,6 +560,9 @@ impl Database {
             if !p.input.is_enabled || p.input.model_kind != "text" {return Err("请选择已启用的文本模型。".into());}
             let base = revision_base(c, &input)?;
             let mut user=serde_json::json!({"book":{"title":project.input.title,"author":project.input.author,"description":project.input.description,"sourceNotes":project.input.source_notes}});
+            if input.cover_template_id.as_deref() == Some(super::covers::BLUE_GOLD) {
+                user["coverLayout"] = super::covers::blue_gold().clone();
+            }
             let mut book_title = project.input.title;
             let chapter_title = input.source_snapshot.as_ref().map(|source| source.chapter_title.clone());
             if let Some(run) = super::automation::generation_run(c, id)? {
@@ -563,7 +598,7 @@ impl Database {
             let running:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM ai_tasks WHERE id=?1 AND status='running')",[id],|r|r.get(0)).map_err(|e|e.to_string())?;
             if !running{return Err("任务已取消或结束，结果未写入。".into());}
             super::automation::generation_run(&tx, id)?;
-            let saved=append(&tx,&SaveWritingInput{project_id:input.project_id.clone(),chapter_id:input.chapter_id.clone(),kind:"publishing".into(),content,based_on:None,is_confirmed:false},"ai",model,PROMPT_VERSION,input.source_snapshot.as_ref())?;
+            let saved=append(&tx,&SaveWritingInput{project_id:input.project_id.clone(),chapter_id:input.chapter_id.clone(),kind:"publishing".into(),content,based_on:None,is_confirmed:false},"ai",model,input.prompt().0,input.source_snapshot.as_ref())?;
             tx.execute(&format!("UPDATE ai_tasks SET status='succeeded',version_id=?2,completed_at={NOW} WHERE id=?1"),params![id,saved.id]).map_err(|e|e.to_string())?;
             tx.commit().map_err(|e|e.to_string())?;Ok(saved)
         })

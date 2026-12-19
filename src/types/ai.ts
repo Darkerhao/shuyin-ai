@@ -22,12 +22,12 @@ export interface PublishingContent {
 }
 export const emptyPublishing = (): PublishingContent => ({ format: 'publishing', title: '', description: '', tags: '', narrationScript: '', audioPrompt: '', coverTitle: '', coverSubtitle: '', coverPromptLandscape: '', coverPromptPortrait: '', coverPromptWidescreen: '' })
 export type WritingContent = PublishingContent
-export interface WritingVersion { id: string; projectId: string; chapterId?: string | null; sourceSnapshot?: ChapterSource | null; kind: WritingKind; versionNo: number; content: WritingContent; sourceType: 'ai' | 'manual' | 'mixed'; modelName: string; promptVersion: string; isConfirmed: boolean; createdAt: string }
+export interface WritingVersion { coverTemplateId?: 'blueGold'; id: string; projectId: string; chapterId?: string | null; sourceSnapshot?: ChapterSource | null; kind: WritingKind; versionNo: number; content: WritingContent; sourceType: 'ai' | 'manual' | 'mixed'; modelName: string; promptVersion: string; isConfirmed: boolean; createdAt: string }
 export interface SaveWritingInput { projectId: string; chapterId?: string | null; kind: WritingKind; content: WritingContent; basedOn: string | null; isConfirmed: boolean }
 export type PublishingTextField = keyof Omit<PublishingContent, 'format' | 'coverDesign'>
 export type PublishingField = PublishingTextField | 'coverDesign'
 export interface RevisionInput { basedOn: string; fields: PublishingField[]; instruction: string }
-export interface GenerationInput { projectId: string; chapterId?: string | null; providerId: string; revision?: RevisionInput }
+export interface GenerationInput { coverTemplateId?: 'blueGold'; projectId: string; chapterId?: string | null; providerId: string; revision?: RevisionInput }
 export interface GenerationPreview { taskId: string; fields: PublishingField[]; before: PublishingContent; content: PublishingContent }
 export type GenerationResult = WritingVersion | GenerationPreview
 
