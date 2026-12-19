@@ -85,6 +85,7 @@ pub(super) fn scoped_input(
         covers_confirmed: true,
         allow_download: true,
         scheduled_at: None,
+        kuaishou_collection: None,
     }
 }
 fn record() -> PublishRecordInput {
@@ -204,7 +205,7 @@ fn platform_migration_preserves_ready_douyin_packages_and_history() {
     let package = Path::new(ready.task_directory.as_deref().unwrap());
     let manifest = fs::read(package.join("manifest.json")).unwrap();
     db.with_connection(|c| {
-        c.execute_batch("ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; PRAGMA user_version=30;").map_err(|error| error.to_string())?;
+        c.execute_batch("ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection; PRAGMA user_version=30;").map_err(|error| error.to_string())?;
         Ok(())
     }).unwrap();
     drop(db);
@@ -259,6 +260,26 @@ fn publish_settings_persist_in_snapshots_packages_reopening_and_backup() {
     assert_eq!(restored.input, i);
     assert_eq!(restored.status, "ready");
     assert!(restored.record.is_none());
+}
+
+#[test]
+fn kuaishou_collection_persists_across_snapshot_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kuaishou-collection.sqlite3");
+    let db = Database::open(path.clone());
+    let p = project(&db);
+    let mut i = input(&db, &p);
+    i.platform = "kuaishou".into();
+    i.kuaishou_collection = Some("读书合集".into());
+    let task = db.save_publish_task(None, i.clone()).unwrap();
+    db.prepare_publish_task(&task.id).unwrap();
+    assert_eq!(db.publish_snapshot(&task.id).unwrap().input, i);
+    drop(db);
+    let db = Database::open(path);
+    assert_eq!(
+        db.list_publish_tasks(&p.id, None).unwrap().remove(0).input,
+        i
+    );
 }
 
 #[test]

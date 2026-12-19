@@ -467,6 +467,7 @@ mod tests {
                 covers_confirmed: true,
                 allow_download: true,
                 scheduled_at: None,
+                kuaishou_collection: None,
             },
         }
     }
