@@ -19,6 +19,7 @@
 
 ## 实现与数据
 
+- 手动选图时，`video_cover_text` 按文件的规范路径匹配本书导出封面和带字 AI 整图。导出目录使用别名或 Windows 路径大小写变化时，重新导入同一张图也会跳过叠字。历史记录中的文件缺失时继续检查其他候选。
 - `AutomationSetup.vue`、`services/automation.ts` 增加 `videoMode` 请求与任务回显；`AutomationTasks.vue` 在背景图文任务中显示「准备背景图文画面」「图文与成片」。
 - `automation.rs` 新建环境检查使用本次选择；背景图文在封面完成后的原 storyboard 阶段直接准备渲染，不调用分镜生成。
 - 自动字幕早于图片生成，继续复用原 `VideoWork::Transcript` 和校对逻辑。`video_commands.rs` 的音频 probe 使用自动任务选择的模式，因此背景图文不要求动画主题或 WebGL2。手动任务使用自身计划模式。

@@ -224,17 +224,20 @@ impl Database {
         self.with_connection(|c| {
             super::chapters::asset_scope(c, project, asset, chapter, true)?;
             let path = asset_path(c, project, asset, "image")?;
-            // Imported files use canonical paths. Windows exports can also use shell paths.
-            let embedded: bool = c.query_row(
-                "SELECT EXISTS(SELECT 1 FROM cover_versions WHERE project_id=?1 AND exported_path IN (?2,?3))
-                 OR EXISTS(SELECT 1 FROM ai_tasks t JOIN assets a ON a.id=t.asset_id
-                 WHERE t.project_id=?1 AND t.kind='cover' AND (a.id=?4 OR a.file_path IN (?2,?3))
-                 AND json_extract(t.input_json,'$.coverText') IS NOT NULL)",
-                params![project, path.to_string_lossy(), crate::video_process::external_path(&path), asset],
-                |r| r.get(0),
+            // Exports retain the workspace path, which can include directory aliases.
+            let mut covers = c.prepare(
+                "SELECT exported_path FROM cover_versions WHERE project_id=?1 AND exported_path IS NOT NULL
+                 UNION ALL
+                 SELECT a.file_path FROM ai_tasks t JOIN assets a ON a.id=t.asset_id
+                 WHERE t.project_id=?1 AND t.kind='cover' AND json_extract(t.input_json,'$.coverText') IS NOT NULL",
             ).map_err(|e| e.to_string())?;
-            if embedded {
-                return Ok(None);
+            let paths = covers.query_map([project], |row| row.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            for candidate in paths {
+                let candidate = PathBuf::from(candidate.map_err(|e| e.to_string())?);
+                if candidate == path || candidate.canonicalize().is_ok_and(|resolved| resolved == path) {
+                    return Ok(None);
+                }
             }
             let book = projects::get(c, project)?.input.title;
             let saved: Option<String> = c.query_row(
@@ -820,6 +823,25 @@ pub(crate) mod tests {
                 image_provider_id: None,
             },
         )
+    }
+
+    #[test]
+    fn reimported_cover_skips_video_text_through_a_directory_alias() {
+        use crate::database::m4_tests;
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join(".").join("books");
+        std::fs::create_dir(&data).unwrap();
+        let db = Database::open(data.join("data.sqlite3"));
+        let project = m4_tests::project(&db);
+        m4_tests::scoped_cover(&db, &project.id, 1920, 1080, None);
+        let cover = db.list_cover_versions(&project.id, None).unwrap().remove(0);
+        let asset = db
+            .import_video_image(&project.id, &cover.exported_path.unwrap(), None)
+            .unwrap();
+        assert!(db
+            .video_cover_text(&project.id, &asset, None)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
