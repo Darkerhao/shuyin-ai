@@ -127,7 +127,7 @@ const selectedMusic = computed(() => activeRun.value ? activeRun.value.input.sel
 watch(() => [props.projectId, props.chapterId], () => { backgroundMusic.value = null; musicAssets.value = []; void refreshMusicAssets() }, { immediate: true })
 const selectedVideoMode = computed(() => activeRun.value?.input.selection.videoMode ?? (active.value ? 'animation' : videoMode.value))
 const selectedVideoSubtitle = computed(() => activeRun.value
-  ? activeRun.value.input.selection.videoSubtitle ?? emptyStaticConfig().subtitle
+  ? activeRun.value.input.selection.videoSubtitle ?? { fontSize: 72, position: 'bottom' as const }
   : videoSubtitle.value)
 const subtitleValid = computed(() => selectedVideoMode.value !== 'static' || (
   Number.isInteger(selectedVideoSubtitle.value.fontSize)
@@ -466,7 +466,7 @@ async function start() {
         v-if="readingExample"
         class="text-sm text-muted-foreground"
       >
-        版式示意 · 成片使用本次封面标题与背景，标题淡入，背景缓慢推拉，金线显示播放进度。
+        成片使用本次封面标题与背景，背景缓慢推拉，金线显示播放进度。
       </p>
       <div
         v-if="selectedCoverTextMode === 'embedded'"

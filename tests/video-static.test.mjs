@@ -50,6 +50,7 @@ test('subtitle wrapping keeps all characters and punctuation without shrinking t
   const measure = value => [...value].length * 72;
   assert.deepEqual(wrapStaticSubtitle('一二三四，五六', measure, 4 * 72), ['一二三', '四，五六']);
   assert.deepEqual(wrapStaticSubtitle('一二三（四五六', measure, 4 * 72), ['一二三', '（四五六']);
+  assert.deepEqual(wrapStaticSubtitle('这一期，我们一起读《士兵突击》中的第二章。', measure, 19 * 72), ['这一期，我们一起读', '《士兵突击》中的第二章。']);
   for (const text of ['中文 English 混排', '很长的字幕应该换行而不是删除原始文字或者缩小字号']) {
     const lines = wrapStaticSubtitle(text, measure, 8 * 72);
     assert.equal(lines.join(''), text);
@@ -94,10 +95,10 @@ test('real static render preserves fixed background, cue gaps, preview timing an
   };
   const image = path.join(directory, '背景.png'), audio = path.join(directory, '旁白.wav');
   command(['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x203050:s=1920x1080', '-frames:v', '1', image]);
-  command(['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=6', audio]);
+  command(['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=8', audio]);
   const sha256 = createHash('sha256').update(fs.readFileSync(image)).digest('hex');
   const sourceHash = createHash('sha256').update(fs.readFileSync(audio)).digest('hex');
-  const inputPlan = { ...plan, staticConfig: { ...plan.staticConfig, background: { ...plan.staticConfig.background, sha256 } } };
+  const inputPlan = { ...plan, duration: 8, staticConfig: { ...plan.staticConfig, background: { ...plan.staticConfig.background, sha256 } } };
   const script = fileURLToPath(new URL('../src-tauri/video/render.mjs', import.meta.url));
   const render = (name, range, configuredPlan = inputPlan) => {
     const output = path.join(directory, name); fs.mkdirSync(output);
@@ -106,7 +107,7 @@ test('real static render preserves fixed background, cue gaps, preview timing an
     command([script, path.join(output, 'input.json'), path.join(output, 'output.json')], process.execPath);
     const metadata = JSON.parse(fs.readFileSync(path.join(output, 'output.json'), 'utf8'));
     assert.equal(metadata.width, 1920); assert.equal(metadata.height, 1080);
-    assert(Math.abs(metadata.duration - (range ? range.end - range.start : 6)) < 0.2);
+    assert(Math.abs(metadata.duration - (range ? range.end - range.start : configuredPlan.duration)) < 0.2);
     return { output, metadata };
   };
   const full = render('完整片');
@@ -124,25 +125,33 @@ test('real static render preserves fixed background, cue gaps, preview timing an
   const first = top.subarray(0, 120);
   for (let offset = 120; offset < top.length; offset += 120) assert.deepEqual(top.subarray(offset, offset + 120), first, 'Background does not move between frames.');
   assert.equal(createHash('sha256').update(fs.readFileSync(audio)).digest('hex'), sourceHash);
-  const coverText = { title: '许三多离家\n却想回家', subtitle: '第二章', brand: '甲子 · 读书', bookLabel: '士兵突击' };
+  const coverText = { title: '许三多离家\n却想回家', subtitle: '第二章', brand: '甲子 · 读书', bookLabel: '士兵突击', footer: '深度解读' };
   const reading = { ...inputPlan, staticConfig: { ...inputPlan.staticConfig, coverText } };
   const book = render('蓝金成片', null, reading);
-  const clip = render('蓝金试片', { start: 3, end: 4 }, reading);
-  const brightPixels = (result, at, crop) => {
+  const clip = render('蓝金试片', { start: 5.75, end: 7.5 }, reading);
+  const brightPixels = (result, at, crop, threshold = 175) => {
     const pixels = command(['-v', 'error', '-ss', String(at), '-i', path.join(result.output, 'video.mp4'), '-frames:v', '1',
       '-vf', 'crop=' + crop, '-pix_fmt', 'gray', '-f', 'rawvideo', '-'], ffmpeg, null).stdout;
-    return pixels.filter(value => value > 175).length;
+    return pixels.filter(value => value > threshold).length;
   };
   const titleArea = '880:430:100:170';
   assert.equal(brightPixels(book, 0, titleArea), 0);
-  assert(brightPixels(book, 3, titleArea) > 10000);
-  assert(brightPixels(clip, 0, titleArea) > 10000);
+  const opening = brightPixels(book, 4, titleArea);
+  const transition = brightPixels(book, 5.75, titleArea);
+  const body = brightPixels(book, 7, titleArea);
+  assert(opening > 10000 && opening > transition && transition > body && body > opening * .35);
+  assert(Math.abs(brightPixels(clip, 0, titleArea) / transition - 1) < .05);
+  assert(Math.abs(brightPixels(clip, 1.25, titleArea) / body - 1) < .05);
+  for (const time of [0, 5.75, 7]) {
+    assert(brightPixels(book, time, '240:80:1580:40') > 100, 'Book label stays visible');
+    assert(brightPixels(book, time, '160:56:110:1000') > 100, 'Footer stays visible');
+  }
   const { width, height, x, y } = readingTrack;
-  const progress = (result, at) => brightPixels(result, at, [width, height, x, y].join(':')) / (width * height);
+  const progress = (result, at) => brightPixels(result, at, [width, height, x, y].join(':'), 145) / (width * height);
   assert(progress(book, 0) < .02);
-  assert(Math.abs(progress(book, 3) - .5) < .02);
-  assert(Math.abs(progress(clip, 0) - .5) < .02);
-  assert(progress(book, 5.95) > .97);
+  assert(Math.abs(progress(book, 4) - .5) < .02);
+  assert(Math.abs(progress(clip, 0) - 5.75 / reading.duration) < .02);
+  assert(progress(book, 7.95) > .97);
   const styleHashes = new Set();
   for (const style of ['outline', 'shadow', 'box', 'plain']) {
     const styled = render(`样式-${style}`, { start: 0.5, end: 1.5 }, { ...inputPlan, staticConfig: { ...inputPlan.staticConfig,

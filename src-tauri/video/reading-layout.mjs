@@ -1,7 +1,7 @@
 // Shared by the desktop preview and the 1920 x 1080 Chromium renderer.
-export const readingTrack = { x: 112, y: 986, width: 1696, height: 4, color: '#ffda82' };
+export const readingTrack = { x: 112, y: 986, width: 1696, height: 4, color: '#d5b477', captionBottom: 944 };
 
-export function drawReadingLayout(ctx, text, subtitle, track, layer = 'preview') {
+export function drawReadingLayout(ctx, text, subtitle, track, layer = 'preview', motion) {
   const centered = subtitle.position === 'center';
   const preview = layer === 'preview';
   const font = (size, weight = 400) => {
@@ -18,21 +18,21 @@ export function drawReadingLayout(ctx, text, subtitle, track, layer = 'preview')
   ctx.textBaseline = 'middle';
   if (preview || layer === 'frame') {
     const shade = ctx.createLinearGradient(0, 0, 1700, 0);
-    shade.addColorStop(0, '#0a1d32e6');
-    shade.addColorStop(.46, '#10263ba3');
+    shade.addColorStop(0, '#0a1d32cf');
+    shade.addColorStop(.46, '#10263b85');
     shade.addColorStop(.9, '#10263b00');
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, 1920, 1080);
     const base = ctx.createLinearGradient(0, 0, 0, 1080);
-    base.addColorStop(0, '#091b3080');
+    base.addColorStop(0, '#091b3066');
     base.addColorStop(.22, '#091b3000');
-    base.addColorStop(.58, '#091b3000');
-    base.addColorStop(1, '#091b30ed');
+    base.addColorStop(.6, '#091b3000');
+    base.addColorStop(1, '#091b30e0');
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, 1920, 1080);
     ctx.textAlign = 'left';
     font(34, 700);
-    ctx.fillStyle = '#e8bf72';
+    ctx.fillStyle = '#e8c482';
     ctx.fillText(compact(text.brand, 760), track.x, 81);
     font(28);
     ctx.fillText(compact(text.footer ?? '', 1200), track.x, 1027);
@@ -47,13 +47,17 @@ export function drawReadingLayout(ctx, text, subtitle, track, layer = 'preview')
       ctx.fillStyle = '#faf3e5';
       ctx.fillText(book, left + 28, 81);
     }
-    ctx.fillStyle = '#e8bf7266';
+    ctx.fillStyle = '#d5b47755';
     ctx.fillRect(track.x, track.y, track.width, track.height);
     if (preview) {
       ctx.fillStyle = track.color;
       ctx.fillRect(track.x, track.y, track.width * .36, track.height);
+    } else {
+      ctx.restore();
+      return;
     }
   }
+  const { titleOpacity = 1, chapterOpacity = 1, settled = 1 } = motion ?? {};
   // Reserve space for two caption lines including the box and its padding.
   const centerX = centered ? 640 : 540;
   const bottom = centered ? Math.min(402, 496 - subtitle.fontSize * 1.35) : 592;
@@ -75,24 +79,28 @@ export function drawReadingLayout(ctx, text, subtitle, track, layer = 'preview')
   }
   const maxWidth = Math.max(1, ...lines.map(measure));
   const size = Math.floor(Math.min(maxSize, available / (1.18 * lines.length), Math.max(44, maxSize * 820 / maxWidth)));
-  const lineHeight = size * 1.18;
-  const start = top + (available - lineHeight * lines.length) / 2;
+  const titleSize = size * (1 - .27 * settled);
+  const lineHeight = titleSize * 1.18;
+  const start = top + (available - lineHeight * lines.length) / 2 + (centered ? 0 : 44 * settled);
   ctx.textAlign = 'center';
   ctx.shadowColor = '#04111f99';
   ctx.shadowBlur = 14;
-  if (preview || layer === 'title') {
-    font(size, 700);
-    ctx.fillStyle = '#ffda82';
-    lines.forEach((line, i) => ctx.fillText(compact(line, 836), centerX, start + (i + .5) * lineHeight));
-  }
-  if (chapter && (preview || layer === 'chapter')) {
+  // Keep line breaks and ellipses fixed while the title recedes.
+  font(size, 700);
+  lines = lines.map(line => compact(line, 836));
+  font(titleSize, 700);
+  ctx.globalAlpha = titleOpacity * (1 - .1 * settled);
+  ctx.fillStyle = '#ebcb91';
+  lines.forEach((line, i) => ctx.fillText(line, centerX, start + (i + .5) * lineHeight));
+  if (chapter) {
+    ctx.globalAlpha = chapterOpacity;
     font(detailSize);
     const label = compact(chapter, 710);
     const offset = measure(label) / 2 + 22;
     const y = start + lines.length * lineHeight + gap * .68;
-    ctx.fillStyle = '#faf3e5';
+    ctx.fillStyle = '#c4c6c9';
     ctx.fillText(label, centerX, y);
-    ctx.fillStyle = '#e8bf72b3';
+    ctx.fillStyle = '#d5b477b3';
     ctx.fillRect(centerX - offset - 54, y, 54, 2);
     ctx.fillRect(centerX + offset, y, 54, 2);
   }
@@ -113,7 +121,9 @@ export function wrapStaticSubtitle(text, measure, maxWidth) {
     const first = chars.slice(0, split).join(''), second = chars.slice(split).join('');
     const a = measure(first), b = measure(second);
     if (a > maxWidth || b > maxWidth || opening.test(first) || closing.test(second)) continue;
-    const score = Math.abs(a - b) + (/[a-zA-Z0-9]$/.test(first) && /^[a-zA-Z0-9]/.test(second) ? maxWidth : 0)
+    const splitsBook = /《[^》]*$/u.test(first) && /^[^《]*》/u.test(second);
+    const splitsWord = /[a-zA-Z0-9]$/.test(first) && /^[a-zA-Z0-9]/.test(second);
+    const score = Math.abs(a - b) + (splitsBook || splitsWord ? maxWidth : 0)
       - (/[，。！？、；：,.!?;:\s]$/u.test(first) ? maxWidth * 0.3 : 0);
     if (!best || score < best.score) best = { score, lines: [first, second] };
   }
