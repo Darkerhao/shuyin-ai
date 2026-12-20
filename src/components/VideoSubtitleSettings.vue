@@ -4,7 +4,7 @@ import { drawReadingLayout, readingTrack, layoutCaption, wrapStaticSubtitle } fr
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import type { StaticVideoConfig } from '../types/video'
+import { warmWhite, type StaticVideoConfig } from '../types/video'
 
 const props = withDefaults(defineProps<{
   modelValue: StaticVideoConfig['subtitle']; disabled: boolean; prefix: string; text?: string
@@ -28,7 +28,7 @@ watchEffect(() => {
   caption.value = layoutCaption(previewText.value, text => ctx.measureText(text).width, style, true, wrapStaticSubtitle)
 }, { flush: 'post' })
 const subtitleStyles = { outline: '描边', shadow: '投影', box: '底板', plain: '纯文字' } as const
-const colors = [{ name: '白色', value: '#ffffff' }, { name: '暖黄', value: '#ffd166' }, { name: '天蓝', value: '#7dd3fc' }, { name: '薄荷绿', value: '#86efac' }, { name: '柔粉', value: '#f9a8d4' }, { name: '黑色', value: '#000000' }]
+const colors = [{ name: '暖白', value: warmWhite }, { name: '白色', value: '#ffffff' }, { name: '暖黄', value: '#ffd166' }, { name: '天蓝', value: '#7dd3fc' }, { name: '薄荷绿', value: '#86efac' }, { name: '柔粉', value: '#f9a8d4' }, { name: '黑色', value: '#000000' }]
 const captionStyle = computed(() => ({
   fontSize: `${subtitle.value.fontSize / 19.2}cqw`,
   color: subtitle.value.textColor,
@@ -67,6 +67,7 @@ function updateSubtitle(value: Partial<StaticVideoConfig['subtitle']>) {
       />
       <div
         class="static-caption"
+        :style="{ bottom: coverText && modelValue.position === 'bottom' ? (1080 - readingTrack.captionBottom) / 10.8 + '%' : undefined }"
         :class="{ centered: modelValue.position === 'center', 'reading-center': caption?.center === 640 }"
       >
         <span
@@ -77,7 +78,7 @@ function updateSubtitle(value: Partial<StaticVideoConfig['subtitle']>) {
       </div>
     </div>
     <p class="muted">
-      排版预览 · 1920 × 1080。{{ coverText && modelValue.position === 'center' ? '居中字幕优先放在左侧，较长的句子会扩展到全宽。' : '' }}导出前会检查全部字幕是否能放入两行，最终效果请查看试片。
+      {{ coverText ? '正文预览 · 开场大标题在第 5 秒开始缩小。' : '排版预览 · 1920 × 1080。' }}{{ coverText && modelValue.position === 'center' ? '居中字幕优先放在左侧，较长的句子会扩展到全宽。' : '' }}导出前会检查全部字幕是否能放入两行，最终效果请查看试片。
     </p>
     <div class="static-controls">
       <div class="static-size">

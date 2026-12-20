@@ -48,7 +48,11 @@ export interface StaticVideoConfig {
   background: { assetId: string; sha256: string; fit: 'cover' | 'contain' }
   subtitle: { fontSize: number; position: 'bottom' | 'center'; textColor?: string; effectColor?: string; style?: 'outline' | 'shadow' | 'box' | 'plain'; bold?: boolean }
 }
-export const emptyStaticConfig = (): StaticVideoConfig => ({ background: { assetId: '', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' } })
+export const warmWhite = '#f5f3ee'
+export const emptyStaticConfig = (): StaticVideoConfig => ({
+  background: { assetId: '', sha256: '', fit: 'cover' },
+  subtitle: { fontSize: 72, position: 'bottom', textColor: warmWhite, style: 'shadow' },
+})
 export const videoModeLabel = (plan: VideoPlan) => plan.mode === 'static' ? '静态图文' : videoThemeLabel(plan.theme)
 export const videoStatusLabel = (job: VideoJob) => job.plan.mode === 'static' && job.status === 'awaiting_confirmation' ? '等待确认画面与字幕' : videoStatuses[job.status]
 export interface BackgroundMusic { assetId: string; sha256: string; volume: number }

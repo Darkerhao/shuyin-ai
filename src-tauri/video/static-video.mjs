@@ -45,40 +45,55 @@ export function staticTimeline(plan, range) {
   return { frames, segments };
 }
 
-function readingFilters(plan, start, layers) {
+// Only the opening and the transition need changing overlays. FFmpeg holds
+// the last drawing for the rest of the chapter, including mid-book previews.
+function readingTimeline(start, frames, hasChapter) {
+  const segments = [];
+  const fade = time => Math.max(0, Math.min(1, time / .8));
+  for (let frame = 0; frame < frames;) {
+    const time = start + frame / fps;
+    const progress = Math.max(0, Math.min(1, (time - 5) / 1.5));
+    const motion = {
+      titleOpacity: fade(time),
+      chapterOpacity: fade(time - .38),
+      settled: (1 - Math.cos(Math.PI * progress)) / 2,
+    };
+    let next = frame + 1;
+    if (progress === 1) next = frames;
+    else if (time < 5 && (hasChapter ? motion.chapterOpacity : motion.titleOpacity) === 1) {
+      next = Math.min(frames, Math.ceil((5 - start) * fps));
+    }
+    segments.push({ file: 'reading-' + frame + '.png', frames: next - frame, motion });
+    frame = next;
+  }
+  return segments;
+}
+
+function readingFilters(plan, start) {
   const filters = [];
   let source = '0:v';
   if (plan.staticConfig.background.fit === 'cover') {
     // Subpixel movement toward the right-hand focal point. 'on' starts at 1.
-    const move = '(1-cos(PI*(' + start + '+(on-1)/24)/48))/2';
-    const left = 'W*0.036*' + move, right = 'W-W*0.012*' + move;
-    const top = 'H*0.024*' + move, bottom = 'H-H*0.024*' + move;
+    const move = '(1-cos(PI*(' + start + '+(on-1)/24)/30))/2';
+    const left = 'W*0.0225*' + move, right = 'W-W*0.0075*' + move;
+    const top = 'H*0.015*' + move, bottom = 'H-H*0.015*' + move;
     filters.push('[0:v]format=yuv420p,perspective=' + [left, top, right, top, left, bottom, right, bottom].join(':') + ':eval=frame[motion]');
     source = 'motion';
   }
-  for (const [index, layer] of layers.entries()) {
-    const delay = layer === 'chapter' ? .38 : 0;
-    const input = '[' + (index + 2) + ':v]';
-    if (layer !== 'frame' && start < delay + .8) {
-      filters.push(input + 'format=rgba,setpts=PTS+' + start + '/TB,fade=in:st=' + delay + ':d=0.8:alpha=1,setpts=PTS-STARTPTS[' + layer + ']');
-    } else filters.push(input + 'format=rgba[' + layer + ']');
-    const output = 'with' + layer;
-    filters.push('[' + source + '][' + layer + ']overlay=0:0[' + output + ']');
-    source = output;
-  }
+  filters.push('[' + source + '][2:v]overlay=0:0[frame]', '[frame][3:v]overlay=0:0[layout]');
   const { x, y, color, width, height } = readingTrack;
   const size = ':s=' + width + 'x' + height + ':r=24';
   filters.push('color=black@0' + size + ',format=rgba[track]', 'color=' + color + size + '[gold]',
     '[track][gold]overlay=x=W*((' + start + '+t+1/24)/' + plan.duration + '-1):format=auto[bar]',
-    '[' + source + '][bar]overlay=' + x + ':' + y + '[reading]');
+    '[layout][bar]overlay=' + x + ':' + y + '[reading]');
   return filters.join(';') + ';';
 }
 
 export async function renderStaticVideo({ plan, range, background, engine, directory, findChrome, encode, report }) {
   const timeline = staticTimeline(plan, range);
   const { coverText } = plan.staticConfig;
-  const layers = coverText ? ['frame', 'title'] : [];
-  if (coverText?.subtitle.trim()) layers.push('chapter');
+  const start = range?.start ?? 0;
+  const headings = coverText ? readingTimeline(start, timeline.frames, !!coverText.subtitle.trim()) : [];
   if (!background || !path.isAbsolute(background.path ?? '')) throw new Error('静态背景图尚未冻结。');
   const descriptor = fs.openSync(background.path, 'r');
   let bytes;
@@ -120,14 +135,16 @@ export async function renderStaticVideo({ plan, range, background, engine, direc
       ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
       return canvas.toDataURL('image/png');
     }, { source: `data:${mime};base64,${bytes.toString('base64')}`, fit: plan.staticConfig.background.fit }));
-    for (const layer of layers) {
-      writePng(layer + '.png', await page.evaluate(({ draw, coverText, subtitle, track, layer }) => {
+    if (coverText) {
+      const drawLayer = async (file, layer, motion) => writePng(file, await page.evaluate(({ draw, coverText, subtitle, track, layer, motion }) => {
         const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         const drawLayout = (0, eval)('(' + draw + ')');
-        drawLayout(ctx, coverText, subtitle, track, layer);
+        drawLayout(ctx, coverText, subtitle, track, layer, motion);
         return canvas.toDataURL('image/png');
-      }, { draw: drawReadingLayout.toString(), coverText, subtitle, track: readingTrack, layer }));
+      }, { draw: drawReadingLayout.toString(), coverText, subtitle, track: readingTrack, layer, motion }));
+      await drawLayer('frame.png', 'frame');
+      for (const { file, motion } of headings) await drawLayer(file, 'heading', motion);
     }
     writePng('blank.png', await page.evaluate(() => {
       const canvas = document.querySelector('canvas'); canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
@@ -147,7 +164,7 @@ export async function renderStaticVideo({ plan, range, background, engine, direc
     report('preparing_subtitles', { completed: 0, total: files.length, unit: 'cues' });
     for (const [index, file] of files.entries()) {
       const cue = Number(/^cue-(\d+)\.png$/.exec(file)[1]);
-      writePng(file, await page.evaluate(({ lines, center, fontSpec, subtitle }) => {
+      writePng(file, await page.evaluate(({ lines, center, fontSpec, subtitle, bottom }) => {
         const { fontSize: size, position, style, textColor, effectColor } = subtitle;
         const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -155,7 +172,7 @@ export async function renderStaticVideo({ plan, range, background, engine, direc
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
         const padding = style === 'box' ? 12 : 0;
         const lineHeight = size * 1.35, blockHeight = lineHeight * lines.length + padding * 2;
-        const top = position === 'center' ? (1080 - blockHeight) / 2 : 1080 * 0.9 - blockHeight;
+        const top = position === 'center' ? (1080 - blockHeight) / 2 : bottom - blockHeight;
         if (style === 'box') {
           const boxWidth = Math.max(...lines.map(text => ctx.measureText(text).width)) + 48;
           ctx.fillStyle = `${effectColor}b8`; ctx.beginPath();
@@ -169,21 +186,25 @@ export async function renderStaticVideo({ plan, range, background, engine, direc
           ctx.fillText(text, center, y);
         });
         return canvas.toDataURL('image/png');
-      }, { ...layouts[cue], fontSpec, subtitle }));
+      }, { ...layouts[cue], fontSpec, subtitle, bottom: coverText ? readingTrack.captionBottom : height * .9 }));
       report('preparing_subtitles', { completed: index + 1, total: files.length, unit: 'cues' });
     }
   } finally { await browser.close(); }
   // Relative names keep user paths (including apostrophes) out of ffconcat syntax.
-  const list = timeline.segments.flatMap(segment => [`file '${segment.file}'`, 'option framerate 24', `duration ${(segment.frames / fps).toFixed(9)}`]);
-  list.push("file 'blank.png'", 'option framerate 24');
-  fs.writeFileSync(path.join(work, 'subtitles.txt'), list.join('\n') + '\n');
+  const sequence = (name, segments) => {
+    const list = segments.flatMap(segment => [`file '${segment.file}'`, 'option framerate 24', `duration ${(segment.frames / fps).toFixed(9)}`]);
+    list.push("file 'blank.png'", 'option framerate 24');
+    const file = path.join(work, name + '.txt');
+    fs.writeFileSync(file, list.join('\n') + '\n');
+    return ['-f', 'concat', '-safe', '0', '-i', file];
+  };
   const video = path.join(work, 'picture.mp4');
-  const still = name => ['-loop', '1', '-framerate', '24', '-i', path.join(work, name + '.png')];
-  const layout = coverText ? readingFilters(plan, range?.start ?? 0, layers) : '';
+  const layout = coverText ? readingFilters(plan, start) : '';
   const source = coverText ? '[reading]' : '[0:v]';
-  await encode('rendering_subtitles', ['-nostdin', '-y', '-loglevel', 'error', ...still('background'),
-    '-f', 'concat', '-safe', '0', '-i', path.join(work, 'subtitles.txt'),
-    ...layers.flatMap(still),
+  await encode('rendering_subtitles', ['-nostdin', '-y', '-loglevel', 'error',
+    '-loop', '1', '-framerate', '24', '-i', path.join(work, 'background.png'),
+    ...sequence('subtitles', timeline.segments),
+    ...(coverText ? ['-i', path.join(work, 'frame.png'), ...sequence('reading', headings)] : []),
     '-filter_complex', layout + '[1:v]format=rgba[s];' + source + '[s]overlay=0:0:format=auto,format=yuv420p[v]',
     '-map', '[v]', '-an', '-frames:v', String(timeline.frames), '-r', '24', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-movflags', '+faststart', video], work);
   return video;

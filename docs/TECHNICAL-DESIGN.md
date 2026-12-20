@@ -64,7 +64,9 @@ prepare_generation 删除固定 audio.seriesName 输入，书名和章节仍取�
 
 `VideoMusicSettings` 共用于手动新建、编辑和自动制作，背景音乐列表通过独立素材关联表筛选用户在选曲入口选过的音频，避免混入生成旁白；数据库升级从任务和草稿中保留已有配乐引用。背景音乐由资产 ID、摘要、音量表示。Rust 校验书籍／类型并冻结摘要，渲染前后复核；Node 在完整旁白时间轴上准备配乐混音，再复用原双遍响度、峰值检查与试片裁切。动画和静态共用 `muxVideoAudio`，字幕识别仍只读取旁白。详细范围和实际命令见[背景音乐实现与验证](VIDEO-BACKGROUND-MUSIC.md)。
 
-## 自动制作背景图文视频（2026-12-06，当前规则）
+## 自动制作背景图文视频（2026-12-20，当前规则）
+
+蓝金版式将品牌、书名、栏目、遮罩和进度线底轨绘制为一张固定图层。Chromium 只为标题淡入和第 5 至 6.5 秒的缩小过渡逐帧绘制文字，静止段复用同一张图。标题和字幕共用 FFmpeg 图片序列合成逻辑，试片从整片绝对时间计算起始状态。设置页显示正文版式。新建任务显式指定暖白字和投影，旧任务缺失字段仍按历史默认值解析。
 
 `StartAutomationInput.videoMode` 默认 `animation`，新建门禁与音频 probe 按选择检查运行环境。自动字幕阶段继续复用 `VideoWork::Transcript` 与 AI 校对；此时宽屏图片尚未生成，保留原字幕准备计划。三尺寸封面完成后，在 `prepare_automation_render` 事务内将同一视频计划转换为 `static`，绑定已成功宽屏图片的 ID、范围和 SHA-256，清空分镜，应用启动时冻结的 `videoSubtitle`，并同时冻结渲染摘要与推进阶段。`VideoSubtitleSettings.vue` 由手动与自动入口共用，字幕预览与控件只有一套实现；`StaticSubtitle::validate` 同时供启动校验和完整视频配置校验使用。无字背景还绑定本次 16:9 封面版本的最终文字。`reading-layout.mjs` 供 Vue 与 Chromium 共用，按字幕字号、位置预留两行空间。FFmpeg 按整片绝对时间合成铺满背景的缓慢推拉、标题依次淡入和进度线，再叠加字幕。陈旧运行代次回滚全部修改；渲染失败仅重试原计划。动画仍走原分镜流程，`VideoWork::Render.window` 统一执行模式及分镜校验。详见 [实现与验证](AUTOMATION-STATIC-VIDEO.md)。
 

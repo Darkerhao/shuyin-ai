@@ -10,7 +10,7 @@ import { loadWaveform } from '../src/services/audioWaveform'
 import { emptyProject } from '../src/types/project'
 import { emptyProvider } from '../src/types/ai'
 import { answerConfirmation, chooseSelect, mockResizeObserver, openSelect } from './ui'
-import { emptyStaticConfig, videoThemes, themeObjects, themeActions, type VideoJob } from '../src/types/video'
+import { videoThemes, themeObjects, themeActions, type VideoJob } from '../src/types/video'
 import VideoSceneRevision from '../src/modules/video/VideoSceneRevision.vue'
 import VideoSubtitleEditor from '../src/modules/video/VideoSubtitleEditor.vue'
 import * as drafts from '../src/services/drafts'
@@ -50,7 +50,7 @@ async function render(onStoryboardUpdate?: () => void, openSetup = true) {
   return wrapper
 }
 function staticJob(): VideoJob {
-  return { ...structuredClone(job), providerId: null, stage: 'layout_ready', plan: { ...structuredClone(job.plan), mode: 'static', scenes: [], staticConfig: { ...emptyStaticConfig(), background: { assetId: 'im1', sha256: 'a'.repeat(64), fit: 'cover' } } } }
+  return { ...structuredClone(job), providerId: null, stage: 'layout_ready', plan: { ...structuredClone(job.plan), mode: 'static', scenes: [], staticConfig: { subtitle: { fontSize: 72, position: 'bottom' }, background: { assetId: 'im1', sha256: 'a'.repeat(64), fit: 'cover' } } } }
 }
 it('offers another chapter audio as music without adding it to the narration choices', async () => {
   const music = { ...(await projects.listAssets('p1'))[0]!, id: 'shared-music', chapterId: 'other-chapter', originalName: '跨章节古琴.wav' }
@@ -112,7 +112,7 @@ it('creates a static video from existing audio, image and SRT without any model'
   expect(button.attributes('disabled')).toBeUndefined()
   await button.trigger('click'); await flushPromises()
   expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', '', 's1', null, 'classic', expect.objectContaining({
-    background: { assetId: 'im1', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' },
+    background: { assetId: 'im1', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom', textColor: '#f5f3ee', style: 'shadow' },
     coverText: { title: '许三多离家却想回家', subtitle: '第二章', brand: '甲子 · 读书', bookLabel: '士兵突击', footer: '深度解读' },
   }), null)
   expect(api.continueJob).not.toHaveBeenCalled()

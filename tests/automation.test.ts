@@ -226,6 +226,8 @@ describe('automatic workflow setup', () => {
     expect(wrapper.get('#automation-video-mode-hint').text()).toContain('16:9')
     expect(wrapper.get('#automation-video-mode-hint').text()).toContain('图片内的文字')
     expect(wrapper.find('.static-preview canvas.reading-layout').exists()).toBe(true)
+    expect(wrapper.get('#automation-subtitle-text-color').element).toHaveProperty('value', '#f5f3ee')
+    expect(wrapper.get('#automation-subtitle-subtitle-style').text()).toBe('投影')
     await chooseSelect(wrapper, '#automation-cover-mode', 'AI 整图封面')
     expect(wrapper.find('.static-preview canvas.reading-layout').exists()).toBe(false)
     await chooseSelect(wrapper, '#automation-cover-mode', 'AI 背景 + 本地排字')
