@@ -317,6 +317,8 @@ fn subtitle_style() -> String {
 pub struct StaticVideoConfig {
     pub background: StaticBackground,
     pub subtitle: StaticSubtitle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_text: Option<crate::database::image_generation::CoverText>,
 }
 
 impl StaticVideoConfig {
@@ -326,6 +328,9 @@ impl StaticVideoConfig {
             || !matches!(self.background.fit.as_str(), "cover" | "contain")
         {
             return Err("请选择背景图和有效的适配方式。".into());
+        }
+        if let Some(text) = &self.cover_text {
+            text.validate()?;
         }
         self.subtitle.validate()
     }

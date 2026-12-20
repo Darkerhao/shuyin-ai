@@ -53,6 +53,7 @@ fn preview_signature(plan: &video::VideoPlan) -> Result<String, String> {
     hash.update(serde_json::to_vec(plan).map_err(|e| e.to_string())?);
     hash.update(include_bytes!("../video/render.mjs"));
     hash.update(include_bytes!("../video/static-video.mjs"));
+    hash.update(include_bytes!("../video/reading-layout.mjs"));
     hash.update(include_bytes!("../video/illustrations.js"));
     hash.update(include_bytes!("../video/ink-painting.js"));
     hash.update(include_bytes!("../video/visual-catalog.json"));
@@ -213,6 +214,16 @@ pub fn import_video_image(
     chapter_id: Option<String>,
 ) -> Result<String, String> {
     database.import_video_image(&project_id, &path, chapter_id.as_deref())
+}
+
+#[tauri::command]
+pub fn video_cover_text(
+    database: State<'_, Database>,
+    project_id: String,
+    asset_id: String,
+    chapter_id: Option<String>,
+) -> Result<Option<crate::database::image_generation::CoverText>, String> {
+    database.video_cover_text(&project_id, &asset_id, chapter_id.as_deref())
 }
 
 #[tauri::command]
@@ -671,6 +682,10 @@ async fn execute(
     process::write_new(
         &directory.join("static-video.mjs"),
         include_bytes!("../video/static-video.mjs"),
+    )?;
+    process::write_new(
+        &directory.join("reading-layout.mjs"),
+        include_bytes!("../video/reading-layout.mjs"),
     )?;
     process::write_new(
         &directory.join("runtime.mjs"),

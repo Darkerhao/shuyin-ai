@@ -24,7 +24,7 @@ pub struct ImageGenerationInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<BlueGoldLayout>,
 }
-#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CoverText {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,6 +34,19 @@ pub struct CoverText {
     pub title: String,
     pub subtitle: String,
     pub brand: String,
+}
+impl CoverText {
+    pub fn validate(&self) -> Result<(), String> {
+        super::covers::validate_labels(self.book_label.as_deref(), self.footer.as_deref())?;
+        if self.title.trim().is_empty()
+            || self.title.chars().count() > 200
+            || self.subtitle.chars().count() > 300
+            || self.brand.chars().count() > 60
+        {
+            return Err("主标题必填且最多 200 字，副标题最多 300 字，品牌标识最多 60 字。".into());
+        }
+        Ok(())
+    }
 }
 #[derive(Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -205,18 +218,9 @@ impl Database {
             if input.layout.is_none() && (text.book_label.is_some() || text.footer.is_some()) {
                 return Err("独立书名和栏目仅用于典藏蓝金。".into());
             }
-            super::covers::validate_labels(text.book_label.as_deref(), text.footer.as_deref())?;
+            text.validate()?;
             if kind != "cover" {
                 return Err("只有封面生成支持图片内文字。".into());
-            }
-            if text.title.trim().is_empty()
-                || text.title.chars().count() > 200
-                || text.subtitle.chars().count() > 300
-                || text.brand.chars().count() > 60
-            {
-                return Err(
-                    "主标题必填且最多 200 字，副标题最多 300 字，品牌标识最多 60 字。".into(),
-                );
             }
         }
         if input.description.is_empty() || input.description.chars().count() > 2000 {

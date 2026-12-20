@@ -134,6 +134,10 @@ const subtitleValid = computed(() => selectedVideoMode.value !== 'static' || (
   && selectedVideoSubtitle.value.fontSize >= 48 && selectedVideoSubtitle.value.fontSize <= 120
 ))
 const selectedCoverTextMode = computed(() => activeRun.value?.input.selection.coverTextMode ?? (active.value ? 'overlay' : coverTextMode.value))
+const readingExample = computed(() => selectedCoverTextMode.value === 'overlay' ? {
+  title: '真正的强者\n从不急于证明自己', subtitle: '第三十八回 · 隆中对', brand: '甲子 · 读书', bookLabel: '三国演义',
+  footer: selectedCoverTemplate.value === 'blueGold' ? selectedFooter.value : blueGold.footer,
+} : undefined)
 const coverImageLabel = computed(() => selectedCoverTextMode.value === 'embedded' ? 'AI 整图封面' : 'AI 背景')
 watch([activeRun, providers], ([current]) => {
   textProvider.value = current?.input.selection.textProviderId ?? (textProvider.value || textModels.value.find(provider => provider.isDefault)?.id || textModels.value[0]?.id || '')
@@ -257,7 +261,7 @@ async function start() {
           id="automation-video-mode-hint"
           class="text-xs text-muted-foreground"
         >
-          {{ selectedVideoMode === 'static' ? '复用本次 AI 生成的 16:9 封面图片作为固定背景，配合原声和下方设置的字幕，不生成分镜。选择 AI 整图封面时，背景会保留图片内的文字。' : '根据实际音频字幕生成分镜，按所选主题制作动画视频。' }}
+          {{ selectedVideoMode === 'static' ? '复用本次 16:9 封面图片与原声。无字背景自动套用典藏蓝金版式，AI 整图封面保留图片内的文字。' : '根据实际音频字幕生成分镜，按所选主题制作动画视频。' }}
         </p>
       </div>
       <div class="grid gap-2">
@@ -456,8 +460,14 @@ async function start() {
       class="grid gap-3"
     >
       <h3 class="text-sm font-semibold">
-        字幕设置
+        画面与字幕设置
       </h3>
+      <p
+        v-if="readingExample"
+        class="text-sm text-muted-foreground"
+      >
+        版式示意 · 成片使用本次封面标题与背景，标题淡入，背景缓慢推拉，金线显示播放进度。
+      </p>
       <div
         v-if="selectedCoverTextMode === 'embedded'"
         class="flex flex-wrap items-center gap-2 text-sm"
@@ -475,6 +485,7 @@ async function start() {
       </div>
       <VideoSubtitleSettings
         :model-value="selectedVideoSubtitle"
+        :cover-text="readingExample"
         :disabled="busy || presetBusy || active"
         prefix="automation-subtitle"
         placeholder="背景将在自动制作中生成，此处预览字幕样式"

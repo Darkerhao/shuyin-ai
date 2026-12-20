@@ -214,6 +214,7 @@ pub fn run() {
             narration::start_narration,
             narration::cancel_narration,
             video_commands::read_video_image,
+            video_commands::video_cover_text,
             video_commands::import_video_image,
             video_commands::start_video_illustration,
             video_commands::start_video_scene_revision,

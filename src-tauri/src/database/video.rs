@@ -215,6 +215,50 @@ impl Database {
     pub fn read_video_image(&self, project: &str, id: &str) -> Result<Vec<u8>, String> {
         self.with_connection(|c| Ok(read_image(c, project, id)?.bytes))
     }
+    pub fn video_cover_text(
+        &self,
+        project: &str,
+        asset: &str,
+        chapter: Option<&str>,
+    ) -> Result<Option<super::image_generation::CoverText>, String> {
+        self.with_connection(|c| {
+            super::chapters::asset_scope(c, project, asset, chapter, true)?;
+            let path = asset_path(c, project, asset, "image")?;
+            // Imported files use canonical paths. Windows exports can also use shell paths.
+            let embedded: bool = c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM cover_versions WHERE project_id=?1 AND exported_path IN (?2,?3))
+                 OR EXISTS(SELECT 1 FROM ai_tasks t JOIN assets a ON a.id=t.asset_id
+                 WHERE t.project_id=?1 AND t.kind='cover' AND (a.id=?4 OR a.file_path IN (?2,?3))
+                 AND json_extract(t.input_json,'$.coverText') IS NOT NULL)",
+                params![project, path.to_string_lossy(), crate::video_process::external_path(&path), asset],
+                |r| r.get(0),
+            ).map_err(|e| e.to_string())?;
+            if embedded {
+                return Ok(None);
+            }
+            let book = projects::get(c, project)?.input.title;
+            let saved: Option<String> = c.query_row(
+                "SELECT config_json FROM cover_versions WHERE project_id=?1 AND chapter_id IS ?2
+                 AND json_extract(config_json,'$.backgroundAssetId')=?3 ORDER BY version_no DESC LIMIT 1",
+                params![project, chapter, asset], |r| r.get(0),
+            ).optional().map_err(|e| e.to_string())?;
+            if let Some(json) = saved {
+                let cover: super::covers::CoverConfig = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+                return Ok(cover.video_text(book));
+            }
+            let title = match chapter {
+                Some(id) => super::chapters::get_chapter(c, project, id)?.input.title,
+                None => book.clone(),
+            };
+            Ok(Some(super::image_generation::CoverText {
+                title,
+                subtitle: String::new(),
+                book_label: chapter.map(|_| book),
+                brand: super::covers::COVER_BRAND.into(),
+                footer: Some(super::covers::default_footer()),
+            }))
+        })
+    }
     pub fn video_image_snapshots(
         &self,
         project: &str,
@@ -788,7 +832,14 @@ pub(crate) mod tests {
             .unwrap();
         input.mode = "static".into();
         input.provider_id.clear();
+        let text = db
+            .video_cover_text(&input.project_id, &asset, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(text.title, "视频测试书");
+        assert!(text.book_label.is_none());
         input.static_config = Some(serde_json::from_value(serde_json::json!({"background":{"assetId":asset,"fit":"cover"},"subtitle":{"fontSize":120,"position":"center"}})).unwrap());
+        input.static_config.as_mut().unwrap().cover_text = Some(text);
         let job = db.create_video_job(input).unwrap();
         assert!(job.provider_id.is_none());
         assert!(job.plan.scenes.is_empty());

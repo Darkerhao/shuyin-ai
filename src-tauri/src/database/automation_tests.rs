@@ -1348,7 +1348,36 @@ fn blue_gold_cover_prompts_match_previews_and_reuse_only_unchanged_images() {
             .unwrap()
             .2
             .unwrap();
-        assert_eq!(job.plan.static_config.unwrap().background.asset_id, asset);
+        let config = job.plan.static_config.unwrap();
+        assert_eq!(config.background.asset_id, asset);
+        assert_eq!(config.cover_text.is_some(), mode == Overlay);
+        let scope = run.chapter_id.as_deref();
+        let wide = db
+            .list_cover_versions(&run.project_id, scope)
+            .unwrap()
+            .remove(0);
+        let exported = db
+            .import_video_image(
+                &run.project_id,
+                wide.exported_path.as_deref().unwrap(),
+                scope,
+            )
+            .unwrap();
+        assert!(db
+            .video_cover_text(&run.project_id, &exported, scope)
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            db.video_cover_text(&run.project_id, &asset, run.chapter_id.as_deref())
+                .unwrap(),
+            config.cover_text
+        );
+        if let Some(text) = config.cover_text {
+            assert_eq!(text.title, "真正的强者");
+            assert_eq!(text.subtitle, "乱世中的选择");
+            assert_eq!(text.book_label.as_deref(), Some(run.input.title.as_str()));
+            assert_eq!(text.footer.as_deref(), Some("经典名著 · 深度解读"));
+        }
     }
 }
 
@@ -2901,6 +2930,11 @@ fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
             assert!(!config.background.sha256.is_empty());
             assert_eq!(config.subtitle, run.input.selection.video_subtitle);
             assert_eq!(config.subtitle.font_size, 96);
+            assert_eq!(config.cover_text.is_some(), mode == Overlay);
+            if let Some(text) = &config.cover_text {
+                assert_eq!(text.title, "校核后的标题");
+                assert_eq!(text.subtitle, "校核后的副标题");
+            }
             assert!(db.static_video_background(&job).unwrap().is_some());
             db.verify_automation_video(&run).unwrap();
             db.recover_automation().unwrap();

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { URL, fileURLToPath } from 'node:url';
 import { staticTimeline, wrapStaticSubtitle } from '../src-tauri/video/static-video.mjs';
+import { layoutCaption, readingTrack } from '../src-tauri/video/reading-layout.mjs';
 import { inspectRuntime } from '../src-tauri/video/runtime.mjs';
 
 const plan = {
@@ -54,6 +55,22 @@ test('subtitle wrapping keeps all characters and punctuation without shrinking t
     assert.equal(lines.join(''), text);
     assert(lines.every(line => measure(line) <= 8 * 72));
   }
+});
+
+test('reading layout reserves the right side for the subject when two full-size lines fit', () => {
+  const measure = value => [...value].length * 90;
+  const center = { position: 'center', style: 'outline' };
+  const short = '许三多说，去当兵就能躲开父亲的打骂。';
+  const compact = layoutCaption(short, measure, center, true, wrapStaticSubtitle);
+  assert.equal(compact.lines.join(''), short);
+  assert.equal(compact.center, 640);
+  assert.equal(compact.lines.length, 2);
+  const long = '读'.repeat(30);
+  const full = layoutCaption(long, measure, center, true, wrapStaticSubtitle);
+  assert.equal(full.center, 960);
+  assert.equal(full.lines.join(''), long);
+  assert.equal(full.lines.length, 2);
+  assert.equal(layoutCaption(short, measure, center, false, wrapStaticSubtitle).center, 960);
 });
 
 test('subtitle appearance rejects malformed colors, unsupported styles and non-boolean weight', () => {
@@ -107,6 +124,25 @@ test('real static render preserves fixed background, cue gaps, preview timing an
   const first = top.subarray(0, 120);
   for (let offset = 120; offset < top.length; offset += 120) assert.deepEqual(top.subarray(offset, offset + 120), first, 'Background does not move between frames.');
   assert.equal(createHash('sha256').update(fs.readFileSync(audio)).digest('hex'), sourceHash);
+  const coverText = { title: '许三多离家\n却想回家', subtitle: '第二章', brand: '甲子 · 读书', bookLabel: '士兵突击' };
+  const reading = { ...inputPlan, staticConfig: { ...inputPlan.staticConfig, coverText } };
+  const book = render('蓝金成片', null, reading);
+  const clip = render('蓝金试片', { start: 3, end: 4 }, reading);
+  const brightPixels = (result, at, crop) => {
+    const pixels = command(['-v', 'error', '-ss', String(at), '-i', path.join(result.output, 'video.mp4'), '-frames:v', '1',
+      '-vf', 'crop=' + crop, '-pix_fmt', 'gray', '-f', 'rawvideo', '-'], ffmpeg, null).stdout;
+    return pixels.filter(value => value > 175).length;
+  };
+  const titleArea = '880:430:100:170';
+  assert.equal(brightPixels(book, 0, titleArea), 0);
+  assert(brightPixels(book, 3, titleArea) > 10000);
+  assert(brightPixels(clip, 0, titleArea) > 10000);
+  const { width, height, x, y } = readingTrack;
+  const progress = (result, at) => brightPixels(result, at, [width, height, x, y].join(':')) / (width * height);
+  assert(progress(book, 0) < .02);
+  assert(Math.abs(progress(book, 3) - .5) < .02);
+  assert(Math.abs(progress(clip, 0) - .5) < .02);
+  assert(progress(book, 5.95) > .97);
   const styleHashes = new Set();
   for (const style of ['outline', 'shadow', 'box', 'plain']) {
     const styled = render(`样式-${style}`, { start: 0.5, end: 1.5 }, { ...inputPlan, staticConfig: { ...inputPlan.staticConfig,

@@ -50,7 +50,7 @@
 
 ## 自动制作背景图文视频（2026-12-06，当前规则）
 
-无 SQL 迁移、新表或新增列。新增 `automation_runs.input_json.selection.videoMode`（animation/static，旧数据缺省 animation）。宽屏图片完成后，使用事务更新原 `video_jobs.plan_json.mode/staticConfig` 和自动任务的渲染摘要及阶段，不新增第二条视频任务。字幕设置另存于 `selection.videoSubtitle`，缺省为72px、bottom、白字黑描边、不加粗；启动校验后冻结，生成视频时复制到 `plan_json.staticConfig.subtitle`，恢复与重试保持原配置。背景摘要和字幕样式随原计划保留。详见 [自动背景图文视频](AUTOMATION-STATIC-VIDEO.md)。
+无 SQL 迁移、新表或新增列。新增 `automation_runs.input_json.selection.videoMode`（animation/static，旧数据缺省 animation）。宽屏图片完成后，使用事务更新原 `video_jobs.plan_json.mode/staticConfig` 和自动任务的渲染摘要及阶段，不新增第二条视频任务。字幕设置另存于 `selection.videoSubtitle`，缺省为72px、bottom、白字黑描边、不加粗；启动校验后冻结，生成视频时复制到 `plan_json.staticConfig.subtitle`，恢复与重试保持原配置。可选的 `staticConfig.coverText` 复用封面文字结构，与背景摘要和字幕一起保存在计划、草稿及渲染摘要中。缺省时省略该键，旧计划、关闭蓝金的手动任务及带字整图使用原图配字幕。详见 [自动背景图文视频](AUTOMATION-STATIC-VIDEO.md)。
 
 ## 静态图文视频（2026-12-06，仍为 v26）
 

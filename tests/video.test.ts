@@ -15,7 +15,7 @@ import VideoSceneRevision from '../src/modules/video/VideoSceneRevision.vue'
 import VideoSubtitleEditor from '../src/modules/video/VideoSubtitleEditor.vue'
 import * as drafts from '../src/services/drafts'
 vi.mock('../src/services/drafts', () => ({ readDraft: vi.fn(), saveDraft: vi.fn() }))
-vi.mock('../src/services/video', () => ({ originalCues: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), checkEnvironment: vi.fn(), listJobs: vi.fn(), startJob: vi.fn(), continueJob: vi.fn(), previewJob: vi.fn(), previewSource: vi.fn(), cancelJob: vi.fn(), savePlan: vi.fn(), subtitles: vi.fn(), exportSubtitles: vi.fn(), chooseRuntimePath: vi.fn(), chooseSubtitle: vi.fn(), chooseImage: vi.fn(), importImage: vi.fn(), readImage: vi.fn(), startIllustration: vi.fn(), executeIllustration: vi.fn() }))
+vi.mock('../src/services/video', () => ({ originalCues: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(), checkEnvironment: vi.fn(), listJobs: vi.fn(), startJob: vi.fn(), continueJob: vi.fn(), previewJob: vi.fn(), previewSource: vi.fn(), cancelJob: vi.fn(), savePlan: vi.fn(), subtitles: vi.fn(), exportSubtitles: vi.fn(), chooseRuntimePath: vi.fn(), chooseSubtitle: vi.fn(), chooseImage: vi.fn(), importImage: vi.fn(), readImage: vi.fn(), videoCoverText: vi.fn(), startIllustration: vi.fn(), executeIllustration: vi.fn() }))
 vi.mock('../src/services/projects', () => ({ isDesktop: () => true, getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), linkAsset: vi.fn(), listAssets: vi.fn(), listMusicAssets: vi.fn(), mediaSource: vi.fn(), openAsset: vi.fn(), openProjectDirectory: vi.fn() }))
 vi.mock('../src/services/ai', () => ({ listProviders: vi.fn() }))
 vi.mock('../src/services/audioWaveform', () => ({ loadWaveform: vi.fn().mockResolvedValue([.2, .6, .8, .1]) }))
@@ -92,6 +92,7 @@ async function staticAssets() {
   const audio = (await projects.listAssets('p1'))[0]!
   vi.mocked(projects.listAssets).mockResolvedValue([audio, { ...audio, id: 'im1', assetType: 'image', filePath: 'D:/背景.png', originalName: '背景.png' }, { ...audio, id: 's1', assetType: 'subtitle', filePath: 'D:/字幕.srt', originalName: '字幕.srt' }])
   vi.mocked(api.readImage).mockResolvedValue(new ArrayBuffer(8))
+  vi.mocked(api.videoCoverText).mockResolvedValue({ title: '许三多离家', subtitle: '第二章', brand: '甲子 · 读书', bookLabel: '士兵突击', footer: '深度解读' })
   vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:static-image' }; static revokeObjectURL() {} })
 }
 it('creates a static video from existing audio, image and SRT without any model', async () => {
@@ -102,13 +103,34 @@ it('creates a static video from existing audio, image and SRT without any model'
   const wrapper = await render()
   await chooseSelect(wrapper, '#video-mode', '静态图文')
   await chooseSelect(wrapper, '#new-static-background', '背景.png')
+  expect(api.videoCoverText).toHaveBeenCalledWith('p1', 'im1', null)
+  expect(wrapper.get('#new-static-title').element).toHaveProperty('value', '许三多离家')
+  await wrapper.get('#new-static-title').setValue('许三多离家却想回家')
+  expect(wrapper.get('.reading-layout').attributes('aria-label')).toContain('许三多离家却想回家')
   await chooseSelect(wrapper, '#video-subtitle-source', '字幕.srt')
   const button = wrapper.findAll('button').find(button => button.text() === '准备字幕')!
   expect(button.attributes('disabled')).toBeUndefined()
   await button.trigger('click'); await flushPromises()
-  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', '', 's1', null, 'classic', expect.objectContaining({ background: { assetId: 'im1', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' } }), null)
+  expect(api.startJob).toHaveBeenCalledWith('p1', 'a1', '', 's1', null, 'classic', expect.objectContaining({
+    background: { assetId: 'im1', sha256: '', fit: 'cover' }, subtitle: { fontSize: 72, position: 'bottom' },
+    coverText: { title: '许三多离家却想回家', subtitle: '第二章', brand: '甲子 · 读书', bookLabel: '士兵突击', footer: '深度解读' },
+  }), null)
   expect(api.continueJob).not.toHaveBeenCalled()
   expect(wrapper.find('#video-regenerate-storyboard').exists()).toBe(false)
+})
+it('keeps old videos plain until the layout is requested and never overlays embedded covers', async () => {
+  await staticAssets()
+  vi.mocked(api.listJobs).mockResolvedValue([staticJob()])
+  const wrapper = await render()
+  expect(wrapper.find('.reading-layout').exists()).toBe(false)
+  await wrapper.get('#edit-static-reading').trigger('click'); await flushPromises()
+  expect(wrapper.find('#edit-static-title').exists()).toBe(true)
+  await wrapper.get('#edit-static-reading').trigger('click'); await flushPromises()
+  expect(wrapper.find('#edit-static-title').exists()).toBe(false)
+  vi.mocked(api.videoCoverText).mockResolvedValue(null)
+  await wrapper.get('#edit-static-reading').trigger('click'); await flushPromises()
+  expect(wrapper.findAllComponents({ name: 'OperationFeedback' }).some(item => item.props('error')?.includes('这张封面已带文字'))).toBe(true)
+  expect(wrapper.get('#edit-static-reading').attributes('aria-checked')).toBe('false')
 })
 it('imports an SRT directly into the current creation scope and selects it', async () => {
   await staticAssets()

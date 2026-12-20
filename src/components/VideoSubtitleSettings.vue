@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
+import { drawReadingLayout, readingTrack, layoutCaption, wrapStaticSubtitle } from '../../src-tauri/video/reading-layout.mjs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -7,11 +8,25 @@ import type { StaticVideoConfig } from '../types/video'
 
 const props = withDefaults(defineProps<{
   modelValue: StaticVideoConfig['subtitle']; disabled: boolean; prefix: string; text?: string
+  coverText?: StaticVideoConfig['coverText']
   backgroundUrl?: string; fit?: 'cover' | 'contain'; placeholder?: string
-}>(), { backgroundUrl: '', fit: 'cover', placeholder: '选择背景图后预览', text: undefined })
+}>(), { backgroundUrl: '', fit: 'cover', placeholder: '选择背景图后预览', text: undefined, coverText: undefined })
 const emit = defineEmits<{ 'update:modelValue': [value: StaticVideoConfig['subtitle']] }>()
 const previewText = computed(() => props.text ?? '在这里预览字幕的大小与位置')
 const subtitle = computed(() => ({ textColor: '#ffffff', effectColor: '#000000', style: 'outline' as const, bold: false, ...props.modelValue }))
+const canvas = ref<globalThis.HTMLCanvasElement>()
+const caption = ref<{ lines: string[]; center: number }>()
+watchEffect(() => {
+  const ctx = canvas.value?.getContext('2d')
+  caption.value = undefined
+  if (!ctx || !props.coverText) return
+  ctx.clearRect(0, 0, 1920, 1080)
+  const style = subtitle.value
+  if (!Number.isInteger(style.fontSize) || style.fontSize < 48 || style.fontSize > 120) return
+  drawReadingLayout(ctx, props.coverText, style, readingTrack)
+  ctx.font = (style.bold ? '700 ' : '400 ') + style.fontSize + 'px "LXGW WenKai", "Microsoft YaHei", sans-serif'
+  caption.value = layoutCaption(previewText.value, text => ctx.measureText(text).width, style, true, wrapStaticSubtitle)
+}, { flush: 'post' })
 const subtitleStyles = { outline: '描边', shadow: '投影', box: '底板', plain: '纯文字' } as const
 const colors = [{ name: '白色', value: '#ffffff' }, { name: '暖黄', value: '#ffd166' }, { name: '天蓝', value: '#7dd3fc' }, { name: '薄荷绿', value: '#86efac' }, { name: '柔粉', value: '#f9a8d4' }, { name: '黑色', value: '#000000' }]
 const captionStyle = computed(() => ({
@@ -39,22 +54,30 @@ function updateSubtitle(value: Partial<StaticVideoConfig['subtitle']>) {
         alt="视频背景图"
         :style="{ objectFit: fit }"
       >
-      <slot v-else>
+      <slot v-else-if="!coverText">
         <span class="static-placeholder">{{ placeholder }}</span>
       </slot>
+      <canvas
+        v-if="coverText"
+        ref="canvas"
+        class="reading-layout"
+        width="1920"
+        height="1080"
+        :aria-label="'典藏蓝金视频排版 · ' + coverText.title"
+      />
       <div
         class="static-caption"
-        :class="{ centered: modelValue.position === 'center' }"
+        :class="{ centered: modelValue.position === 'center', 'reading-center': caption?.center === 640 }"
       >
         <span
           class="static-caption-text"
           :class="{ 'with-box': subtitle.style === 'box' }"
           :style="captionStyle"
-        >{{ previewText }}</span>
+        >{{ caption?.lines.join('\n') ?? previewText }}</span>
       </div>
     </div>
     <p class="muted">
-      排版预览 · 1920 × 1080。正式导出前会检查全部字幕是否能放入两行；最终效果请查看试片。
+      排版预览 · 1920 × 1080。{{ coverText && modelValue.position === 'center' ? '居中字幕优先放在左侧，较长的句子会扩展到全宽。' : '' }}导出前会检查全部字幕是否能放入两行，最终效果请查看试片。
     </p>
     <div class="static-controls">
       <div class="static-size">
@@ -194,11 +217,14 @@ function updateSubtitle(value: Partial<StaticVideoConfig['subtitle']>) {
 .static-preview { container-type: inline-size; position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; border-radius: 12px; }
 .static-preview img { width: 100%; height: 100%; }
 .static-preview :deep(canvas) { width: 100%; height: 100%; max-height: none; }
+.reading-layout { position: absolute; inset: 0; }
+.reading-layout:first-child { background: #18293b; }
 .static-placeholder { position: absolute; inset: 20% 0 auto; color: #aaa; text-align: center; }
 .static-caption { position: absolute; left: 8%; width: 84%; bottom: 10%; text-align: center; font-family: 'LXGW WenKai', 'Microsoft YaHei', sans-serif; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; }
 .static-caption-text { display: inline-block; max-width: 100%; line-height: 1.35; paint-order: stroke fill; vertical-align: bottom; }
 .static-caption-text.with-box { padding: .625cqw 1.25cqw; border-radius: .625cqw; }
 .static-caption.centered { bottom: auto; top: 50%; transform: translateY(-50%); }
+.static-caption.reading-center { left: 4.16667%; width: 58.33333%; }
 .static-size-inputs { display: flex; gap: 12px; align-items: center; }
 .static-size-inputs input[type='range'] { flex: 1; min-width: 100px; }
 .static-size-inputs input[type='number'] { width: 88px; }

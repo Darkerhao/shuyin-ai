@@ -24,5 +24,6 @@ export const chooseImage = () => open({ title: '导入本书视频图片', multi
 export const chooseSubtitle = () => open({ title: '导入原声字幕', multiple: false, filters: [{ name: 'SRT 字幕', extensions: ['srt'] }] })
 export const importImage = (projectId: string, path: string, chapterId: string | null = null) => invoke<string>('import_video_image', { projectId, path, ...(chapterId ? { chapterId } : {}) })
 export const readImage = (projectId: string, assetId: string) => invoke<ArrayBuffer>('read_video_image', { projectId, assetId })
+export const videoCoverText = (projectId: string, assetId: string, chapterId: string | null) => invoke<NonNullable<StaticVideoConfig['coverText']> | null>('video_cover_text', { projectId, assetId, chapterId })
 export const startIllustration = (projectId: string, providerId: string, description: string, chapterId: string | null = null) => invoke<string>('start_video_illustration', { input: { projectId, providerId, description, width: 1920, height: 1080, ...(chapterId ? { chapterId } : {}) } })
 export const executeIllustration = (id: string) => invoke<Asset>('execute_video_illustration', { id })

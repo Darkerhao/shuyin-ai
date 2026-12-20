@@ -3,6 +3,8 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { drawReadingLayout, readingTrack, layoutCaption, wrapStaticSubtitle } from './reading-layout.mjs';
+export { wrapStaticSubtitle };
 
 const width = 1920, height = 1080, fps = 24;
 
@@ -43,43 +45,40 @@ export function staticTimeline(plan, range) {
   return { frames, segments };
 }
 
-// Used with actual canvas measurements in Chromium; never reduce the chosen font size.
-export function wrapStaticSubtitle(text, measure, maxWidth) {
-  if (measure(text) <= maxWidth) return [text];
-  const lines = [];
-  let line = '';
-  const closing = /^[，。！？、；：）》」』】,.!?;:%]/u;
-  const opening = /[（《「『【(]$/u;
-  const chars = [...text];
-  let best;
-  // Balance two lines and prefer an existing phrase boundary over an orphaned word.
-  for (let split = 1; split < chars.length; split++) {
-    const first = chars.slice(0, split).join(''), second = chars.slice(split).join('');
-    const a = measure(first), b = measure(second);
-    if (a > maxWidth || b > maxWidth || opening.test(first) || closing.test(second)) continue;
-    const score = Math.abs(a - b) + (/[a-zA-Z0-9]$/.test(first) && /^[a-zA-Z0-9]/.test(second) ? maxWidth : 0)
-      - (/[，。！？、；：,.!?;:\s]$/u.test(first) ? maxWidth * 0.3 : 0);
-    if (!best || score < best.score) best = { score, lines: [first, second] };
+function readingFilters(plan, start, layers) {
+  const filters = [];
+  let source = '0:v';
+  if (plan.staticConfig.background.fit === 'cover') {
+    // Subpixel movement toward the right-hand focal point. 'on' starts at 1.
+    const move = '(1-cos(PI*(' + start + '+(on-1)/24)/48))/2';
+    const left = 'W*0.036*' + move, right = 'W-W*0.012*' + move;
+    const top = 'H*0.024*' + move, bottom = 'H-H*0.024*' + move;
+    filters.push('[0:v]format=yuv420p,perspective=' + [left, top, right, top, left, bottom, right, bottom].join(':') + ':eval=frame[motion]');
+    source = 'motion';
   }
-  if (best) return best.lines;
-  for (const character of text) {
-    if (line && measure(line + character) > maxWidth) {
-      let carry = '';
-      if (closing.test(character) || opening.test(line)) {
-        const chars = [...line];
-        carry = chars.pop() ?? '';
-        line = chars.join('');
-      }
-      if (line) lines.push(line);
-      line = carry + character;
-    } else line += character;
+  for (const [index, layer] of layers.entries()) {
+    const delay = layer === 'chapter' ? .38 : 0;
+    const input = '[' + (index + 2) + ':v]';
+    if (layer !== 'frame' && start < delay + .8) {
+      filters.push(input + 'format=rgba,setpts=PTS+' + start + '/TB,fade=in:st=' + delay + ':d=0.8:alpha=1,setpts=PTS-STARTPTS[' + layer + ']');
+    } else filters.push(input + 'format=rgba[' + layer + ']');
+    const output = 'with' + layer;
+    filters.push('[' + source + '][' + layer + ']overlay=0:0[' + output + ']');
+    source = output;
   }
-  if (line) lines.push(line);
-  return lines;
+  const { x, y, color, width, height } = readingTrack;
+  const size = ':s=' + width + 'x' + height + ':r=24';
+  filters.push('color=black@0' + size + ',format=rgba[track]', 'color=' + color + size + '[gold]',
+    '[track][gold]overlay=x=W*((' + start + '+t+1/24)/' + plan.duration + '-1):format=auto[bar]',
+    '[' + source + '][bar]overlay=' + x + ':' + y + '[reading]');
+  return filters.join(';') + ';';
 }
 
 export async function renderStaticVideo({ plan, range, background, engine, directory, findChrome, encode, report }) {
   const timeline = staticTimeline(plan, range);
+  const { coverText } = plan.staticConfig;
+  const layers = coverText ? ['frame', 'title'] : [];
+  if (coverText?.subtitle.trim()) layers.push('chapter');
   if (!background || !path.isAbsolute(background.path ?? '')) throw new Error('静态背景图尚未冻结。');
   const descriptor = fs.openSync(background.path, 'r');
   let bytes;
@@ -121,23 +120,34 @@ export async function renderStaticVideo({ plan, range, background, engine, direc
       ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
       return canvas.toDataURL('image/png');
     }, { source: `data:${mime};base64,${bytes.toString('base64')}`, fit: plan.staticConfig.background.fit }));
+    for (const layer of layers) {
+      writePng(layer + '.png', await page.evaluate(({ draw, coverText, subtitle, track, layer }) => {
+        const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const drawLayout = (0, eval)('(' + draw + ')');
+        drawLayout(ctx, coverText, subtitle, track, layer);
+        return canvas.toDataURL('image/png');
+      }, { draw: drawReadingLayout.toString(), coverText, subtitle, track: readingTrack, layer }));
+    }
     writePng('blank.png', await page.evaluate(() => {
       const canvas = document.querySelector('canvas'); canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
       return canvas.toDataURL('image/png');
     }));
     // Measure every cue, even for previews, so a later overflow cannot hide behind a short trial.
-    const layouts = await page.evaluate(({ cues, fontSpec, wrap, box }) => {
-      const ctx = document.querySelector('canvas').getContext('2d'); ctx.font = fontSpec;
-      const wrapText = (0, eval)(`(${wrap})`);
-      return cues.map(cue => wrapText(cue.text, text => ctx.measureText(text).width, 1920 * 0.84 - (box ? 48 : 10)));
-    }, { cues: plan.cues, fontSpec, wrap: wrapStaticSubtitle.toString(), box: subtitle.style === 'box' });
-    const overflow = layouts.findIndex(lines => lines.length > 2);
+    const layouts = await page.evaluate(({ cues, fontSpec, wrap, layout, reading, subtitle }) => {
+      const ctx = document.querySelector('canvas').getContext('2d');
+      ctx.font = fontSpec;
+      const wrapText = (0, eval)('(' + wrap + ')');
+      const layoutText = (0, eval)('(' + layout + ')');
+      return cues.map(cue => layoutText(cue.text, text => ctx.measureText(text).width, subtitle, reading, wrapText));
+    }, { cues: plan.cues, fontSpec, wrap: wrapStaticSubtitle.toString(), layout: layoutCaption.toString(), reading: !!coverText, subtitle });
+    const overflow = layouts.findIndex(layout => layout.lines.length > 2);
     if (overflow !== -1) throw new Error(`第 ${overflow + 1} 条字幕超出两行，请减小字号或人工校对字幕。`);
     const files = [...new Set(timeline.segments.map(segment => segment.file).filter(file => file !== 'blank.png'))];
     report('preparing_subtitles', { completed: 0, total: files.length, unit: 'cues' });
     for (const [index, file] of files.entries()) {
       const cue = Number(/^cue-(\d+)\.png$/.exec(file)[1]);
-      writePng(file, await page.evaluate(({ lines, fontSpec, subtitle }) => {
+      writePng(file, await page.evaluate(({ lines, center, fontSpec, subtitle }) => {
         const { fontSize: size, position, style, textColor, effectColor } = subtitle;
         const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -149,17 +159,17 @@ export async function renderStaticVideo({ plan, range, background, engine, direc
         if (style === 'box') {
           const boxWidth = Math.max(...lines.map(text => ctx.measureText(text).width)) + 48;
           ctx.fillStyle = `${effectColor}b8`; ctx.beginPath();
-          ctx.roundRect(960 - boxWidth / 2, top, boxWidth, blockHeight, 12); ctx.fill();
+          ctx.roundRect(center - boxWidth / 2, top, boxWidth, blockHeight, 12); ctx.fill();
         }
         ctx.fillStyle = textColor; ctx.strokeStyle = effectColor; ctx.lineWidth = 5; ctx.lineJoin = 'round';
         if (style === 'shadow') { ctx.shadowColor = effectColor; ctx.shadowBlur = 8; ctx.shadowOffsetX = 3; ctx.shadowOffsetY = 3; }
         lines.forEach((text, line) => {
           const y = top + padding + (line + 0.5) * lineHeight;
-          if (style === 'outline') ctx.strokeText(text, 960, y);
-          ctx.fillText(text, 960, y);
+          if (style === 'outline') ctx.strokeText(text, center, y);
+          ctx.fillText(text, center, y);
         });
         return canvas.toDataURL('image/png');
-      }, { lines: layouts[cue], fontSpec, subtitle }));
+      }, { ...layouts[cue], fontSpec, subtitle }));
       report('preparing_subtitles', { completed: index + 1, total: files.length, unit: 'cues' });
     }
   } finally { await browser.close(); }
@@ -168,9 +178,13 @@ export async function renderStaticVideo({ plan, range, background, engine, direc
   list.push("file 'blank.png'", 'option framerate 24');
   fs.writeFileSync(path.join(work, 'subtitles.txt'), list.join('\n') + '\n');
   const video = path.join(work, 'picture.mp4');
-  await encode('rendering_subtitles', ['-nostdin', '-y', '-loglevel', 'error', '-loop', '1', '-framerate', '24', '-i', path.join(work, 'background.png'),
+  const still = name => ['-loop', '1', '-framerate', '24', '-i', path.join(work, name + '.png')];
+  const layout = coverText ? readingFilters(plan, range?.start ?? 0, layers) : '';
+  const source = coverText ? '[reading]' : '[0:v]';
+  await encode('rendering_subtitles', ['-nostdin', '-y', '-loglevel', 'error', ...still('background'),
     '-f', 'concat', '-safe', '0', '-i', path.join(work, 'subtitles.txt'),
-    '-filter_complex', '[1:v]format=rgba[s];[0:v][s]overlay=0:0:format=auto,format=yuv420p[v]',
+    ...layers.flatMap(still),
+    '-filter_complex', layout + '[1:v]format=rgba[s];' + source + '[s]overlay=0:0:format=auto,format=yuv420p[v]',
     '-map', '[v]', '-an', '-frames:v', String(timeline.frames), '-r', '24', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-movflags', '+faststart', video], work);
   return video;
 }
