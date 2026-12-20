@@ -66,7 +66,7 @@ prepare_generation 删除固定 audio.seriesName 输入，书名和章节仍取�
 
 ## 自动制作背景图文视频（2026-12-06，当前规则）
 
-`StartAutomationInput.videoMode` 默认 `animation`，新建门禁与音频 probe 按选择检查运行环境。自动字幕阶段继续复用 `VideoWork::Transcript` 与 AI 校对；此时宽屏图片尚未生成，保留原字幕准备计划。三尺寸封面完成后，在 `prepare_automation_render` 事务内将同一视频计划转换为 `static`，绑定已成功宽屏图片的 ID、范围和 SHA-256，清空分镜，应用启动时冻结的 `videoSubtitle`，并同时冻结渲染摘要与推进阶段。`VideoSubtitleSettings.vue` 由手动与自动入口共用，字幕预览与控件只有一套实现；`StaticSubtitle::validate` 同时供启动校验和完整视频配置校验使用。实际编码复用现有静态渲染器。陈旧运行代次回滚全部修改；渲染失败仅重试原计划。动画仍走原分镜流程，`VideoWork::Render.window` 统一执行模式及分镜校验。详见 [实现与验证](AUTOMATION-STATIC-VIDEO.md)。
+`StartAutomationInput.videoMode` 默认 `animation`，新建门禁与音频 probe 按选择检查运行环境。自动字幕阶段继续复用 `VideoWork::Transcript` 与 AI 校对；此时宽屏图片尚未生成，保留原字幕准备计划。三尺寸封面完成后，在 `prepare_automation_render` 事务内将同一视频计划转换为 `static`，绑定已成功宽屏图片的 ID、范围和 SHA-256，清空分镜，应用启动时冻结的 `videoSubtitle`，并同时冻结渲染摘要与推进阶段。`VideoSubtitleSettings.vue` 由手动与自动入口共用，字幕预览与控件只有一套实现；`StaticSubtitle::validate` 同时供启动校验和完整视频配置校验使用。无字背景还绑定本次 16:9 封面版本的最终文字。`reading-layout.mjs` 供 Vue 与 Chromium 共用，按字幕字号、位置预留两行空间。FFmpeg 按整片绝对时间合成铺满背景的缓慢推拉、标题依次淡入和进度线，再叠加字幕。陈旧运行代次回滚全部修改；渲染失败仅重试原计划。动画仍走原分镜流程，`VideoWork::Render.window` 统一执行模式及分镜校验。详见 [实现与验证](AUTOMATION-STATIC-VIDEO.md)。
 
 ## 一键生成跳过正式讲稿（2026-12-06，当前规则）
 
@@ -76,7 +76,7 @@ prepare_generation 删除固定 audio.seriesName 输入，书名和章节仍取�
 
 `staticConfig.subtitle` 增加 `textColor`、`effectColor`、`style`（outline/shadow/box/plain）、`bold`。读取旧配置分别缺省为 `#ffffff`、`#000000`、outline、false；Rust 和渲染入口校验六位 HEX 颜色和有效样式。浏览器预览及 Canvas 导出应用同一配置，底板预留内边距，加粗参与真实字宽测量，两行检查不缩字；字幕配置变化沿用整个计划的试片失效机制。
 
-`VideoPlan.mode` 缺省 `animation`，静态配置保存在同一计划的 `staticConfig`。复用视频运行锁、代次、字幕服务和素材事务；静态准备跳过自动模型调用，`layout_ready` 等待确认，主动校对使用 `VideoWork::Proofread`。`static-video.mjs` 使用现有浏览器和霞鹜文楷把固定背景／字幕生成图片，经 FFmpeg 按绝对 24fps 边界合成，复用 `muxVideoAudio`。背景摘要变化拒绝保存和渲染；试片和成片均检查全部字幕能否按指定字号排入两行。静态环境不要求主题文件或 WebGL2。详见[设计](STATIC-SUBTITLE-VIDEO-DESIGN.md)和[验证](STATIC-SUBTITLE-VIDEO-VERIFICATION.md)。
+`VideoPlan.mode` 缺省 `animation`，静态配置保存在同一计划的 `staticConfig`。复用视频运行锁、代次、字幕服务和素材事务；静态准备跳过自动模型调用，`layout_ready` 等待确认，主动校对使用 `VideoWork::Proofread`。`static-video.mjs` 使用现有浏览器和霞鹜文楷生成背景、可选蓝金图层和字幕图片，经 FFmpeg 按绝对 24fps 边界合成，复用 `muxVideoAudio`。背景摘要变化拒绝保存和渲染；试片和成片均检查全部字幕能否按指定字号排入两行。静态环境不要求主题文件或 WebGL2。详见[设计](STATIC-SUBTITLE-VIDEO-DESIGN.md)和[验证](STATIC-SUBTITLE-VIDEO-VERIFICATION.md)。
 
 ## 一键生成正式讲稿与长稿配音（2026-11-30）
 

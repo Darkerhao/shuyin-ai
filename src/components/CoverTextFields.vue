@@ -60,7 +60,7 @@ const brand = defineModel<string>('brand', { required: true })
       :id="`${idPrefix}-footer`"
       v-model="footer"
       maxlength="60"
-      placeholder="留空隐藏页脚和横线"
+      placeholder="留空隐藏栏目文案"
     />
     <div
       v-if="bookLabel && [bookLabel, '《' + bookLabel + '》'].includes(subtitle.trim())"

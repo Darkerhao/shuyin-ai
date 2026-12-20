@@ -1,6 +1,7 @@
 import visualCatalog from '../../src-tauri/video/visual-catalog.json'
 import themeCatalog from '../../src-tauri/video/themes.json'
 import sceneKits from '../../src-tauri/video/scene-kits.json'
+import type { CoverText } from './cover'
 
 export { visualCatalog }
 export const videoThemes = themeCatalog
@@ -43,6 +44,7 @@ export interface VideoSubtitleReview {
 }
 export type VideoMode = 'animation' | 'static'
 export interface StaticVideoConfig {
+  coverText?: CoverText
   background: { assetId: string; sha256: string; fit: 'cover' | 'contain' }
   subtitle: { fontSize: number; position: 'bottom' | 'center'; textColor?: string; effectColor?: string; style?: 'outline' | 'shadow' | 'box' | 'plain'; bold?: boolean }
 }

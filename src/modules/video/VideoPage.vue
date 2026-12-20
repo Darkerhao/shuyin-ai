@@ -92,7 +92,10 @@ const selected = computed(() => jobs.value.find(job => job.id === selectedId.val
 const staticMode = computed(() => selected.value?.plan.mode === 'static')
 const selectedTheme = computed(() => selected.value ? videoModeLabel(selected.value.plan) : '')
 const currentCues = computed(() => subtitleRows(subtitleText.value))
-const staticConfigValid = (value: ReturnType<typeof emptyStaticConfig>) => !!value.background.assetId && Number.isInteger(value.subtitle.fontSize) && value.subtitle.fontSize >= 48 && value.subtitle.fontSize <= 120
+function staticConfigValid({ background, coverText, subtitle }: ReturnType<typeof emptyStaticConfig>) {
+  return !!background.assetId && (!coverText || !!coverText.title.trim())
+    && Number.isInteger(subtitle.fontSize) && subtitle.fontSize >= 48 && subtitle.fontSize <= 120
+}
 const previewStarts = computed(() => staticMode.value ? [{ value: '-1', label: '从视频开头开始' }, ...currentCues.value.map((cue, index) => ({ value: String(index), label: `第 ${index + 1} 句 · ${cue.text}` }))] : scenes.value.map((scene, index) => ({ value: String(index), label: `第 ${index + 1} 镜 · ${scene.title}` })))
 const running = computed(() => jobs.value.some(job => job.status === 'running'))
 const audios = computed(() => assets.value.filter(a => a.assetType === 'audio' && a.existsStatus === 'available'))
@@ -114,14 +117,14 @@ const createBlockReason = computed(() => {
   if (running.value) return '当前有视频任务正在运行，完成后即可新建任务。'
   if (!audioId.value) return '请先选择本书可用音频。'
   if (mode.value === 'animation' && !providerId.value) return '请先选择已启用的文本模型。'
-  if (mode.value === 'static' && !staticConfigValid(newStaticConfig.value)) return '请选择背景图，并填写 48—120 之间的整数字幕字号。'
+  if (mode.value === 'static' && !staticConfigValid(newStaticConfig.value)) return '请检查背景图、蓝金主标题和字幕字号（48—120 整数）。'
   if (!config.value.engineRoot || !config.value.nodePath) return '请先展开下方运行环境，填写 Frametell 引擎目录与 Node 程序并保存。'
   return ''
 })
 const renderBlockReason = computed(() => {
   if (running.value) return '当前任务正在运行，完成后即可继续。'
   if (!paintingsReady.value) return '水墨画作尚未全部完成，请先在上方继续准备画作。'
-  if (!completePlan.value) return staticMode.value ? '请准备有效字幕、背景图和 48—120 之间的整数字幕字号。' : '当前分镜尚未完整覆盖全部字幕，请先继续准备或重新生成分镜。'
+  if (!completePlan.value) return staticMode.value ? '请检查字幕、背景图、蓝金主标题和字幕字号（48—120 整数）。' : '当前分镜尚未完整覆盖全部字幕，请先继续准备或重新生成分镜。'
   return ''
 })
 const previewKey = computed(() => selected.value?.preview && !dirty.value ? `${props.id}:${selected.value.id}:${selected.value.runId}:${selected.value.preview.signature}` : '')
@@ -205,7 +208,7 @@ const load = () => run(async () => {
   restoreProvider(selected.value)
   mode.value = selected.value?.plan.mode ?? 'animation'
   newBackgroundMusic.value = selected.value?.plan.backgroundMusic ? { ...selected.value.plan.backgroundMusic } : null
-  if (selected.value?.plan.staticConfig) newStaticConfig.value = JSON.parse(JSON.stringify(selected.value.plan.staticConfig))
+  newStaticConfig.value = selected.value?.plan.staticConfig ? JSON.parse(JSON.stringify(selected.value.plan.staticConfig)) : emptyStaticConfig()
   const restored = await adopt(selected.value)
   loaded.value = true
   await nextTick()
@@ -522,7 +525,7 @@ onBeforeUnmount(() => {
         </CollapsibleTrigger>
         <CollapsibleContent class="video-inputs">
           <p class="muted">
-            横屏 1920 × 1080 · 24 fps · {{ mode === 'static' ? '同一张背景图配字幕，全程静止，保留完整旁白音频。' : '按实际字幕编排分镜，以所选画面风格绘制，全程使用原声音频与字幕时间轴。' }}
+            横屏 1920 × 1080 · 24 fps · {{ mode === 'static' ? '单张背景图配原声和字幕，可套用典藏蓝金版式。' : '按实际字幕编排分镜，以所选画面风格绘制，全程使用原声音频与字幕时间轴。' }}
           </p>
           <div class="video-form-grid">
             <div class="video-field">

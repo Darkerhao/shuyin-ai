@@ -1,6 +1,6 @@
 use super::{
     ai,
-    covers::{blue_gold, CoverConfig, CoverTextMode, BLUE_GOLD},
+    covers::{blue_gold, default_footer, CoverConfig, CoverTextMode, BLUE_GOLD, COVER_BRAND},
     image_generation::{BlueGoldLayout, CoverText, ImageGenerationInput},
     projects::{get, new_id, NOW},
     publishing::PublishInput,
@@ -11,8 +11,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-
-const COVER_BRAND: &str = "甲子 · 读书";
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -719,12 +717,7 @@ impl Database {
         }
         let cover_layout_version = if input.cover_template_id.as_deref() == Some(BLUE_GOLD) {
             super::covers::validate_labels(None, input.cover_footer.as_deref())?;
-            input.cover_footer.get_or_insert_with(|| {
-                blue_gold()["footer"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned()
-            });
+            input.cover_footer.get_or_insert_with(default_footer);
             Some(
                 serde_json::from_value(blue_gold()["version"].clone())
                     .map_err(|e| e.to_string())?,
@@ -1098,11 +1091,17 @@ impl Database {
                 if video.status != "draft" || video.stage != "transcript_ready" {
                     return Err("背景图文视频的字幕尚未准备完成。".into());
                 }
-                let asset_id: String = tx.query_row(
-                    "SELECT asset_id FROM ai_tasks WHERE id=?1 AND project_id=?2 AND status='succeeded'",
-                    params![current.widescreen_task_id, current.project_id], |row| row.get(0),
+                let (asset_id, json): (String, String) = tx.query_row(
+                    "SELECT t.asset_id, v.config_json FROM ai_tasks t JOIN cover_versions v
+                     ON v.project_id=t.project_id AND v.chapter_id IS t.chapter_id
+                     AND json_extract(v.config_json,'$.backgroundAssetId')=t.asset_id
+                     WHERE t.id=?1 AND t.project_id=?2 AND t.status='succeeded' AND v.id=?3",
+                    params![current.widescreen_task_id, current.project_id, current.widescreen_cover_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 ).map_err(|_| "16:9 背景图片尚未生成成功。")?;
+                let cover: CoverConfig = serde_json::from_str(&json).map_err(|e| e.to_string())?;
                 let mut config = crate::video::StaticVideoConfig {
+                    cover_text: cover.video_text(current.input.title.clone()),
                     background: crate::video::StaticBackground { asset_id, sha256: String::new(), fit: "cover".into() },
                     subtitle: current.input.selection.video_subtitle.clone(),
                 };

@@ -98,6 +98,16 @@ fn one() -> f64 {
 }
 
 impl CoverConfig {
+    pub(super) fn video_text(self, book: String) -> Option<super::image_generation::CoverText> {
+        (self.text_mode == CoverTextMode::Overlay).then_some(super::image_generation::CoverText {
+            title: self.title,
+            subtitle: self.subtitle,
+            brand: self.brand,
+            book_label: self.book_label.or(Some(book)),
+            footer: self.footer.or_else(|| Some(default_footer())),
+        })
+    }
+
     pub(super) fn apply_template(&mut self, id: &str) -> Result<(), String> {
         let style = template_style(id)?;
         let mut config = serde_json::to_value(&*self).map_err(|e| e.to_string())?;
@@ -173,6 +183,13 @@ pub(super) fn valid_color(color: &str) -> bool {
 }
 
 pub(super) const BLUE_GOLD: &str = "blueGold";
+pub(super) const COVER_BRAND: &str = "甲子 · 读书";
+pub(super) fn default_footer() -> String {
+    blue_gold()["footer"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
 static TEMPLATES: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../src/types/coverTemplates.json"))
         .expect("封面样式目录无效")
