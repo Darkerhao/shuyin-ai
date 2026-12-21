@@ -1376,7 +1376,7 @@ fn blue_gold_cover_prompts_match_previews_and_reuse_only_unchanged_images() {
             assert_eq!(text.title, "真正的强者");
             assert_eq!(text.subtitle, "乱世中的选择");
             assert_eq!(text.book_label.as_deref(), Some(run.input.title.as_str()));
-            assert_eq!(text.footer.as_deref(), Some("经典名著 · 深度解读"));
+            assert!(text.footer.is_none());
         }
     }
 }

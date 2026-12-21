@@ -104,7 +104,7 @@ impl CoverConfig {
             subtitle: self.subtitle,
             brand: self.brand,
             book_label: self.book_label.or(Some(book)),
-            footer: self.footer.or_else(|| Some(default_footer())),
+            footer: None,
         })
     }
 

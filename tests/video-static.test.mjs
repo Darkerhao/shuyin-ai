@@ -144,7 +144,7 @@ test('real static render preserves fixed background, cue gaps, preview timing an
   assert(Math.abs(brightPixels(clip, 1.25, titleArea) / body - 1) < .05);
   for (const time of [0, 5.75, 7]) {
     assert(brightPixels(book, time, '240:80:1580:40') > 100, 'Book label stays visible');
-    assert(brightPixels(book, time, '160:56:110:1000') > 100, 'Footer stays visible');
+    assert.equal(brightPixels(book, time, '160:56:110:1000'), 0, 'Legacy footer is omitted');
   }
   const { width, height, x, y } = readingTrack;
   const progress = (result, at) => brightPixels(result, at, [width, height, x, y].join(':'), 145) / (width * height);
