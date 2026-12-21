@@ -104,6 +104,8 @@ it('creates a static video from existing audio, image and SRT without any model'
   await chooseSelect(wrapper, '#video-mode', '静态图文')
   await chooseSelect(wrapper, '#new-static-background', '背景.png')
   expect(api.videoCoverText).toHaveBeenCalledWith('p1', 'im1', null)
+  expect(wrapper.find('#new-static-footer').exists()).toBe(false)
+  expect(wrapper.get('#new-static-book-label').element).toHaveProperty('value', '士兵突击')
   expect(wrapper.get('#new-static-title').element).toHaveProperty('value', '许三多离家')
   await wrapper.get('#new-static-title').setValue('许三多离家却想回家')
   expect(wrapper.get('.reading-layout').attributes('aria-label')).toContain('许三多离家却想回家')

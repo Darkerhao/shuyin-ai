@@ -34,18 +34,22 @@ export function drawReadingLayout(ctx, text, subtitle, track, layer = 'preview',
     font(34, 700);
     ctx.fillStyle = '#e8c482';
     ctx.fillText(compact(text.brand, 760), track.x, 81);
-    font(28);
-    ctx.fillText(compact(text.footer ?? '', 1200), track.x, 1027);
-    const book = compact(text.bookLabel ?? '', 740);
+    const book = compact((text.bookLabel ?? '').trim().replace(/^《(.*)》$/su, '$1'), 740);
     if (book) {
-      const width = measure(book) + 56;
-      const left = 1920 - track.x - width;
-      ctx.fillStyle = '#243c51c9';
-      ctx.beginPath();
-      ctx.roundRect(left, 51, width, 60, 30);
-      ctx.fill();
+      ctx.save();
+      ctx.textAlign = 'right';
+      ctx.shadowColor = '#04111fcc';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      const right = track.x + track.width;
+      const halfMark = measure('》') / 2;
+      const gap = 6;
+      const end = right - halfMark - gap;
+      ctx.fillText('《', end - measure(book) - gap, 81);
+      ctx.fillText('》', right + halfMark, 81);
       ctx.fillStyle = '#faf3e5';
-      ctx.fillText(book, left + 28, 81);
+      ctx.fillText(book, end, 81);
+      ctx.restore();
     }
     ctx.fillStyle = '#d5b47755';
     ctx.fillRect(track.x, track.y, track.width, track.height);

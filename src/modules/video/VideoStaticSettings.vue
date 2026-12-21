@@ -136,18 +136,18 @@ onBeforeUnmount(() => emit('working', false))
       </label>
       <details v-if="modelValue.coverText">
         <summary class="cursor-pointer py-2 text-sm">
-          编辑视频标题与栏目
+          编辑视频标题与书名
         </summary>
         <fieldset :disabled="disabled || busy">
           <CoverTextFields
             :id-prefix="prefix"
             blue-gold
+            hide-footer
             v-bind="modelValue.coverText"
             @update:title="updateText({ title: $event })"
             @update:subtitle="updateText({ subtitle: $event })"
             @update:brand="updateText({ brand: $event })"
             @update:book-label="updateText({ bookLabel: $event })"
-            @update:footer="updateText({ footer: $event })"
           />
         </fieldset>
       </details>

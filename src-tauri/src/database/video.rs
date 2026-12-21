@@ -258,7 +258,7 @@ impl Database {
                 subtitle: String::new(),
                 book_label: chapter.map(|_| book),
                 brand: super::covers::COVER_BRAND.into(),
-                footer: Some(super::covers::default_footer()),
+                footer: None,
             }))
         })
     }
@@ -860,6 +860,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(text.title, "视频测试书");
         assert!(text.book_label.is_none());
+        assert!(text.footer.is_none());
         input.static_config = Some(serde_json::from_value(serde_json::json!({"background":{"assetId":asset,"fit":"cover"},"subtitle":{"fontSize":120,"position":"center"}})).unwrap());
         input.static_config.as_mut().unwrap().cover_text = Some(text);
         let job = db.create_video_job(input).unwrap();

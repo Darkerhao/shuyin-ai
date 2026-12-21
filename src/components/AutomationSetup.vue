@@ -136,7 +136,6 @@ const subtitleValid = computed(() => selectedVideoMode.value !== 'static' || (
 const selectedCoverTextMode = computed(() => activeRun.value?.input.selection.coverTextMode ?? (active.value ? 'overlay' : coverTextMode.value))
 const readingExample = computed(() => selectedCoverTextMode.value === 'overlay' ? {
   title: '真正的强者\n从不急于证明自己', subtitle: '第三十八回 · 隆中对', brand: '甲子 · 读书', bookLabel: '三国演义',
-  footer: selectedCoverTemplate.value === 'blueGold' ? selectedFooter.value : blueGold.footer,
 } : undefined)
 const coverImageLabel = computed(() => selectedCoverTextMode.value === 'embedded' ? 'AI 整图封面' : 'AI 背景')
 watch([activeRun, providers], ([current]) => {

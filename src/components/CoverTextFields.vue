@@ -2,7 +2,7 @@
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
-defineProps<{ idPrefix: string; blueGold?: boolean }>()
+defineProps<{ idPrefix: string; blueGold?: boolean; hideFooter?: boolean }>()
 const bookLabel = defineModel<string>('bookLabel')
 const footer = defineModel<string>('footer')
 const title = defineModel<string>('title', { required: true })
@@ -52,16 +52,18 @@ const brand = defineModel<string>('brand', { required: true })
       maxlength="200"
       placeholder="留空隐藏书名"
     />
-    <label
-      :for="`${idPrefix}-footer`"
-      class="mt-4"
-    >栏目文案</label>
-    <Input
-      :id="`${idPrefix}-footer`"
-      v-model="footer"
-      maxlength="60"
-      placeholder="留空隐藏栏目文案"
-    />
+    <template v-if="!hideFooter">
+      <label
+        :for="`${idPrefix}-footer`"
+        class="mt-4"
+      >栏目文案</label>
+      <Input
+        :id="`${idPrefix}-footer`"
+        v-model="footer"
+        maxlength="60"
+        placeholder="留空隐藏栏目文案"
+      />
+    </template>
     <div
       v-if="bookLabel && [bookLabel, '《' + bookLabel + '》'].includes(subtitle.trim())"
       class="mt-2 text-sm text-muted-foreground"
