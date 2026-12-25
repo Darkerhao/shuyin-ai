@@ -403,6 +403,20 @@ fn load(connection: &Connection, id: &str) -> Result<AutomationRun, String> {
     }).map_err(|error| format!("自动流程不可读取：{error}"))
 }
 
+fn load_optional(connection: &Connection, id: &str) -> Result<Option<AutomationRun>, String> {
+    let exists: bool = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM automation_runs WHERE id=?1)",
+            [id],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if !exists {
+        return Ok(None);
+    }
+    load(connection, id).map(Some)
+}
+
 pub(super) fn video_run(
     connection: &Connection,
     video_id: &str,
@@ -539,10 +553,50 @@ impl Database {
             Ok(())
         })
     }
+    #[cfg(test)]
     pub fn mark_automation_upload(&self, run: &AutomationRun) -> Result<(), String> {
         self.with_connection(|connection| {
             let changed = connection.execute(&format!("UPDATE automation_runs SET publish_started=1,updated_at={NOW} WHERE id=?1 AND run_id=?2 AND status='running' AND publish_started=0"),params![run.id,run.run_id]).map_err(|e|e.to_string())?;
             if changed != 1 { return Err("上传已经开始或流程已暂停，请先核对原网页任务。".into()); }
+            Ok(())
+        })
+    }
+    pub(crate) fn mark_publish_task_upload_started(
+        &self,
+        task_id: &str,
+        allow_existing: bool,
+    ) -> Result<(), String> {
+        self.with_connection(|connection| {
+            let row: Option<(String, String, bool)> = connection
+                .query_row(
+                    "SELECT id,status,publish_started FROM automation_runs WHERE publish_task_id=?1",
+                    [task_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            let Some((id, status, started)) = row else {
+                return Ok(());
+            };
+            if matches!(status.as_str(), "completed" | "cancelled") {
+                return Err("自动流程已结束，已停止上传。".into());
+            }
+            if started {
+                return if allow_existing {
+                    Ok(())
+                } else {
+                    Err("上次上传已经开始，请先核对官方页草稿或已发布作品，不会自动再次上传。".into())
+                };
+            }
+            connection
+                .execute(
+                    &format!(
+                        "UPDATE automation_runs SET publish_started=1,updated_at={NOW}
+                         WHERE id=?1 AND status NOT IN ('completed','cancelled')"
+                    ),
+                    [&id],
+                )
+                .map_err(|e| e.to_string())?;
             Ok(())
         })
     }
@@ -552,25 +606,58 @@ impl Database {
     }
     pub fn automation_schedule(&self, run: &AutomationRun) -> Result<Option<String>, String> {
         self.with_connection(|connection| {
-            let previous = run
-                .input
-                .selection
-                .schedule_from_run_id
-                .as_deref()
-                .map(|id| load(connection, id))
-                .transpose()?;
-            match previous {
+            let mut visited = std::collections::HashSet::new();
+            let mut cursor = run.input.selection.schedule_from_run_id.clone();
+            let mut effective_previous = None;
+            while let Some(previous_id) = cursor {
+                if !visited.insert(previous_id.clone()) {
+                    break;
+                }
+                let Some(previous) = load_optional(connection, &previous_id)? else {
+                    break;
+                };
+                if previous.status == "cancelled" {
+                    let published = previous
+                        .publish_task_id
+                        .as_deref()
+                        .map(|task_id| {
+                            connection
+                                .query_row(
+                                    "SELECT EXISTS(SELECT 1 FROM publish_tasks WHERE id=?1 AND status='published')",
+                                    [task_id],
+                                    |row| row.get::<_, bool>(0),
+                                )
+                                .map_err(|error| error.to_string())
+                        })
+                        .transpose()?
+                        .unwrap_or(false);
+                    if !published {
+                        cursor = previous.input.selection.schedule_from_run_id.clone();
+                        continue;
+                    }
+                }
+                effective_previous = Some(previous);
+                break;
+            }
+            match effective_previous {
                 Some(previous) => {
                     let (scheduled_at, has_publish_task) =
                         if let Some(task_id) = previous.publish_task_id.as_deref() {
-                            let value = connection
+                            let value: Option<Option<String>> = connection
                                 .query_row(
                                     "SELECT scheduled_at FROM publish_tasks WHERE id=?1",
                                     [task_id],
                                     |row| row.get(0),
                                 )
+                                .optional()
                                 .map_err(|error| error.to_string())?;
-                            (value, true)
+                            match value {
+                                Some(value) => (value, true),
+                                None if previous.input.selection.publish_mode == "immediate" => {
+                                    return Ok(None);
+                                }
+                                None => (previous.input.selection.scheduled_at.clone(), false),
+                            }
                         } else if previous.input.selection.publish_mode == "immediate" {
                             return Ok(None);
                         } else {
@@ -1320,16 +1407,25 @@ fn next_day_schedule(connection: &Connection, value: &str) -> Result<String, Str
     ensure_schedule_lead_time(connection, &next_day)
 }
 
-fn ensure_schedule_lead_time(connection: &Connection, value: &str) -> Result<String, String> {
+pub(super) fn ensure_schedule_lead_time(
+    connection: &Connection,
+    value: &str,
+) -> Result<String, String> {
     connection
         .query_row(
-            "WITH RECURSIVE candidates(value) AS (
-                 VALUES(?1)
+            "WITH base(value) AS (
+                 SELECT CASE
+                     WHEN unixepoch(?1) - unixepoch('now') >= 7200 THEN ?1
+                     ELSE strftime('%Y-%m-%d', 'now', '+8 hours') || 'T' || strftime('%H:%M', ?1, '+8 hours') || ':00+08:00'
+                 END
+             ),
+             candidates(value) AS (
+                 SELECT value FROM base
                  UNION ALL
-                 SELECT strftime('%Y-%m-%dT%H:%M:00+08:00',value,'+8 hours','+1 day')
-                 FROM candidates WHERE unixepoch(value)-unixepoch('now') < 7200
+                 SELECT strftime('%Y-%m-%dT%H:%M:00+08:00', value, '+8 hours', '+1 day')
+                 FROM candidates WHERE unixepoch(value) - unixepoch('now') < 7200
              )
-             SELECT value FROM candidates WHERE unixepoch(value)-unixepoch('now') >= 7200 LIMIT 1",
+             SELECT value FROM candidates WHERE unixepoch(value) - unixepoch('now') >= 7200 LIMIT 1",
             [value],
             |row| row.get(0),
         )

@@ -45,3 +45,10 @@ export function publishScheduleError(scheduledAt: string | null, now = Date.now(
   if (platform === 'kuaishou') return time <= now ? '定时发布时间必须晚于当前时间，具体可选范围请在快手页面核对。' : ''
   return time < now + 2 * 60 * 60 * 1000 ? '定时发布时间至少需要在当前时间两小时后。' : ''
 }
+
+export function publishTagsError(tags: string): string {
+  if (!tags.trim()) return ''
+  if ([...tags].length > 500) return '发布标签最多 500 字。'
+  const invalid = tags.trim().split(/\s+/).find(tag => !/^#[\p{L}\p{N}_]+$/u.test(tag))
+  return invalid ? `标签「${invalid}」格式无效：请使用空格分隔的 #标签（仅含中英文、数字或下划线）。` : ''
+}

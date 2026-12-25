@@ -652,7 +652,10 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
             if run.publish_started {
                 let session = douyin::flow::automation_session(&app.state::<DouyinPublisher>())?;
                 let mut session = session.filter(|session|Some(&session.task_id)==run.publish_task_id.as_ref()).ok_or("上次上传已经开始，但网页会话已丢失。请在发布详情核对原草稿或已发布作品，不会自动再次上传。")?;
-                if session.status == "failed" || session.waiting_for.as_deref() == Some("account") {
+                if douyin::flow::can_resume_automation_session(
+                    &app.state::<DouyinPublisher>(),
+                    &session,
+                )? {
                     let window = app.get_webview_window("main").ok_or("工作台窗口已关闭。")?;
                     session = douyin::flow::start_douyin_task(
                         app.clone(),
@@ -662,6 +665,8 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                         session.task_id.clone(),
                     )
                     .await?;
+                } else if session.status == "stopped" {
+                    return Err("上次上传已经开始，发布窗口已关闭。请在发布详情核对原草稿或已发布作品，不会自动再次上传。".into());
                 }
                 if session.status == "review" {
                     database.set_automation_status(
@@ -718,7 +723,6 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                 }
             };
             let window = app.get_webview_window("main").ok_or("工作台窗口已关闭。")?;
-            database.mark_automation_upload(run)?;
             let session = douyin::flow::start_douyin_task(
                 app.clone(),
                 window,

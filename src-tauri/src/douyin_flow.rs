@@ -270,6 +270,20 @@ pub(crate) fn automation_session(publisher: &DouyinPublisher) -> Result<Option<S
     current(publisher)
 }
 
+pub(crate) fn can_resume_automation_session(
+    publisher: &DouyinPublisher,
+    session: &Session,
+) -> Result<bool, String> {
+    let attached = publisher
+        .task
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_ref()
+        .is_some_and(|task| task.task_id == session.task_id);
+    Ok(session.waiting_for.as_deref() == Some("account")
+        || (attached && matches!(session.status.as_str(), "failed" | "stopped")))
+}
+
 pub(crate) async fn require_automation_account(
     app: &AppHandle,
     window: &WebviewWindow,
@@ -558,6 +572,7 @@ pub async fn continue_douyin_task(
         }
         Decision::ExistingVideo if reason == "video" => {
             let editor = read_video_editor(&publish_window, &publisher, &snapshot).await?;
+            database.mark_publish_task_upload_started(&snapshot.task_id, true)?;
             session.sent_video = true;
             session.video_key = editor.video_key;
         }
@@ -868,13 +883,15 @@ async fn drive(
         }
         session.message = "正在发送当前任务成片…".into();
         publish(app, publisher, session)?;
-        session.sent_video = true; // Reserve before dispatch; timeout cannot prove that dispatch failed.
-        publish(app, publisher, session)?;
         verify_snapshot(
             &database.publish_snapshot_during_upload(&snapshot.task_id)?,
             snapshot,
         )?;
         ensure_account(app, main, session).await?;
+        running(publisher, snapshot)?;
+        database.mark_publish_task_upload_started(&snapshot.task_id, false)?;
+        session.sent_video = true; // Reserve before dispatch; timeout cannot prove that dispatch failed.
+        publish(app, publisher, session)?;
         set_local_file(
             &window,
             "videoInput",
@@ -1295,7 +1312,9 @@ async fn drive(
     }
     running(publisher, snapshot)?;
     // Uploading and manual review may take long enough for the chosen time to expire.
-    verify_snapshot(&database.publish_snapshot(&session.task_id)?, snapshot)?;
+    if !verify_final_snapshot(database, snapshot, session)? {
+        return Ok(());
+    }
     ensure_account(app, main, session).await?;
     let final_editor = read_video_editor(&window, publisher, snapshot).await?;
     verify_video(session, &final_editor)?;
@@ -1345,6 +1364,30 @@ async fn drive(
         "已准备好，请检查并发布。请在官方页核对预览、声明、可见范围和保存权限，亲自点击发布，再回来记录实际结果。"
     }.into();
     Ok(())
+}
+
+fn verify_final_snapshot(
+    database: &Database,
+    snapshot: &PublishSnapshot,
+    session: &mut Session,
+) -> Result<bool, String> {
+    verify_snapshot(
+        &database.publish_snapshot_unchecked_schedule(&session.task_id)?,
+        snapshot,
+    )?;
+    if let Err(reason) = database.validate_task_schedule(
+        snapshot.input.scheduled_at.as_deref(),
+        &snapshot.input.platform,
+    ) {
+        session.wait(
+            "settings",
+            &format!(
+                "{reason} 已保留当前网页内容，请在官方页调整发布时间后核对，或停止并修改任务时间。"
+            ),
+        );
+        return Ok(false);
+    }
+    Ok(true)
 }
 
 async fn ensure_account(
@@ -1865,5 +1908,97 @@ mod tests {
         session.done("covers", true);
         assert_eq!(session.completed, ["covers"]);
         assert_eq!(session.manual, ["covers"]);
+    }
+
+    #[test]
+    fn paused_attached_automation_session_can_resume_but_closed_window_cannot() {
+        let publisher = DouyinPublisher::default();
+        let snapshot = super::super::tests::snapshot();
+        let mut session = Session::new(1, snapshot.task_id.clone());
+        session.status = "stopped".into();
+        session.sent_video = true;
+
+        assert!(!can_resume_automation_session(&publisher, &session).unwrap());
+
+        *publisher.task.lock().unwrap() = Some(snapshot);
+        assert!(can_resume_automation_session(&publisher, &session).unwrap());
+
+        session.status = "failed".into();
+        assert!(can_resume_automation_session(&publisher, &session).unwrap());
+
+        session.status = "waiting".into();
+        session.waiting_for = Some("collection".into());
+        assert!(!can_resume_automation_session(&publisher, &session).unwrap());
+
+        *publisher.task.lock().unwrap() = None;
+        session.waiting_for = Some("account".into());
+        assert!(can_resume_automation_session(&publisher, &session).unwrap());
+    }
+
+    #[test]
+    fn final_snapshot_moves_expired_manual_schedule_to_settings_wait_without_ignoring_material_changes(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("douyin-final-snapshot.sqlite3"));
+        let project = crate::database::m4_tests::project(&db);
+        let mut input = crate::database::m4_tests::input(&db, &project);
+        input.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
+        let saved = db.save_publish_task(None, input).unwrap();
+        db.prepare_publish_task(&saved.id).unwrap();
+        let snapshot = db.publish_snapshot(&saved.id).unwrap();
+
+        db.with_connection(|c| {
+            c.execute(
+                "UPDATE publish_tasks SET scheduled_at='2000-01-01T18:30:00+08:00' WHERE id=?1",
+                [&saved.id],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .unwrap();
+        let mut expired_snapshot = snapshot.clone();
+        expired_snapshot.input.scheduled_at = Some("2000-01-01T18:30:00+08:00".into());
+        assert!(db.prepare_publish_task(&saved.id).is_err());
+        // Rebuild the package against the valid unchecked snapshot shape by re-writing manifest/title.
+        let mut expired_session = Session::new(1, saved.id.clone());
+        expired_session.done("video", false);
+        expired_session.done("text", false);
+        expired_session.done("covers", false);
+        // When DB task time changed relative to snapshot, verify_final_snapshot rejects as material change.
+        assert!(verify_final_snapshot(&db, &snapshot, &mut expired_session).is_err());
+
+        let package = std::path::Path::new(&snapshot.task_directory);
+        let settings_path = package.join("publish-settings.txt");
+        let settings = std::fs::read_to_string(&settings_path)
+            .unwrap()
+            .replace("2099-01-05 18:30", "2000-01-01 18:30");
+        std::fs::write(&settings_path, settings).unwrap();
+        let manifest_path = package.join("manifest.json");
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["input"]["scheduledAt"] = serde_json::json!("2000-01-01T18:30:00+08:00");
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        db.with_connection(|c| {
+            c.execute(
+                "UPDATE publish_tasks SET status='ready' WHERE id=?1",
+                [&saved.id],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .unwrap();
+        let matching_snapshot = db.publish_snapshot_unchecked_schedule(&saved.id).unwrap();
+        assert_eq!(matching_snapshot.task_id, saved.id);
+
+        assert!(!verify_final_snapshot(&db, &matching_snapshot, &mut expired_session).unwrap());
+        assert_eq!(expired_session.status, "waiting");
+        assert_eq!(expired_session.waiting_for.as_deref(), Some("settings"));
+        assert!(expired_session.completed.contains(&"video".into()));
+        assert!(expired_session.completed.contains(&"text".into()));
+        assert!(expired_session.completed.contains(&"covers".into()));
     }
 }

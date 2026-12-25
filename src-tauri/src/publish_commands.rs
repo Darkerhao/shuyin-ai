@@ -34,10 +34,12 @@ pub fn list_publish_tasks(
 pub fn save_publish_task(
     database: State<'_, Database>,
     publisher: State<'_, crate::douyin::DouyinPublisher>,
+    kuaishou: State<'_, crate::kuaishou::Publisher>,
     id: Option<String>,
     input: PublishInput,
 ) -> Result<PublishTask, String> {
     publisher.ensure_idle()?;
+    kuaishou.ensure_idle()?;
     database.save_publish_task(id.as_deref(), input)
 }
 #[tauri::command]
@@ -45,9 +47,11 @@ pub fn prepare_publish_task(
     app: tauri::AppHandle,
     database: State<'_, Database>,
     publisher: State<'_, crate::douyin::DouyinPublisher>,
+    kuaishou: State<'_, crate::kuaishou::Publisher>,
     id: String,
 ) -> Result<PublishTask, String> {
     publisher.ensure_idle()?;
+    kuaishou.ensure_idle()?;
     let task = database.prepare_publish_task(&id)?;
     if let Some(directory) = &task.task_directory {
         crate::completion::notify(
@@ -63,12 +67,15 @@ pub fn record_publish_success(
     app: tauri::AppHandle,
     database: State<'_, Database>,
     publisher: State<'_, crate::douyin::DouyinPublisher>,
+    kuaishou: State<'_, crate::kuaishou::Publisher>,
     id: String,
     input: PublishRecordInput,
 ) -> Result<PublishTask, String> {
     publisher.ensure_idle()?;
+    kuaishou.ensure_idle()?;
     let task = database.record_publish_success(&id, input)?;
     publisher.release_recorded(&id);
+    kuaishou.release_recorded(&id);
     crate::completion::notify(&app, &id, crate::completion::Completion::PublishRecorded);
     Ok(task)
 }

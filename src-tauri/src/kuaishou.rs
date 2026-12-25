@@ -1,7 +1,7 @@
 use crate::{database::Database, webview_host};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::{webview::NewWindowResponse, AppHandle, Manager, State, WebviewUrl, WebviewWindow};
 use tokio::time::{sleep, Duration, Instant};
 
@@ -11,7 +11,42 @@ const UPLOAD: &str = "https://cp.kuaishou.com/article/publish/video";
 #[derive(Default)]
 pub struct Publisher {
     operation: tokio::sync::Mutex<()>,
-    sent: AtomicBool,
+    sent_task: Mutex<Option<String>>,
+}
+
+impl Publisher {
+    pub fn ensure_idle(&self) -> Result<(), String> {
+        if self.operation.try_lock().is_err() {
+            return Err("请先等待快手辅助发布结束或关闭快手窗口，再修改本地任务。".into());
+        }
+        Ok(())
+    }
+
+    pub fn release_recorded(&self, id: &str) {
+        if let Ok(mut sent) = self.sent_task.lock() {
+            if sent.as_deref() == Some(id) {
+                *sent = None;
+            }
+        }
+    }
+
+    fn reserve_upload(&self, id: &str) -> Result<(), String> {
+        let mut sent = self.sent_task.lock().map_err(|e| e.to_string())?;
+        if sent.is_some() {
+            return Err(
+                "本窗口已发送过成片。请先回查作品并记录发布结果，或关闭快手窗口后再开始新上传。"
+                    .into(),
+            );
+        }
+        *sent = Some(id.to_owned());
+        Ok(())
+    }
+
+    fn clear_window(&self) {
+        if let Ok(mut sent) = self.sent_task.lock() {
+            *sent = None;
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -105,7 +140,13 @@ pub async fn open_kuaishou_window(
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()
         .map_err(|e| format!("无法打开快手发布窗口：{e}"))?;
-        publisher.sent.store(false, Ordering::SeqCst);
+        publisher.clear_window();
+        let handle = app.clone();
+        site.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                handle.state::<Publisher>().clear_window();
+            }
+        });
         site
     };
     let end = Instant::now() + Duration::from_secs(6);
@@ -164,13 +205,7 @@ pub async fn start_kuaishou_task(
     let mut data = json!({"account":account});
     let field = webview_host::file_input(&site, script(&site, "video", &data)?).await?;
     // Reserve before dispatch. A timeout does not tell us whether the site received the file.
-    let check = {
-        if publisher.sent.swap(true, Ordering::SeqCst) {
-            Err("本窗口已发送过成片。请先回查作品，确认需要新上传时关闭快手窗口再开始。".into())
-        } else {
-            Ok(())
-        }
-    };
+    let check = publisher.reserve_upload(&id);
     webview_host::set_file(&site, field, &snapshot.video, check).await?;
     site.set_focus().map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(1800);
@@ -185,19 +220,25 @@ pub async fn start_kuaishou_task(
         }
         sleep(Duration::from_secs(1)).await;
     }
-    if database.publish_snapshot(&id)? != snapshot {
+    if database.publish_snapshot_unchecked_schedule(&id)? != snapshot {
         return Err("任务材料已变化，请在快手页面核对已上传的视频。".into());
     }
+    let schedule_expired = input.scheduled_at.is_some()
+        && database
+            .validate_task_schedule(input.scheduled_at.as_deref(), &input.platform)
+            .is_err();
     data["text"] = json!([input.description.as_str(), input.tags.as_str()]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("\n"));
     data["visibility"] = json!(visibility);
-    data["time"] = json!(input
-        .scheduled_at
-        .as_ref()
-        .map(|s| s[..16].replace('T', " ")));
+    data["time"] = json!(if schedule_expired {
+        None
+    } else {
+        input.scheduled_at.as_deref()
+    });
+    data["skipSchedule"] = json!(schedule_expired);
     data["collection"] = json!(input
         .kuaishou_collection
         .as_deref()
@@ -210,5 +251,36 @@ pub async fn start_kuaishou_task(
         run(&site, "confirmCover", &data).await?;
     }
     run(&site, "review", &data).await?;
+    if schedule_expired {
+        return Err("成片、描述、可见范围、合集与封面已填写，但原定定时时间在上传期间已过期，请在快手页面重新选择定时发布时间后亲自提交。".into());
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn publisher_guards_busy_state_and_releases_only_matching_recorded_task() {
+        let publisher = Publisher::default();
+        assert!(publisher.ensure_idle().is_ok());
+
+        let guard = publisher.operation.lock().await;
+        assert!(publisher.ensure_idle().is_err());
+        drop(guard);
+        assert!(publisher.ensure_idle().is_ok());
+
+        assert!(publisher.reserve_upload("task-a").is_ok());
+        assert!(publisher.reserve_upload("task-b").is_err());
+
+        publisher.release_recorded("task-b");
+        assert!(publisher.reserve_upload("task-b").is_err());
+
+        publisher.release_recorded("task-a");
+        assert!(publisher.reserve_upload("task-b").is_ok());
+
+        publisher.clear_window();
+        assert!(publisher.reserve_upload("task-c").is_ok());
+    }
 }
