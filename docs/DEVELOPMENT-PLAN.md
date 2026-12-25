@@ -1,5 +1,38 @@
 # 书引 AI 开发计划与验收标准
 
+## 发布视频流程 P0/P1 Windows 隔离实例原生复验（2026-12-25）
+
+使用独立标识 `com.shuyin.p0p1-verify-20261225` 与忽略目录 `output/publishing-p0p1-verify-20261225/`（本地阻塞代理隔离外部网络，不接触正式数据库、`D:\书引 AI` 或真实账号）完成真实 Windows Debug WebView2 复验：
+
+- `. ./.tools/env.ps1; npx tauri build --debug --no-bundle --config output/publishing-p0p1-verify-20261225/tauri-isolated.json` → 退出码 0；
+- `D:\MyWork\software\shuyin-video-node\v24.22.2\node.exe output/publishing-p0p1-verify-20261225/verify-native.cjs` → 退出码 0，4 组 8 项断言全部通过（覆盖 `P-02`、`P-05`、`P-08`、`P-09`、`P-10`、`P-11`、`P-12`、`P-18`、`P-21`），目视核对 `publishing-ui.png` 无布局异常，无残留 `shuyin` 进程。
+- 注：Node `v24.11.0` 在 `fs.rmSync` 删除 `\\?\` 扩展路径时曾出现崩溃码 `-1073740791`，改用仓库已有 Node `v24.22.2` 后完整通过。`P-01`/`P-03`/`P-04`/`P-06`/`P-07` 当前由 Rust 单元测试覆盖；真实平台账号与正式安装包验收仍待执行。
+
+## 发布视频流程 P1 修复（2026-12-25）
+
+按 [PUBLISHING-FLOW-ISSUES-20261225.md](PUBLISHING-FLOW-ISSUES-20261225.md) 修复 7 项 P1 问题（P-05、P-06、P-09、P-10、P-11、P-18、P-21），无数据库迁移、新依赖或权限变更，版本影响按 `fix` / patch 判断，不手动升版本。涵盖：
+
+- 快手与抖音均通过 `publish_snapshot_unchecked_schedule` / `validate_task_schedule` 区分材料变更与定时过期；快手过期后保留「定时发布」选项并继续填完描述、可见范围、合集与封面，最后提示重设时间；抖音最终核对过期转为 `waiting("settings")`；
+- 快手合集改为全表扫描虚拟列表并按行/ID/位置键去重检测重名，选中后滚回命中页；发布页切至快手即加载候选，输入保留空格、失焦/保存才 `trim`，后端补齐快手合集规范化/200 字/平台禁填校验，任务包 `publish-settings.txt` 补充「加入合集」；
+- 快手定时改为传递完整 ISO-8601 北京时间并在脚本内按设备本地时区格式化，日历支持最多翻 12 个月，时间列补齐空值保护；
+- 前后端补齐 `#标签` 格式前置校验（允许空标签），历史非法标签 `ready` 任务读取后降级为 `draft` 并显示 `tags` 自检项；编辑正文/描述或标签时重置 `titleConfirmed = false`。
+
+验证：`node --check src-tauri/src/kuaishou_editor.js`、`npm run lint`、`npm run build`（含 `vue-tsc --noEmit`）通过；`npx vitest run tests/publishing.test.ts tests/kuaishou-editor.test.ts tests/douyin-editor.test.ts tests/publish-queue.test.ts --maxWorkers=2` 为 4 文件 96 项全过；加载 `. ./.tools/env.ps1` 后 `cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` 零警告通过、`cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --quiet` 为 402 项通过、0 失败、3 项既有忽略。尚未构建桌面安装包或在真实抖音/快手账号端到端复验。
+
+## 发布视频流程 P0 修复（2026-12-25）
+
+按 [PUBLISHING-FLOW-ISSUES-20261225.md](PUBLISHING-FLOW-ISSUES-20261225.md) 修复 7 项 P0 后端问题（P-01、P-02、P-03、P-04、P-07、P-08、P-12），无数据库迁移、新依赖或权限变更，版本影响按 `fix` / patch 判断，不手动升版本。涵盖：
+
+- `publish_started` 延后至真正发片或采纳网页已有视频前写入，避免前置失败导致自动流程锁死；
+- 暂停后仍绑定当前窗口的 `stopped` 抖音会话允许从自动流程继续核对（窗口关闭后仍禁止自动重传）；
+- 人工在发布页完成交接后，若 `automation_runs` 处于 `stage='publishing'` 的 `paused`/`waiting_user`，同步推进为 `awaiting_publish`；
+- 自动队列定时顺延跳过未发布的已取消前序，前序被删除时回退本条配置；
+- 自动定时续期保留用户设定的时分（`ensure_schedule_lead_time` 改为当日基准起点，避免久远日期递归）；
+- 快手辅助发布接入 `ensure_idle` 并发保护、窗口销毁清理与按任务 ID 释放 `sent_task`；
+- `checked()` 在任务包目录缺失时清空 `task_directory`，完整备份在备份副本内清理失效任务包引用并兼容备份/恢复 `publish-settings.txt`。
+
+验证（加载 `. ./.tools/env.ps1` 后执行）：`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` 零警告通过；`cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --quiet` 共 400 项通过、0 失败、3 项既有忽略（含新增 7 组 P0 回归测试）。尚未构建桌面安装包或在真实抖音/快手账号进行端到端验收。
+
 ## 典藏蓝金封面（2026-12-19）
 
 已接入内容创作、两种封面生成方式、三比例排版、自动任务与常用配置。前后端测试及浏览器夹具已验证，真实模型和平台裁切待验收。详见[版式设计与实施验证](COVER-BLUE-GOLD-DESIGN.md)。

@@ -187,3 +187,195 @@ it('resets a scrolled list, strips count suffixes without title attributes, and 
   const missingCase = createPage([{ text: '合集一 包含 1 个作品' }])
   await expect(missingCase.act('fill', { ...basePayload, collection: '不存在合集' })).rejects.toThrow('快手当前账号未找到该合集，请核对完整名称或手动选择。')
 })
+
+it('rejects duplicate collection names on the same screen or across scrolled pages without rejecting overlapping rows', async () => {
+  const createPage = (names: string[], clientHeight = 48) => {
+    const page = document.implementation.createHTMLDocument()
+    page.body.innerHTML =
+      '<div class="user-info-dpd">创作者</div><div class="user-name">创作者</div><div class="user-kwai-id">123</div>' +
+      '<section role="tabpanel" class="ant-tabs-tabpane-active"><video></video>' +
+      '<div id="work-description-edit" contenteditable="true">作品描述</div>' +
+      '<label><input type="radio" checked>所有人可见</label><label><input type="radio">立即发布</label>' +
+      '<div class="ant-select"><div class="ant-select-selection-placeholder">选择要加入到的合集</div>' +
+      '<span class="ant-select-selection-item"></span><div class="ant-select-selector"></div>' +
+      '<div class="ant-select-dropdown"><div class="rc-virtual-list-holder"></div></div></div></section>'
+    const selector = page.querySelector('.ant-select-selector')!
+    const dropdown = page.querySelector('.ant-select-dropdown')!
+    const holder = page.querySelector('.rc-virtual-list-holder')!
+    const selected = page.querySelector('.ant-select-selection-item')!
+    let open = false
+    for (const node of page.querySelectorAll('*')) {
+      Object.defineProperty(node, 'innerText', { get: () => node.textContent })
+      Object.defineProperty(node, 'getClientRects', {
+        value: node === dropdown ? () => open ? [1] : [] : () => [1],
+      })
+    }
+    Object.defineProperty(page.querySelector('video')!, 'currentSrc', { value: 'blob:video' })
+    Object.defineProperty(holder, 'clientHeight', { value: clientHeight })
+    Object.defineProperty(holder, 'scrollHeight', { value: names.length * 24 })
+    const rowsPerPage = Math.ceil(clientHeight / 24)
+    const renderRows = () => {
+      holder.innerHTML = ''
+      const first = Math.floor(holder.scrollTop / 24)
+      for (const [index, name] of names.entries()) {
+        if (index < first || index >= first + rowsPerPage) continue
+        const option = page.createElement('div')
+        option.className = 'ant-select-item-option'
+        option.setAttribute('title', name)
+        option.textContent = name
+        option.addEventListener('click', () => selected.setAttribute('title', name))
+        holder.append(option)
+      }
+    }
+    selector.addEventListener('mousedown', () => { open = true; renderRows() })
+    holder.addEventListener('scroll', renderRows)
+    const source = readFileSync('src-tauri/src/kuaishou_editor.js', 'utf8')
+    const act = runInNewContext(source, {
+      document: page, location: new URL('https://cp.kuaishou.com/article/publish/video'),
+      getComputedStyle: () => ({ visibility: 'visible' }), setTimeout, Date, Event, MouseEvent,
+    })
+    return { act, holder, selected }
+  }
+  const basePayload = {
+    account: { name: '创作者', id: '123' },
+    video: 'blob:video',
+    text: '作品描述',
+    visibility: '所有人可见',
+    time: null,
+    collection: '同名合集',
+  }
+
+  const sameScreen = createPage(['同名合集', '同名合集', '其他'])
+  await expect(sameScreen.act('fill', basePayload)).rejects.toThrow('快手存在多个同名合集，请手动选择。')
+
+  const acrossPages = createPage(['同名合集', '合集二', '合集三', '合集四', '同名合集'])
+  await expect(acrossPages.act('fill', basePayload)).rejects.toThrow('快手存在多个同名合集，请手动选择。')
+
+  const overlappingUnique = createPage(['合集一', '合集二', '同名合集', '合集四', '合集五'], 72)
+  await expect(overlappingUnique.act('fill', basePayload)).resolves.toBe(true)
+  expect(overlappingUnique.selected.getAttribute('title')).toBe('同名合集')
+})
+
+it('navigates multiple months, formats ISO schedule in local time, guards missing time columns, and keeps scheduled mode when skipSchedule is true', async () => {
+  const iso = '2027-04-15T18:30:00+08:00'
+  const local = new Date(iso)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const expectedDate = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`
+  const expectedHour = pad(local.getHours())
+  const expectedMinute = pad(local.getMinutes())
+  const expectedValue = `${expectedDate} ${expectedHour}:${expectedMinute}`
+
+  const buildSchedulePage = (withTimeColumns = true) => {
+    const page = document.implementation.createHTMLDocument()
+    page.body.innerHTML =
+      '<div class="user-info-dpd">创作者</div><div class="user-name">创作者</div><div class="user-kwai-id">123</div>' +
+      '<section role="tabpanel" class="ant-tabs-tabpane-active"><video></video>' +
+      '<div id="work-description-edit" contenteditable="true">作品描述</div>' +
+      '<label><input type="radio" checked>所有人可见</label>' +
+      '<label><input type="radio" checked>立即发布</label>' +
+      '<label><input type="radio">定时发布</label>' +
+      '<div class="ant-picker-input"><input placeholder="选择日期时间" value=""></div>' +
+      '</section>' +
+      '<div class="ant-picker-dropdown">' +
+      '<button class="ant-picker-header-next-btn"></button>' +
+      '<div class="ant-picker-body"></div>' +
+      (withTimeColumns
+        ? `<ul class="ant-picker-time-panel-column"><li class="ant-picker-time-panel-cell"><div class="ant-picker-time-panel-cell-inner">${expectedHour}</div></li></ul>` +
+          `<ul class="ant-picker-time-panel-column"><li class="ant-picker-time-panel-cell"><div class="ant-picker-time-panel-cell-inner">${expectedMinute}</div></li></ul>`
+        : '') +
+      '<div class="ant-picker-ok"><button>确定</button></div>' +
+      '</div>'
+    const radios = [...page.querySelectorAll<HTMLInputElement>('input[type=radio]')]
+    const immediate = radios[1]!
+    const scheduled = radios[2]!
+    immediate.addEventListener('click', () => { immediate.checked = true; scheduled.checked = false })
+    scheduled.addEventListener('click', () => { scheduled.checked = true; immediate.checked = false })
+    const field = page.querySelector<HTMLInputElement>('.ant-picker-input input')!
+    const popup = page.querySelector('.ant-picker-dropdown')!
+    const body = page.querySelector('.ant-picker-body')!
+    let open = false
+    let monthClicks = 0
+    const renderCalendar = () => {
+      body.innerHTML = monthClicks >= 3
+        ? `<div class="ant-picker-cell" title="${expectedDate}"><div class="ant-picker-cell-inner">${local.getDate()}</div></div>`
+        : '<div class="ant-picker-cell" title="2027-01-10"><div class="ant-picker-cell-inner">10</div></div>'
+      const targetCell = body.querySelector(`[title="${expectedDate}"]`)
+      targetCell?.querySelector('.ant-picker-cell-inner')?.addEventListener('click', () => {
+        targetCell.classList.add('ant-picker-cell-selected')
+      })
+    }
+    renderCalendar()
+    for (const timeCell of page.querySelectorAll('.ant-picker-time-panel-cell-inner')) {
+      timeCell.addEventListener('click', () => {
+        timeCell.parentElement?.classList.add('ant-picker-time-panel-cell-selected')
+      })
+    }
+    field.addEventListener('mousedown', () => { open = true })
+    page.querySelector('.ant-picker-header-next-btn')!.addEventListener('click', () => {
+      monthClicks++
+      renderCalendar()
+    })
+    page.querySelector('.ant-picker-ok button')!.addEventListener('click', () => {
+      field.value = expectedValue
+      open = false
+    })
+    for (const node of page.querySelectorAll('*')) {
+      Object.defineProperty(node, 'innerText', { get: () => node.textContent })
+      Object.defineProperty(node, 'getClientRects', {
+        value: node === popup ? () => open ? [1] : [] : () => [1],
+      })
+    }
+    Object.defineProperty(page.querySelector('video')!, 'currentSrc', { value: 'blob:video' })
+    const source = readFileSync('src-tauri/src/kuaishou_editor.js', 'utf8')
+    const act = runInNewContext(source, {
+      document: page, location: new URL('https://cp.kuaishou.com/article/publish/video'),
+      getComputedStyle: () => ({ visibility: 'visible' }), setTimeout, Date, Event, MouseEvent,
+    })
+    return { act, field, immediate, scheduled, getMonthClicks: () => monthClicks }
+  }
+
+  const okCase = buildSchedulePage(true)
+  await expect(okCase.act('fill', {
+    account: { name: '创作者', id: '123' },
+    video: 'blob:video',
+    text: '作品描述',
+    visibility: '所有人可见',
+    time: iso,
+    collection: null,
+  })).resolves.toBe(true)
+  expect(okCase.getMonthClicks()).toBe(3)
+  expect(okCase.field.value).toBe(expectedValue)
+  expect(okCase.scheduled.checked).toBe(true)
+
+  const missingColumnCase = buildSchedulePage(false)
+  await expect(missingColumnCase.act('fill', {
+    account: { name: '创作者', id: '123' },
+    video: 'blob:video',
+    text: '作品描述',
+    visibility: '所有人可见',
+    time: iso,
+    collection: null,
+  })).rejects.toThrow('快手时间选择列未就绪，请手动核对。')
+
+  const skipCase = buildSchedulePage(true)
+  await expect(skipCase.act('fill', {
+    account: { name: '创作者', id: '123' },
+    video: 'blob:video',
+    text: '作品描述',
+    visibility: '所有人可见',
+    time: null,
+    skipSchedule: true,
+    collection: null,
+  })).resolves.toBe(true)
+  expect(skipCase.scheduled.checked).toBe(true)
+  expect(skipCase.immediate.checked).toBe(false)
+  await expect(skipCase.act('review', {
+    account: { name: '创作者', id: '123' },
+    video: 'blob:video',
+    text: '作品描述',
+    visibility: '所有人可见',
+    time: null,
+    skipSchedule: true,
+    collection: null,
+  })).resolves.toBe(true)
+})

@@ -336,7 +336,7 @@ mod m2_tests;
 mod m3_tests;
 
 #[cfg(test)]
-mod m4_tests;
+pub(crate) mod m4_tests;
 
 #[cfg(test)]
 mod workflow_tests;

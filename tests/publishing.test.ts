@@ -93,13 +93,50 @@ it('uses a native datetime input for the schedule and defaults it to the current
 })
 
 it('saves the selected Kuaishou collection name with the task', async () => {
+  vi.mocked(api.douyinCollectionOptions).mockResolvedValue(['读书合集', '经典精讲'])
   vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, platform: 'kuaishou' }])
   const { wrapper } = await render()
-  await wrapper.get('#publish-collection').setValue('读书合集')
+  expect(api.douyinCollectionOptions).toHaveBeenCalledOnce()
+  expect(wrapper.findAll('#publish-collection-options option').map(option => option.attributes('value'))).toEqual(['读书合集', '经典精讲'])
+  const input = wrapper.get('#publish-collection')
+  await input.setValue('读书 合集 ')
   await flushPromises()
+  expect((input.element as HTMLInputElement).value).toBe('读书 合集 ')
+  await input.trigger('blur')
+  await flushPromises()
+  expect((input.element as HTMLInputElement).value).toBe('读书 合集')
+  await input.setValue('  读书合集  ')
   await button(wrapper, '保存发布草稿').trigger('click')
   await flushPromises()
   expect(api.savePublishTask).toHaveBeenCalledWith('t1', expect.objectContaining({ platform: 'kuaishou', kuaishouCollection: '读书合集' }))
+})
+
+it('validates tag format before saving or starting assistance and resets title confirmation when editing description or tags', async () => {
+  const { wrapper } = await render()
+  await wrapper.get('#publish-description').setValue('修改后的正文')
+  await flushPromises()
+  expect(wrapper.get('#publish-preflight').text()).toContain('待核对')
+
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, titleConfirmed: true }])
+  const second = await render()
+  for (const invalid of ['#《三体》', '#AI-读书', '读书']) {
+    await second.wrapper.get('#publish-tags').setValue(invalid)
+    await flushPromises()
+    expect(second.wrapper.get('#publish-tags-error').text()).toContain(invalid)
+    expect(button(second.wrapper, '确认并开始辅助发布').element.disabled).toBe(true)
+    await second.wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.savePublishTask).not.toHaveBeenCalled()
+  }
+  expect(second.wrapper.get('#publish-preflight').text()).toContain('待核对')
+
+  await second.wrapper.get('#publish-tags').setValue('#读书 #AI_阅读')
+  await flushPromises()
+  expect(second.wrapper.get('#publish-tags-error').isVisible()).toBe(false)
+  expect(button(second.wrapper, '确认并开始辅助发布').element.disabled).toBe(false)
+  await second.wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.savePublishTask).toHaveBeenCalledWith('t1', expect.objectContaining({ tags: '#读书 #AI_阅读', titleConfirmed: false }))
 })
 
 it('uses the explicitly selected MG result and its original audio only in a new publishing draft', async () => {

@@ -15,7 +15,7 @@ import { getChapter, getProject, isDesktop, listAssets, openAsset, videoAssetMet
 import { listVersions } from '../../services/ai'
 import { listCovers, readCoverExport } from '../../services/covers'
 import { listJobs as listVideoJobs } from '../../services/video'
-import { publishInput, publishScheduleError, publishStatuses, publishPlatforms, type PublishInput, type PublishQueueItem, type PublishTask } from '../../types/publishing'
+import { publishInput, publishScheduleError, publishTagsError, publishStatuses, publishPlatforms, type PublishInput, type PublishQueueItem, type PublishTask } from '../../types/publishing'
 import type { Asset } from '../../types/project'
 import type { CoverVersion } from '../../types/cover'
 import type { WritingVersion } from '../../types/ai'
@@ -69,6 +69,7 @@ const scheduledTime = computed({
   set: (value: string | number) => { draft.value.scheduledAt = value ? `${value}:00+08:00` : '' },
 })
 const scheduleError = computed(() => published.value ? '' : publishScheduleError(draft.value.scheduledAt, Date.now(), platform.value))
+const tagsError = computed(() => published.value ? '' : publishTagsError(draft.value.tags))
 const videos = computed(() => assets.value.filter(a => a.assetType === 'video'))
 const audios = computed(() => assets.value.filter(a => a.assetType === 'audio'))
 const landscape = computed(() => covers.value.filter(c => c.exportedPath && c.config.width === 1440 && c.config.height === 1080))
@@ -97,7 +98,7 @@ const savedChecksPassed = computed(() => !!selected.value?.checklist.length && s
 const videoReady = computed(() => video.value?.existsStatus === 'available' && !!videoInfo.value?.hasAudio && videoInfo.value.width > 0 && videoInfo.value.height > 0 && videoInfo.value.durationSeconds > 0)
 const coverIds = computed(() => [draft.value.landscapeCoverId, draft.value.portraitCoverId].filter((id): id is string => !!id))
 const canReview = computed(() => {
-  if (scheduleError.value || !videoReady.value || !draft.value.description.trim() || descriptionCount.value > 1000 || titleCount.value > 30) return false
+  if (scheduleError.value || tagsError.value || !videoReady.value || !draft.value.description.trim() || descriptionCount.value > 1000 || titleCount.value > 30) return false
   if (isKuaishou.value) return (!draft.value.audioAssetId || audio.value?.existsStatus === 'available') && (!draft.value.landscapeCoverId || !!selectedLandscape.value) && (!draft.value.portraitCoverId || !!selectedPortrait.value)
   return !!draft.value.title.trim() && audio.value?.existsStatus === 'available' && !!selectedLandscape.value && !!selectedPortrait.value
 })
@@ -107,13 +108,20 @@ const kuaishouStatus = ref('')
 const kuaishouCover = ref<api.KuaishouCover>('frame')
 const kuaishouCollection = computed({
   get: () => draft.value.kuaishouCollection ?? '',
-  set: (value: string) => { draft.value.kuaishouCollection = value.trim() ? value.trim() : null },
+  set: (value: string) => { draft.value.kuaishouCollection = value === '' ? null : value },
 })
+function normalizeKuaishouCollection() {
+  const trimmed = draft.value.kuaishouCollection?.trim() ?? ''
+  draft.value.kuaishouCollection = trimmed || null
+}
 const collectionOptions = ref<string[]>([])
 async function loadCollectionOptions() {
   try { collectionOptions.value = (await api.douyinCollectionOptions()) ?? [] }
   catch { collectionOptions.value = [] }
 }
+watch(isKuaishou, value => {
+  if (value && desktop) void loadCollectionOptions()
+}, { immediate: true })
 watch([draft, () => selected.value?.id], () => {
   kuaishouAccount.value = null
   kuaishouStatus.value = ''
@@ -260,6 +268,9 @@ async function switchTask(id: string | null) {
 async function persist() {
   const invalid = publishScheduleError(draft.value.scheduledAt, Date.now(), platform.value)
   if (invalid) throw new Error(invalid)
+  const invalidTags = publishTagsError(draft.value.tags)
+  if (invalidTags) throw new Error(invalidTags)
+  normalizeKuaishouCollection()
   if (!selected.value || dirty.value) {
     await autosave.flush()
     const saved = await api.savePublishTask(selected.value?.id ?? null, { ...draft.value })
@@ -273,6 +284,8 @@ async function persistReviewed() {
   await videoInfoRequest
   const invalid = publishScheduleError(draft.value.scheduledAt, Date.now(), platform.value)
   if (invalid) throw new Error(invalid)
+  const invalidTags = publishTagsError(draft.value.tags)
+  if (invalidTags) throw new Error(invalidTags)
   if (!canReview.value) throw new Error(materialsHelp.value)
   const snapshot = JSON.stringify(draft.value)
   await Promise.all(coverIds.value.map(id => readCoverExport(props.id, id)))
@@ -282,7 +295,7 @@ async function persistReviewed() {
 }
 function isConfirmationCheck(key: string) { return key === 'covers' || (key === 'title' && (isKuaishou.value || !!draft.value.title.trim())) }
 function locateMissing(key: string) {
-  const fields: Record<string, string> = { title: 'publish-title', description: 'publish-description', audio: 'publish-audio', video: 'publish-video', landscape: 'publish-landscape', portrait: 'publish-portrait', package: 'publish-export', schedule: 'publish-scheduled-at' }
+  const fields: Record<string, string> = { title: 'publish-title', description: 'publish-description', tags: 'publish-tags', audio: 'publish-audio', video: 'publish-video', landscape: 'publish-landscape', portrait: 'publish-portrait', package: 'publish-export', schedule: 'publish-scheduled-at' }
   const confirmation = isConfirmationCheck(key)
   const target = confirmation ? 'publish-confirm' : fields[key] ?? 'publish-title'
   const action = confirmation || key === 'package'
@@ -600,6 +613,7 @@ onMounted(() => { if (desktop) void loadTask() })
               rows="6"
               maxlength="1000"
               aria-describedby="publish-description-count"
+              @input="draft.titleConfirmed = false"
             />
             <label for="publish-tags">发布标签（可编辑）</label>
             <Input
@@ -608,8 +622,18 @@ onMounted(() => { if (desktop) void loadTask() })
               :disabled="busy || published || recordOpen"
               maxlength="500"
               placeholder="#读书 #好书分享"
-              aria-describedby="publish-tags-help"
+              :aria-invalid="!!tagsError"
+              aria-describedby="publish-tags-help publish-tags-error"
+              @input="draft.titleConfirmed = false"
             />
+            <p
+              v-show="!!tagsError"
+              id="publish-tags-error"
+              class="error"
+              role="status"
+            >
+              {{ tagsError }}
+            </p>
             <p
               id="publish-tags-help"
               class="muted"
@@ -994,6 +1018,7 @@ onMounted(() => { if (desktop) void loadTask() })
                   placeholder="填写快手账号已有合集完整名称，留空则不加入合集"
                   :disabled="busy || published || recordOpen"
                   aria-describedby="publish-collection-hint"
+                  @blur="normalizeKuaishouCollection"
                 />
                 <datalist id="publish-collection-options">
                   <option
@@ -1188,7 +1213,7 @@ onMounted(() => { if (desktop) void loadTask() })
             v-if="!canReview"
             class="text-sm text-muted-foreground"
           >
-            {{ scheduleError || materialsHelp }}
+            {{ scheduleError || tagsError || materialsHelp }}
             <template v-if="scheduleError && selected?.status === 'ready'">
               若作品已经实际发布，可直接记录发布成功。
             </template>

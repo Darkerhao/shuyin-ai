@@ -2734,6 +2734,206 @@ fn automatic_schedule_renews_only_before_hand_off_and_preserves_same_task() {
 }
 
 #[test]
+fn automatic_schedule_renewal_preserves_selected_hour_and_minute() {
+    let (_directory, database, mut input) = setup();
+    input.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
+    let run = database.create_automation(input, account()).unwrap();
+    let project = database.get_project(&run.project_id).unwrap();
+    let mut publish = m4_tests::input(&database, &project);
+    publish.title_confirmed = false;
+    publish.covers_confirmed = false;
+    publish.allow_download = false;
+    publish.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
+    let task = database
+        .save_bound_publish_task(None, publish, Some(&run.binding(Slot::Publish)))
+        .unwrap();
+    database
+        .with_connection(|connection| {
+            let expired = "2000-01-01T18:30:00+08:00";
+            connection
+                .execute(
+                    "UPDATE publish_tasks SET scheduled_at=?1 WHERE id=?2",
+                    rusqlite::params![expired, task.id],
+                )
+                .map_err(|e| e.to_string())?;
+            connection
+                .execute(
+                    "UPDATE automation_runs SET publish_input_json=json_set(publish_input_json,'$.scheduledAt',?1) WHERE id=?2",
+                    rusqlite::params![expired, run.id],
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(database.renew_automatic_schedule(&task.id).unwrap());
+    let renewed = database.prepare_publish_task(&task.id).unwrap();
+    assert!(renewed
+        .input
+        .scheduled_at
+        .as_deref()
+        .unwrap()
+        .ends_with("T18:30:00+08:00"));
+    assert!(database.publish_snapshot(&task.id).is_ok());
+}
+
+#[test]
+fn mark_publish_task_upload_started_guards_repeats_and_ended_runs() {
+    let (_directory, database, input) = setup();
+    let run = database.create_automation(input, account()).unwrap();
+    let project = database.get_project(&run.project_id).unwrap();
+    let manual_input = m4_tests::input(&database, &project);
+    let manual_task = database
+        .save_publish_task(None, manual_input.clone())
+        .unwrap();
+    assert!(database
+        .mark_publish_task_upload_started(&manual_task.id, false)
+        .is_ok());
+
+    let mut bound_input = manual_input;
+    bound_input.title_confirmed = false;
+    bound_input.covers_confirmed = false;
+    let bound_task = database
+        .save_bound_publish_task(None, bound_input, Some(&run.binding(Slot::Publish)))
+        .unwrap();
+    assert!(database
+        .mark_publish_task_upload_started(&bound_task.id, false)
+        .is_ok());
+    assert!(database.automation_run(&run.id).unwrap().publish_started);
+    assert!(database
+        .mark_publish_task_upload_started(&bound_task.id, false)
+        .is_err());
+    assert!(database
+        .mark_publish_task_upload_started(&bound_task.id, true)
+        .is_ok());
+
+    database.control_automation(&run.id, "cancel").unwrap();
+    assert!(database
+        .mark_publish_task_upload_started(&bound_task.id, true)
+        .is_err());
+}
+
+#[test]
+fn hand_off_syncs_waiting_or_paused_publishing_run_without_overwriting_running_or_cancelled() {
+    let (_directory, database, input) = setup();
+    let run = database.create_automation(input, account()).unwrap();
+    let project = database.get_project(&run.project_id).unwrap();
+    let mut publish = m4_tests::input(&database, &project);
+    publish.title_confirmed = false;
+    publish.covers_confirmed = false;
+    let task = database
+        .save_bound_publish_task(None, publish, Some(&run.binding(Slot::Publish)))
+        .unwrap();
+    database
+        .with_connection(|connection| {
+            connection
+                .execute(
+                    "UPDATE automation_runs SET stage='publishing', status='waiting_user', error='待人工确认' WHERE id=?1",
+                    [&run.id],
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .unwrap();
+    database.hand_off_automatic_publish(&task.id).unwrap();
+    let synced = database.automation_run(&run.id).unwrap();
+    assert_eq!(synced.status, "awaiting_publish");
+    assert!(synced.error.contains("最终发布"));
+
+    database
+        .with_connection(|connection| {
+            connection
+                .execute(
+                    "UPDATE automation_runs SET status='paused', error='已暂停' WHERE id=?1",
+                    [&run.id],
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .unwrap();
+    database.hand_off_automatic_publish(&task.id).unwrap();
+    assert_eq!(
+        database.automation_run(&run.id).unwrap().status,
+        "awaiting_publish"
+    );
+
+    database
+        .with_connection(|connection| {
+            connection
+                .execute(
+                    "UPDATE automation_runs SET status='running', error='' WHERE id=?1",
+                    [&run.id],
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .unwrap();
+    database.hand_off_automatic_publish(&task.id).unwrap();
+    assert_eq!(database.automation_run(&run.id).unwrap().status, "running");
+
+    database.control_automation(&run.id, "cancel").unwrap();
+    database.hand_off_automatic_publish(&task.id).unwrap();
+    assert_eq!(
+        database.automation_run(&run.id).unwrap().status,
+        "cancelled"
+    );
+}
+
+#[test]
+fn queued_automation_schedule_skips_cancelled_and_handles_deleted_predecessor() {
+    let (directory, database, mut input) = setup();
+    input.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
+    let first = database
+        .create_automation(input.clone(), account())
+        .unwrap();
+
+    let second_project = m4_tests::project(&database);
+    let source_path = directory.path().join("原书.txt");
+    let second_asset = database
+        .link_asset(
+            &second_project.id,
+            source_path.to_str().unwrap(),
+            None,
+            None,
+        )
+        .unwrap();
+    let mut second_input = input.clone();
+    second_input.project_id = second_project.id.clone();
+    second_input.source = audio::AudioSourceInput::Asset {
+        asset_id: second_asset,
+    };
+    second_input.request_key = "chain-second".into();
+    second_input.scheduled_at = Some("2099-03-01T09:00:00+08:00".into());
+    second_input.schedule_from_run_id = Some(first.id.clone());
+    let second = database.create_automation(second_input, account()).unwrap();
+
+    let third_project = m4_tests::project(&database);
+    let third_asset = database
+        .link_asset(&third_project.id, source_path.to_str().unwrap(), None, None)
+        .unwrap();
+    let mut third_input = input.clone();
+    third_input.project_id = third_project.id;
+    third_input.source = audio::AudioSourceInput::Asset {
+        asset_id: third_asset,
+    };
+    third_input.request_key = "chain-third".into();
+    third_input.scheduled_at = Some("2099-04-01T10:15:00+08:00".into());
+    third_input.schedule_from_run_id = Some(second.id.clone());
+    let third = database.create_automation(third_input, account()).unwrap();
+
+    database.control_automation(&second.id, "cancel").unwrap();
+    assert_eq!(
+        database.automation_schedule(&third).unwrap().as_deref(),
+        Some("2099-01-06T18:30:00+08:00")
+    );
+
+    database.delete_project(&input.project_id).unwrap();
+    assert_eq!(
+        database.automation_schedule(&third).unwrap().as_deref(),
+        Some("2099-04-01T10:15:00+08:00")
+    );
+}
+
+#[test]
 fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
     use super::automation::COVER_STEPS;
     use covers::CoverTextMode::{Embedded, Overlay};

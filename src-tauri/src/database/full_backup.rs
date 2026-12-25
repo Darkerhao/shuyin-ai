@@ -122,6 +122,74 @@ fn package_reference(directory: &str, name: &str) -> String {
         directory.trim_end_matches(['/', '\\'])
     )
 }
+fn package_settings_sources(c: &Connection) -> Result<BTreeSet<String>, String> {
+    let mut query = c
+        .prepare(
+            "SELECT task_directory FROM publish_tasks
+             WHERE task_directory IS NOT NULL
+               AND (platform='kuaishou' OR allow_download=0 OR scheduled_at IS NOT NULL)",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = query
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    let mut paths = BTreeSet::new();
+    for directory in rows {
+        paths.insert(package_reference(
+            &directory.map_err(|e| e.to_string())?,
+            "publish-settings.txt",
+        ));
+    }
+    Ok(paths)
+}
+
+fn sanitize_missing_packages(db_path: &Path) -> Result<(), String> {
+    let connection = Connection::open(db_path).map_err(|e| e.to_string())?;
+    let mut query = connection
+        .prepare(
+            "SELECT id, task_directory,
+                    platform='douyin' OR landscape_cover_id IS NOT NULL,
+                    platform='douyin' OR portrait_cover_id IS NOT NULL
+             FROM publish_tasks WHERE task_directory IS NOT NULL",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = query
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, bool>(2)?,
+                r.get::<_, bool>(3)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    drop(query);
+    for (id, directory, landscape, portrait) in rows {
+        let missing = PACKAGE_FILES.iter().any(|name| {
+            if (*name == "cover-landscape.png" && !landscape)
+                || (*name == "cover-portrait.png" && !portrait)
+            {
+                return false;
+            }
+            !Path::new(&package_reference(&directory, name)).is_file()
+        });
+        if missing {
+            connection
+                .execute(
+                    "UPDATE publish_tasks
+                     SET task_directory=NULL,
+                         status=CASE WHEN status='ready' THEN 'draft' ELSE status END
+                     WHERE id=?1",
+                    [&id],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 fn sources(c: &Connection, include_videos: bool) -> Result<BTreeSet<String>, String> {
     let mut paths = BTreeSet::new();
     for (path, kind) in pairs(c, "SELECT file_path,asset_type FROM assets")? {
@@ -211,7 +279,10 @@ fn read_package(path: &str) -> Result<(PathBuf, Manifest, Connection), String> {
             return Err(format!("备份文件校验失败：{}", file.relative_path));
         }
     }
-    if originals != sources(&snapshot, m.include_videos)? {
+    let required = sources(&snapshot, m.include_videos)?;
+    let optional = package_settings_sources(&snapshot)?;
+    let allowed: BTreeSet<_> = required.union(&optional).cloned().collect();
+    if !required.is_subset(&originals) || !originals.is_subset(&allowed) {
         return Err("备份清单与数据库文件引用不一致。".into());
     }
     Ok((root, m, snapshot))
@@ -242,12 +313,17 @@ impl Database {
                 let db_path = root.join("database.sqlite3");
                 c.execute("VACUUM INTO ?1", [db_path.to_string_lossy().as_ref()])
                     .map_err(|e| e.to_string())?;
+                sanitize_missing_packages(&db_path)?;
                 let snapshot = read_snapshot(&db_path)?;
                 fs::create_dir(root.join("files")).map_err(|e| e.to_string())?;
+                let mut selected = sources(&snapshot, include_videos)?;
+                for path in package_settings_sources(&snapshot)? {
+                    if Path::new(&path).is_file() {
+                        selected.insert(path);
+                    }
+                }
                 let mut files = Vec::new();
-                for (index, original_path) in
-                    sources(&snapshot, include_videos)?.into_iter().enumerate()
-                {
+                for (index, original_path) in selected.into_iter().enumerate() {
                     let source = Path::new(&original_path);
                     let ext = source
                         .extension()
@@ -340,6 +416,10 @@ impl Database {
                 for name in PACKAGE_FILES {
                     mapping.insert(package_reference(old, name), target.join(name));
                 }
+                mapping.insert(
+                    package_reference(old, "publish-settings.txt"),
+                    target.join("publish-settings.txt"),
+                );
                 snapshot
                     .execute(
                         "UPDATE publish_tasks SET task_directory=?1 WHERE id=?2",

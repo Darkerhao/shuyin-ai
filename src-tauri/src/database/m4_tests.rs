@@ -21,7 +21,7 @@ fn landscape_video() -> Vec<u8> {
     bytes
 }
 
-pub(super) fn project(db: &Database) -> Project {
+pub(crate) fn project(db: &Database) -> Project {
     db.save_project(None,serde_json::from_value(serde_json::json!({"title":"中文书籍","author":"作者","publisher":"","isbn":"","description":"","sourceNotes":"原始资料","theme":"","targetAudience":"","contentStyle":"","targetDurationSeconds":600,"status":"draft"})).unwrap()).unwrap()
 }
 pub(super) fn scoped_cover(
@@ -47,7 +47,7 @@ pub(super) fn scoped_cover(
         .unwrap()
         .id
 }
-pub(super) fn input(db: &Database, project: &Project) -> PublishInput {
+pub(crate) fn input(db: &Database, project: &Project) -> PublishInput {
     scoped_input(db, project, None)
 }
 pub(super) fn scoped_input(
@@ -195,6 +195,102 @@ fn kuaishou_frame_and_single_cover_survive_full_backup_without_source_audio() {
 }
 
 #[test]
+fn full_backup_skips_missing_package_dirs_and_handles_publish_settings_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("backup-packages.sqlite3"));
+    let p = project(&db);
+
+    let base_input = input(&db, &p);
+    let mut ready_input = base_input.clone();
+    ready_input.allow_download = false;
+    ready_input.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
+    let ready_task = db.save_publish_task(None, ready_input).unwrap();
+    let ready = db.prepare_publish_task(&ready_task.id).unwrap();
+    let ready_dir = PathBuf::from(ready.task_directory.as_deref().unwrap());
+    assert!(ready_dir.join("publish-settings.txt").is_file());
+
+    let mut missing_ready_input = base_input.clone();
+    missing_ready_input.title = "已丢包的待发布".into();
+    let missing_ready_task = db.save_publish_task(None, missing_ready_input).unwrap();
+    let missing_ready = db.prepare_publish_task(&missing_ready_task.id).unwrap();
+    fs::remove_dir_all(missing_ready.task_directory.as_deref().unwrap()).unwrap();
+
+    let mut missing_pub_input = base_input;
+    missing_pub_input.title = "已丢包的已发布".into();
+    let missing_pub_task = db.save_publish_task(None, missing_pub_input).unwrap();
+    let missing_pub = db.prepare_publish_task(&missing_pub_task.id).unwrap();
+    db.record_publish_success(&missing_pub.id, record())
+        .unwrap();
+    fs::remove_dir_all(missing_pub.task_directory.as_deref().unwrap()).unwrap();
+
+    let root = dir.path().to_str().unwrap();
+    let backup = db.create_full_backup(root, true).unwrap();
+    let manifest_path = PathBuf::from(&backup.manifest_path);
+    let manifest_bytes = fs::read(&manifest_path).unwrap();
+    let manifest_json: serde_json::Value = serde_json::from_slice(&manifest_bytes).unwrap();
+    assert!(manifest_json["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| {
+            entry["originalPath"]
+                .as_str()
+                .is_some_and(|path| path.ends_with("publish-settings.txt"))
+        }));
+
+    // Verify backwards compatibility when publish-settings.txt is omitted from manifest.
+    let mut legacy_manifest = manifest_json.clone();
+    legacy_manifest["files"] = serde_json::Value::Array(
+        legacy_manifest["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| {
+                !entry["originalPath"]
+                    .as_str()
+                    .is_some_and(|path| path.ends_with("publish-settings.txt"))
+            })
+            .cloned()
+            .collect(),
+    );
+    let legacy_manifest_path = manifest_path.parent().unwrap().join("legacy-manifest.json");
+    fs::write(
+        &legacy_manifest_path,
+        serde_json::to_vec_pretty(&legacy_manifest).unwrap(),
+    )
+    .unwrap();
+    assert!(db
+        .inspect_full_backup(legacy_manifest_path.to_str().unwrap())
+        .is_ok());
+
+    db.restore_full_backup(&backup.manifest_path, root).unwrap();
+    let restored_tasks = db.list_publish_tasks(&p.id, None).unwrap();
+    let restored_ready = restored_tasks
+        .iter()
+        .find(|task| task.id == ready_task.id)
+        .unwrap();
+    assert_eq!(restored_ready.status, "ready");
+    assert!(Path::new(restored_ready.task_directory.as_deref().unwrap())
+        .join("publish-settings.txt")
+        .is_file());
+
+    let restored_missing_ready = restored_tasks
+        .iter()
+        .find(|task| task.id == missing_ready_task.id)
+        .unwrap();
+    assert_eq!(restored_missing_ready.status, "draft");
+    assert!(restored_missing_ready.task_directory.is_none());
+
+    let restored_missing_pub = restored_tasks
+        .iter()
+        .find(|task| task.id == missing_pub_task.id)
+        .unwrap();
+    assert_eq!(restored_missing_pub.status, "published");
+    assert!(restored_missing_pub.task_directory.is_none());
+    assert!(restored_missing_pub.record.is_some());
+}
+
+#[test]
 fn platform_migration_preserves_ready_douyin_packages_and_history() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v30.sqlite3");
@@ -268,18 +364,135 @@ fn kuaishou_collection_persists_across_snapshot_and_reopen() {
     let path = dir.path().join("kuaishou-collection.sqlite3");
     let db = Database::open(path.clone());
     let p = project(&db);
-    let mut i = input(&db, &p);
+    let base = input(&db, &p);
+
+    let mut douyin_with_collection = base.clone();
+    douyin_with_collection.kuaishou_collection = Some("非法快手合集".into());
+    assert!(db.save_publish_task(None, douyin_with_collection).is_err());
+
+    let mut oversized = base.clone();
+    oversized.platform = "kuaishou".into();
+    oversized.kuaishou_collection = Some("合".repeat(201));
+    assert!(db.save_publish_task(None, oversized).is_err());
+
+    let mut i = base.clone();
     i.platform = "kuaishou".into();
-    i.kuaishou_collection = Some("读书合集".into());
+    i.kuaishou_collection = Some("  读书合集  ".into());
     let task = db.save_publish_task(None, i.clone()).unwrap();
-    db.prepare_publish_task(&task.id).unwrap();
+    assert_eq!(task.input.kuaishou_collection.as_deref(), Some("读书合集"));
+    let ready = db.prepare_publish_task(&task.id).unwrap();
+    let settings = fs::read_to_string(
+        Path::new(ready.task_directory.as_deref().unwrap()).join("publish-settings.txt"),
+    )
+    .unwrap();
+    assert!(settings.contains("加入合集：读书合集"));
+    i.kuaishou_collection = Some("读书合集".into());
     assert_eq!(db.publish_snapshot(&task.id).unwrap().input, i);
+
+    let mut without_collection = base;
+    without_collection.platform = "kuaishou".into();
+    without_collection.kuaishou_collection = Some("   ".into());
+    let task_no_collection = db.save_publish_task(None, without_collection).unwrap();
+    assert!(task_no_collection.input.kuaishou_collection.is_none());
+    let ready_no_collection = db.prepare_publish_task(&task_no_collection.id).unwrap();
+    let settings_no_collection = fs::read_to_string(
+        Path::new(ready_no_collection.task_directory.as_deref().unwrap())
+            .join("publish-settings.txt"),
+    )
+    .unwrap();
+    assert!(!settings_no_collection.contains("加入合集："));
+
     drop(db);
     let db = Database::open(path);
     assert_eq!(
-        db.list_publish_tasks(&p.id, None).unwrap().remove(0).input,
+        db.list_publish_tasks(&p.id, None)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.id == task.id)
+            .unwrap()
+            .input,
         i
     );
+}
+
+#[test]
+fn publish_tags_are_validated_and_schedule_expiry_is_separated_from_material_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("tags-and-schedule.sqlite3"));
+    let p = project(&db);
+    let base = input(&db, &p);
+
+    for invalid in ["#《三体》", "#AI-读书", "读书", "＃读书"] {
+        let mut bad = base.clone();
+        bad.tags = invalid.into();
+        assert!(db.save_publish_task(None, bad).is_err(), "{invalid}");
+    }
+
+    let mut empty_tags = base.clone();
+    empty_tags.tags = "   ".into();
+    let saved_empty = db.save_publish_task(None, empty_tags).unwrap();
+    assert_eq!(saved_empty.input.tags, "");
+
+    let mut scheduled = base;
+    scheduled.tags = "#读书 #AI_阅读".into();
+    scheduled.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
+    let task = db.save_publish_task(None, scheduled).unwrap();
+    assert!(db.prepare_publish_task(&task.id).is_ok());
+
+    db.with_connection(|c| {
+        c.execute(
+            "UPDATE publish_tasks SET tags='#《三体》' WHERE id=?1",
+            [&task.id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .unwrap();
+    let downgraded = db
+        .list_publish_tasks(&p.id, None)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id == task.id)
+        .unwrap();
+    assert_eq!(downgraded.status, "draft");
+    assert!(downgraded
+        .checklist
+        .iter()
+        .any(|item| item.key == "tags" && !item.passed));
+    assert!(db.prepare_publish_task(&task.id).is_err());
+
+    db.with_connection(|c| {
+        c.execute(
+            "UPDATE publish_tasks SET tags='#读书 #AI_阅读', status='ready', scheduled_at='2000-01-01T18:30:00+08:00' WHERE id=?1",
+            [&task.id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .unwrap();
+    let dir_path = PathBuf::from(downgraded.task_directory.as_deref().unwrap());
+    let settings_path = dir_path.join("publish-settings.txt");
+    let settings = fs::read_to_string(&settings_path)
+        .unwrap()
+        .replace("2099-01-05 18:30", "2000-01-01 18:30");
+    fs::write(&settings_path, settings).unwrap();
+    let manifest_path = dir_path.join("manifest.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["input"]["scheduledAt"] = serde_json::json!("2000-01-01T18:30:00+08:00");
+    fs::write(
+        &manifest_path,
+        serde_json::to_vec_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
+    assert!(db.publish_snapshot(&task.id).is_err());
+    assert!(db.publish_snapshot_unchecked_schedule(&task.id).is_ok());
+    assert!(db
+        .validate_task_schedule(Some("2000-01-01T18:30:00+08:00"), "douyin")
+        .is_err());
+    assert!(db
+        .validate_task_schedule(Some("2099-01-05T18:30:00+08:00"), "douyin")
+        .is_ok());
 }
 
 #[test]

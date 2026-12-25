@@ -25,6 +25,23 @@ pub(super) fn normalize_collection_name(value: &str) -> Result<String, String> {
     Ok(value.into())
 }
 
+pub(super) fn validate_tags(tags: &str) -> Result<(), String> {
+    for tag in tags.split_whitespace() {
+        let valid = tag.strip_prefix('#').is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|character| character.is_alphanumeric() || character == '_')
+        });
+        if !valid {
+            return Err(format!(
+                "发布标签「{tag}」格式无效：请使用空格分隔的 #标签，且仅包含中英文、数字或下划线。"
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublishInput {
@@ -396,7 +413,15 @@ fn text_files(m: &Manifest) -> Vec<(&'static str, String)> {
             m.input.scheduled_at.as_deref().map(|s| format!("{}（北京时间）", s.replace('T', " "))).unwrap_or_else(|| "立即发布".into()))));
     }
     if m.platform == "kuaishou" {
-        files.push(("publish-settings.txt", format!("话题：{}\n发布时间：{}\n可见范围：{}\n\n请在快手页面手动设置并核对。提交后到作品管理回查；审核中或定时等待中不记录已发布。\n",
+        let collection_line = m
+            .input
+            .kuaishou_collection
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(|name| format!("加入合集：{name}\n"))
+            .unwrap_or_default();
+        files.push(("publish-settings.txt", format!("话题：{}\n发布时间：{}\n可见范围：{}\n{collection_line}\n请在快手页面手动设置并核对。提交后到作品管理回查；审核中或定时等待中不记录已发布。\n",
             m.input.tags,
             m.input.scheduled_at.as_deref().unwrap_or("立即发布"),
             match m.input.visibility.as_str() { "friends" => "好友可见", "private" => "私密", _ => "公开" })));
@@ -559,13 +584,36 @@ fn checked(c: &Connection, id: &str) -> Result<PublishTask, String> {
     })
     .map(|(key, label, passed)| CheckItem { key, label, passed })
     .collect();
+    if validate_tags(&i.tags).is_err() {
+        task.checklist.push(CheckItem {
+            key: "tags",
+            label: "发布标签格式有效（空格分隔的 #标签）",
+            passed: false,
+        });
+    }
     // Recheck external files on every read. A once-ready task must not remain ready after relocation or loss.
     if task.status == "ready" && task.checklist.iter().any(|item| !item.passed) {
-        task.updated_at = c.query_row(
-            &format!("UPDATE publish_tasks SET status='draft',updated_at={NOW} WHERE id=?1 RETURNING updated_at"),
-            [id], |r| r.get(0),
-        ).map_err(|e| e.to_string())?;
+        let missing_directory = task
+            .task_directory
+            .as_deref()
+            .is_some_and(|dir| !Path::new(dir).is_dir());
+        task.updated_at = c
+            .query_row(
+                &format!(
+                    "UPDATE publish_tasks
+                 SET status='draft',
+                     task_directory=CASE WHEN ?2 THEN NULL ELSE task_directory END,
+                     updated_at={NOW}
+                 WHERE id=?1 RETURNING updated_at"
+                ),
+                params![id, missing_directory],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
         task.status = "draft".into();
+        if missing_directory {
+            task.task_directory = None;
+        }
     }
     Ok(task)
 }
@@ -714,6 +762,21 @@ impl Database {
         self.publish_snapshot_at(id, true)
     }
 
+    pub(crate) fn publish_snapshot_unchecked_schedule(
+        &self,
+        id: &str,
+    ) -> Result<PublishSnapshot, String> {
+        self.publish_snapshot_at(id, false)
+    }
+
+    pub(crate) fn validate_task_schedule(
+        &self,
+        scheduled_at: Option<&str>,
+        platform: &str,
+    ) -> Result<(), String> {
+        self.with_connection(|c| validate_schedule(c, scheduled_at, true, platform))
+    }
+
     pub(crate) fn publish_snapshot_during_upload(
         &self,
         id: &str,
@@ -764,7 +827,15 @@ impl Database {
             let handed_off: bool = connection.query_row("SELECT publish_handed_off FROM automation_runs WHERE publish_task_id=?1",[id],|row|row.get(0)).map_err(|e|e.to_string())?;
             if handed_off || validate_schedule(connection,task.input.scheduled_at.as_deref(),true,&task.input.platform).is_ok() { return Ok(false); }
             let mut input = task.input;
-            input.scheduled_at = Some(super::automation::next_schedule(connection,"now")?);
+            input.scheduled_at = Some(match input.scheduled_at.as_deref() {
+                Some(value)
+                    if validate_schedule(connection, Some(value), false, &input.platform)
+                        .is_ok() =>
+                {
+                    super::automation::ensure_schedule_lead_time(connection, value)?
+                }
+                _ => super::automation::next_schedule(connection, "now")?,
+            });
             let transaction = connection.transaction().map_err(|e|e.to_string())?;
             transaction.execute(&format!("UPDATE publish_tasks SET scheduled_at=?1,status='draft',task_directory=NULL,updated_at={NOW} WHERE id=?2 AND status!='published'"),params![input.scheduled_at,id]).map_err(|e|e.to_string())?;
             transaction.execute(&format!("UPDATE automation_runs SET publish_input_json=?1,updated_at={NOW} WHERE publish_task_id=?2 AND publish_handed_off=0"),params![serde_json::to_string(&input).map_err(|e|e.to_string())?,id]).map_err(|e|e.to_string())?;
@@ -777,7 +848,14 @@ impl Database {
         self.with_connection(|connection| {
             connection
                 .execute(
-                    "UPDATE automation_runs SET publish_handed_off=1 WHERE publish_task_id=?1",
+                    &format!(
+                        "UPDATE automation_runs
+                         SET publish_handed_off=1,
+                             status=CASE WHEN status IN ('paused','waiting_user') AND stage='publishing' THEN 'awaiting_publish' ELSE status END,
+                             error=CASE WHEN status IN ('paused','waiting_user') AND stage='publishing' THEN '发布材料已准备好，请在抖音窗口完成最终发布。实际发布后可记录结果。' ELSE error END,
+                             updated_at={NOW}
+                         WHERE publish_task_id=?1"
+                    ),
                     [id],
                 )
                 .map_err(|e| e.to_string())?;
@@ -828,6 +906,19 @@ impl Database {
         {
             return Err("标题最多 30 字，发布内容最多 1000 字，标签最多 500 字。".into());
         }
+        validate_tags(&input.tags)?;
+        input.kuaishou_collection = input
+            .kuaishou_collection
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        if input.platform == "douyin" && input.kuaishou_collection.is_some() {
+            return Err("只有快手任务支持设置快手合集。".into());
+        }
+        if let Some(collection) = &input.kuaishou_collection {
+            normalize_collection_name(collection)?;
+        }
         self.with_connection(|c| {
             let tx = c.transaction().map_err(|e|e.to_string())?;
             validate_schedule(&tx, input.scheduled_at.as_deref(), true, &input.platform)?;
@@ -866,6 +957,7 @@ impl Database {
             let task = checked(c,id)?;
             if task.status=="published" { return Err("已发布任务不再生成任务包，请新建任务。".into()); }
             validate_schedule(c, task.input.scheduled_at.as_deref(), true, &task.input.platform)?;
+            validate_tags(&task.input.tags)?;
             let missing:Vec<_> = task.checklist.iter().filter(|i|i.key!="package" && !i.passed).map(|i|i.label).collect();
             if !missing.is_empty() { return Err(format!("发布准备未完成：{}。",missing.join("；"))); }
             let snapshot = manifest(c,&task)?;
