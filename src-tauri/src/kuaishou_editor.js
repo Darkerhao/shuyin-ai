@@ -66,7 +66,49 @@
     const item = [...panel.querySelectorAll('.ant-form-item, .ant-col')].find(el => el.innerText.includes('加入合集'))
     return item?.querySelector('.ant-select') || null
   }
-  const selectedCollection = control => control?.querySelector('.ant-select-selection-item')?.getAttribute('title')?.trim() || ''
+  const collectionTitle = option => {
+    const title = clean(option.getAttribute('title') || '')
+    if (title) return title
+    const content = option.querySelector('.ant-select-item-option-content')?.textContent || option.textContent || ''
+    return clean(content).replace(/\s*包含\s*\d+\s*个作品\s*$/, '').trim()
+  }
+  const selectedCollection = control => {
+    const item = control?.querySelector('.ant-select-selection-item')
+    return item ? collectionTitle(item) : ''
+  }
+  const collectionDropdown = control => [...control.querySelectorAll('.ant-select-dropdown')].find(visible) || [...document.querySelectorAll('.ant-select-dropdown')].find(visible)
+  const findCollectionOption = async (dropdown, name) => {
+    const loadEnd = Date.now() + 5000
+    const searchEnd = Date.now() + 15000
+    let position = 0
+    let reset = false
+    while (true) {
+      verify()
+      if (!visible(dropdown) || Date.now() >= searchEnd) return null
+      const options = [...dropdown.querySelectorAll('.ant-select-item-option')]
+      const match = options.find(el => collectionTitle(el) === name)
+      if (match) return match
+      const holder = dropdown.querySelector('.rc-virtual-list-holder')
+      if (holder?.scrollTop && position === 0 && !reset) {
+        reset = true
+        holder.scrollTop = 0
+        holder.dispatchEvent(new Event('scroll', { bubbles: true }))
+        await new Promise(resolve => setTimeout(resolve, 180))
+        continue
+      }
+      if (!options.length) {
+        if (Date.now() >= loadEnd) return null
+        await new Promise(resolve => setTimeout(resolve, 150))
+        continue
+      }
+      const max = holder ? Math.max(0, holder.scrollHeight - holder.clientHeight) : 0
+      if (position >= max) return null
+      position = Math.min(max, position + Math.max(24, holder.clientHeight - 24))
+      holder.scrollTop = position
+      holder.dispatchEvent(new Event('scroll', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 180))
+    }
+  }
   if (action === 'fill') {
     const description = editor()
     const value = clean(data.text)
@@ -114,9 +156,10 @@
         const selector = control.querySelector('.ant-select-selector') || control
         selector.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
         selector.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
-        const dropdown = await waitFor(() => [...document.querySelectorAll('.ant-select-dropdown')].find(visible), '请在快手页面手动选择合集。')
-        const option = [...dropdown.querySelectorAll('.ant-select-item-option')].find(el => (el.getAttribute('title') || el.textContent || '').trim() === data.collection)
-        requireState(option && !option.classList.contains('ant-select-item-option-disabled'), '快手合集未找到或不可选，请手动核对。')
+        const dropdown = await waitFor(() => collectionDropdown(control), '请在快手页面手动选择合集。')
+        const option = await findCollectionOption(dropdown, data.collection)
+        requireState(option, '快手当前账号未找到该合集，请核对完整名称或手动选择。')
+        requireState(!option.classList.contains('ant-select-item-option-disabled'), '快手该合集已不可选，请手动核对。')
         option.click()
         await waitFor(() => selectedCollection(control) === data.collection, '快手合集未选中，请手动核对。')
       }
