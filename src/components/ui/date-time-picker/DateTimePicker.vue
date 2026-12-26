@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { now, parseDateTime, toCalendarDateTime, type DateValue } from '@internationalized/date'
+import { now, parseDateTime, toCalendarDateTime, type CalendarDateTime, type DateValue } from '@internationalized/date'
 import {
   DatePickerRoot, DatePickerTrigger, DatePickerContent, DatePickerCalendar,
   DatePickerHeader, DatePickerPrev, DatePickerHeading, DatePickerNext,
@@ -12,24 +12,58 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 
 defineOptions({ name: 'UiDateTimePicker', inheritAttrs: false })
-const props = withDefaults(defineProps<{ id: string; modelValue: string; disabled?: boolean; timeZone?: string }>(), { timeZone: 'Asia/Shanghai' })
+const props = withDefaults(defineProps<{
+  id: string
+  modelValue: string
+  disabled?: boolean
+  timeZone?: string
+  minDate?: string
+  maxDate?: string
+}>(), { timeZone: 'Asia/Shanghai', minDate: undefined, maxDate: undefined })
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+function parseBound(raw: string | undefined, endOfDay: boolean) {
+  if (!raw) return undefined
+  const datePart = raw.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return undefined
+  try {
+    return parseDateTime(`${datePart}T${endOfDay ? '23:59:59' : '00:00:00'}`)
+  } catch {
+    return undefined
+  }
+}
+const minValue = computed(() => parseBound(props.minDate, false))
+const maxValue = computed(() => parseBound(props.maxDate, true))
 // Edit wall time only. Conversion to an instant stays at the business boundary.
-const placeholder = toCalendarDateTime(now(props.timeZone)).set({ second: 0, millisecond: 0 })
+const placeholder = computed(() => toCalendarDateTime(now(props.timeZone)).set({ second: 0, millisecond: 0 }))
 const value = computed({
-  get: () => props.modelValue ? parseDateTime(props.modelValue) : undefined,
+  get: () => {
+    if (!props.modelValue) return undefined
+    try {
+      return parseDateTime(props.modelValue)
+    } catch {
+      return undefined
+    }
+  },
   set: (date: DateValue | undefined) => emit('update:modelValue', date ? toCalendarDateTime(date).toString().slice(0, 16) : ''),
 })
+function clampToRange(date: CalendarDateTime) {
+  if (minValue.value && date.compare(minValue.value) < 0) return minValue.value.set({ hour: date.hour, minute: date.minute, second: 0, millisecond: 0 })
+  if (maxValue.value && date.compare(maxValue.value) > 0) return maxValue.value.set({ hour: date.hour, minute: date.minute, second: 0, millisecond: 0 })
+  return date
+}
+const initialPlaceholder = computed(() => clampToRange(value.value ?? placeholder.value))
 const pad = (value: number) => String(value).padStart(2, '0')
 function setTime(part: 'hour' | 'minute', time: number) {
-  value.value = (value.value ?? placeholder).set({ [part]: time })
+  value.value = (value.value ?? initialPlaceholder.value).set({ [part]: time })
 }
 </script>
 
 <template>
   <DatePickerRoot
     v-model="value"
-    :default-placeholder="value ?? placeholder"
+    :default-placeholder="initialPlaceholder"
+    :min-value="minValue"
+    :max-value="maxValue"
     :disabled="disabled"
     :hour-cycle="24"
     granularity="minute"
@@ -114,7 +148,7 @@ function setTime(part: 'hour' | 'minute', time: number) {
                   :month="month.value"
                   as="button"
                   type="button"
-                  class="size-8 rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[outside-view]:text-muted-foreground/50 data-[selected]:bg-primary data-[selected]:text-primary-foreground data-[today]:font-bold"
+                  class="size-8 rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-35 data-[unavailable]:pointer-events-none data-[unavailable]:opacity-35 data-[outside-view]:text-muted-foreground/50 data-[selected]:bg-primary data-[selected]:text-primary-foreground data-[today]:font-bold"
                 />
               </DatePickerCell>
             </DatePickerGridRow>
@@ -131,7 +165,7 @@ function setTime(part: 'hour' | 'minute', time: number) {
             class="mb-1 block text-muted-foreground"
           >{{ part === 'hour' ? '小时' : '分钟' }}</label>
           <Select
-            :model-value="(value ?? placeholder)[part]"
+            :model-value="(value ?? initialPlaceholder)[part]"
             :disabled="disabled"
             @update:model-value="setTime(part, $event)"
           >

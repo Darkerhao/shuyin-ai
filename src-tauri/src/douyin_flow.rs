@@ -2360,6 +2360,8 @@ mod tests {
                 title_confirmed: false,
                 covers_confirmed: false,
                 allow_download: false,
+                kuaishou_allow_duet: true,
+                kuaishou_show_nearby: true,
                 scheduled_at: None,
                 kuaishou_collection: None,
             },

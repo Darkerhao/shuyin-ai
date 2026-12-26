@@ -1,5 +1,8 @@
 use crate::database::{
-    publishing::{PublishInput, PublishQueueItem, PublishRecordInput, PublishTask},
+    publishing::{
+        KuaishouPublishDefaults, KuaishouPublishPreset, PublishInput, PublishQueueItem,
+        PublishRecordInput, PublishTask,
+    },
     Database,
 };
 use tauri::State;
@@ -15,6 +18,21 @@ pub fn save_douyin_collection_options(
     values: Vec<String>,
 ) -> Result<Vec<String>, String> {
     database.save_douyin_collection_options(values)
+}
+
+#[tauri::command]
+pub fn kuaishou_publish_defaults(
+    database: State<'_, Database>,
+) -> Result<KuaishouPublishDefaults, String> {
+    database.kuaishou_publish_defaults()
+}
+
+#[tauri::command]
+pub fn save_kuaishou_publish_preset(
+    database: State<'_, Database>,
+    preset: Option<KuaishouPublishPreset>,
+) -> Result<Option<KuaishouPublishPreset>, String> {
+    database.save_kuaishou_publish_preset(preset)
 }
 
 #[tauri::command]

@@ -806,6 +806,8 @@ fn ensure_bound_publish_task(database: &Database, run: &AutomationRun) -> Result
             title_confirmed: false,
             covers_confirmed: false,
             allow_download: run.input.selection.allow_download,
+            kuaishou_allow_duet: true,
+            kuaishou_show_nearby: true,
             scheduled_at: database.automation_schedule(run)?,
             kuaishou_collection: None,
         },

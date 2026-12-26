@@ -84,6 +84,8 @@ pub(super) fn scoped_input(
         title_confirmed: true,
         covers_confirmed: true,
         allow_download: true,
+        kuaishou_allow_duet: true,
+        kuaishou_show_nearby: true,
         scheduled_at: None,
         kuaishou_collection: None,
     }
@@ -301,7 +303,7 @@ fn platform_migration_preserves_ready_douyin_packages_and_history() {
     let package = Path::new(ready.task_directory.as_deref().unwrap());
     let manifest = fs::read(package.join("manifest.json")).unwrap();
     db.with_connection(|c| {
-        c.execute_batch("ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection; PRAGMA user_version=30;").map_err(|error| error.to_string())?;
+        c.execute_batch("ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection; ALTER TABLE publish_tasks DROP COLUMN kuaishou_allow_duet; ALTER TABLE publish_tasks DROP COLUMN kuaishou_show_nearby; PRAGMA user_version=30;").map_err(|error| error.to_string())?;
         Ok(())
     }).unwrap();
     drop(db);
@@ -1304,4 +1306,285 @@ fn three_book_workflows_keep_writing_covers_packages_and_credentials_after_resto
             .unwrap();
         assert_eq!(fs::read(&video.file_path).unwrap(), PORTRAIT_VIDEO);
     }
+}
+
+#[test]
+fn kuaishou_schedule_enforces_one_hour_to_twelve_days_while_allowing_historical_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("ks-schedule.sqlite3"));
+    let p = project(&db);
+    let mut base = input(&db, &p);
+    base.platform = "kuaishou".into();
+
+    let offset = |modifier: &str| {
+        db.with_connection(|c| {
+            c.query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00','now',?1,'+8 hours')",
+                [modifier],
+                |r| r.get::<_, String>(0),
+            )
+            .map_err(|e| e.to_string())
+        })
+        .unwrap()
+    };
+
+    let too_soon = offset("+30 minutes");
+    let mut bad_soon = base.clone();
+    bad_soon.scheduled_at = Some(too_soon);
+    assert!(db
+        .save_publish_task(None, bad_soon)
+        .unwrap_err()
+        .contains("1 小时后"));
+
+    let too_far = offset("+13 days");
+    let mut bad_far = base.clone();
+    bad_far.scheduled_at = Some(too_far);
+    assert!(db
+        .save_publish_task(None, bad_far)
+        .unwrap_err()
+        .contains("12 天"));
+
+    let end_of_day_12: String = db
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT strftime('%Y-%m-%dT23:59:00+08:00','now','+8 hours','+12 days')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())
+        })
+        .unwrap();
+    let mut valid_day_12 = base.clone();
+    valid_day_12.scheduled_at = Some(end_of_day_12);
+    assert!(db.save_publish_task(None, valid_day_12).is_ok());
+
+    let start_of_day_13: String = db
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT strftime('%Y-%m-%dT00:00:00+08:00','now','+8 hours','+13 days')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())
+        })
+        .unwrap();
+    let mut bad_day_13 = base.clone();
+    bad_day_13.scheduled_at = Some(start_of_day_13);
+    assert!(db
+        .save_publish_task(None, bad_day_13)
+        .unwrap_err()
+        .contains("12 天"));
+
+    let two_hours = offset("+2 hours");
+    let mut valid_short = base.clone();
+    valid_short.scheduled_at = Some(two_hours);
+    assert!(db.save_publish_task(None, valid_short).is_ok());
+
+    let eleven_days = offset("+11 days");
+    let mut valid_long = base;
+    valid_long.scheduled_at = Some(eleven_days);
+    let saved = db.save_publish_task(None, valid_long).unwrap();
+    let ready = db.prepare_publish_task(&saved.id).unwrap();
+
+    // Simulate a task whose schedule is now far outside the window; listing and recording still succeed.
+    let package = Path::new(ready.task_directory.as_deref().unwrap());
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(package.join("manifest.json")).unwrap()).unwrap();
+    let old_iso = "2020-01-01T12:00:00+08:00";
+    let old_settings = fs::read_to_string(package.join("publish-settings.txt"))
+        .unwrap()
+        .replace(saved.input.scheduled_at.as_deref().unwrap(), old_iso);
+    fs::write(package.join("publish-settings.txt"), old_settings).unwrap();
+    manifest["input"]["scheduledAt"] = serde_json::json!(old_iso);
+    fs::write(
+        package.join("manifest.json"),
+        serde_json::to_vec_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
+    db.with_connection(|c| {
+        c.execute(
+            "UPDATE publish_tasks SET scheduled_at=?1 WHERE id=?2",
+            rusqlite::params![old_iso, saved.id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .unwrap();
+
+    let listed = db
+        .list_publish_tasks(&p.id, None)
+        .unwrap()
+        .into_iter()
+        .find(|task| task.id == saved.id)
+        .unwrap();
+    assert_eq!(listed.status, "ready");
+    assert!(db.publish_snapshot(&saved.id).is_err());
+    let mut success = record();
+    success.post_url = "https://www.kuaishou.com/short-video/range-test".into();
+    assert_eq!(
+        db.record_publish_success(&saved.id, success)
+            .unwrap()
+            .status,
+        "published"
+    );
+}
+
+#[test]
+fn kuaishou_interaction_settings_persist_reject_douyin_and_survive_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ks-interactions.sqlite3");
+    let db = Database::open(path.clone());
+    let p = project(&db);
+    let base = input(&db, &p);
+
+    let mut bad_douyin_duet = base.clone();
+    bad_douyin_duet.kuaishou_allow_duet = false;
+    assert!(db.save_publish_task(None, bad_douyin_duet).is_err());
+
+    let mut bad_douyin_nearby = base.clone();
+    bad_douyin_nearby.kuaishou_show_nearby = false;
+    assert!(db.save_publish_task(None, bad_douyin_nearby).is_err());
+
+    let mut default_ks = base.clone();
+    default_ks.platform = "kuaishou".into();
+    let default_task = db.save_publish_task(None, default_ks).unwrap();
+    assert!(default_task.input.kuaishou_allow_duet);
+    assert!(default_task.input.allow_download);
+    assert!(default_task.input.kuaishou_show_nearby);
+    let default_ready = db.prepare_publish_task(&default_task.id).unwrap();
+    let default_settings = fs::read_to_string(
+        Path::new(default_ready.task_directory.as_deref().unwrap()).join("publish-settings.txt"),
+    )
+    .unwrap();
+    assert!(!default_settings.contains("互动设置："));
+
+    let mut custom_ks = base;
+    custom_ks.platform = "kuaishou".into();
+    custom_ks.kuaishou_allow_duet = false;
+    custom_ks.allow_download = false;
+    custom_ks.kuaishou_show_nearby = false;
+    let task = db.save_publish_task(None, custom_ks.clone()).unwrap();
+    let ready = db.prepare_publish_task(&task.id).unwrap();
+    let settings = fs::read_to_string(
+        Path::new(ready.task_directory.as_deref().unwrap()).join("publish-settings.txt"),
+    )
+    .unwrap();
+    assert!(settings.contains("互动设置：禁止拍同框 / 禁止下载 / 不展示同城页"));
+    assert_eq!(db.publish_snapshot(&task.id).unwrap().input, custom_ks);
+
+    let backup = db.create_backup(dir.path().to_str().unwrap()).unwrap();
+    drop(db);
+    let db = Database::open(path);
+    let restored = db
+        .list_publish_tasks(&p.id, None)
+        .unwrap()
+        .into_iter()
+        .find(|item| item.id == task.id)
+        .unwrap();
+    assert_eq!(restored.input, custom_ks);
+    db.restore_backup(&backup).unwrap();
+    let after_backup = db
+        .list_publish_tasks(&p.id, None)
+        .unwrap()
+        .into_iter()
+        .find(|item| item.id == task.id)
+        .unwrap();
+    assert_eq!(after_backup.input, custom_ks);
+    assert_eq!(after_backup.status, "ready");
+}
+
+#[test]
+fn kuaishou_publish_preset_validates_persists_tracks_latest_schedule_and_clears() {
+    use super::publishing::KuaishouPublishPreset;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ks-preset.sqlite3");
+    let db = Database::open(path.clone());
+    let p = project(&db);
+    assert_eq!(db.kuaishou_publish_defaults().unwrap().preset, None);
+
+    let invalid_time = KuaishouPublishPreset {
+        visibility: "public".into(),
+        allow_download: false,
+        kuaishou_allow_duet: true,
+        kuaishou_show_nearby: true,
+        kuaishou_collection: Some("读书合集".into()),
+        publish_mode: "scheduled".into(),
+        scheduled_time: Some("25:99".into()),
+    };
+    assert!(db.save_kuaishou_publish_preset(Some(invalid_time)).is_err());
+
+    let preset = KuaishouPublishPreset {
+        visibility: "friends".into(),
+        allow_download: false,
+        kuaishou_allow_duet: true,
+        kuaishou_show_nearby: false,
+        kuaishou_collection: Some("  三国演义  ".into()),
+        publish_mode: "scheduled".into(),
+        scheduled_time: Some("20:30".into()),
+    };
+    let saved = db
+        .save_kuaishou_publish_preset(Some(preset))
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.kuaishou_collection.as_deref(), Some("三国演义"));
+
+    let immediate = db
+        .save_kuaishou_publish_preset(Some(KuaishouPublishPreset {
+            publish_mode: "immediate".into(),
+            ..saved.clone()
+        }))
+        .unwrap()
+        .unwrap();
+    assert!(immediate.scheduled_time.is_none());
+    db.save_kuaishou_publish_preset(Some(saved.clone()))
+        .unwrap();
+
+    let offset_time = |days: &str, hhmm: &str| {
+        db.with_connection(|c| {
+            c.query_row(
+                &format!("SELECT strftime('%Y-%m-%dT{hhmm}:00+08:00','now','+8 hours','{days}')"),
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .map_err(|e| e.to_string())
+        })
+        .unwrap()
+    };
+    let earlier_schedule = offset_time("+2 days", "20:30");
+    let later_schedule = offset_time("+5 days", "20:30");
+    let mut base = input(&db, &p);
+    base.platform = "kuaishou".into();
+    let mut earlier = base.clone();
+    earlier.scheduled_at = Some(earlier_schedule);
+    let earlier_task = db.save_publish_task(None, earlier).unwrap();
+    let mut later = base;
+    later.scheduled_at = Some(later_schedule.clone());
+    db.save_publish_task(None, later).unwrap();
+
+    // Recording an earlier published task must not rewind last_scheduled_at.
+    db.prepare_publish_task(&earlier_task.id).unwrap();
+    let mut success = record();
+    success.post_url = "https://www.kuaishou.com/short-video/earlier".into();
+    db.record_publish_success(&earlier_task.id, success)
+        .unwrap();
+
+    let defaults = db.kuaishou_publish_defaults().unwrap();
+    assert_eq!(defaults.preset.as_ref(), Some(&saved));
+    assert_eq!(
+        defaults.last_scheduled_at.as_deref(),
+        Some(later_schedule.as_str())
+    );
+
+    let backup = db.create_backup(dir.path().to_str().unwrap()).unwrap();
+    drop(db);
+    let db = Database::open(path);
+    assert_eq!(
+        db.kuaishou_publish_defaults().unwrap().preset,
+        Some(saved.clone())
+    );
+    db.save_kuaishou_publish_preset(None).unwrap();
+    assert_eq!(db.kuaishou_publish_defaults().unwrap().preset, None);
+    db.restore_backup(&backup).unwrap();
+    assert_eq!(db.kuaishou_publish_defaults().unwrap().preset, Some(saved));
 }

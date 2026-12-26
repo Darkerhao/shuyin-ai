@@ -4,12 +4,12 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { DateTimePicker } from '../src/components/ui/date-time-picker'
 
 const wrappers: ReturnType<typeof mount>[] = []
-function render(initial = '2099-01-05T18:30', disabled = false) {
+function render(initial = '2099-01-05T18:30', disabled = false, bounds: { minDate?: string; maxDate?: string } = {}) {
   const submit = vi.fn()
   const wrapper = mount(defineComponent({
     components: { DateTimePicker },
-    setup: () => ({ value: ref(initial), disabled, submit }),
-    template: '<form @submit.prevent="submit"><label for="test-date">发布时间</label><DateTimePicker id="test-date" v-model="value" :disabled="disabled" /><output>{{ value }}</output></form>',
+    setup: () => ({ value: ref(initial), disabled, bounds, submit }),
+    template: '<form @submit.prevent="submit"><label for="test-date">发布时间</label><DateTimePicker id="test-date" v-model="value" :disabled="disabled" :min-date="bounds.minDate" :max-date="bounds.maxDate" /><output>{{ value }}</output></form>',
   }), { attachTo: document.body })
   wrappers.push(wrapper)
   return { wrapper, submit }
@@ -51,5 +51,25 @@ describe('shared UI date and time picker', () => {
     await wrapper.get('#test-date').trigger('click'); await flushPromises()
     expect(document.querySelector('.date-time-panel')).toBeNull()
     expect(wrapper.get('output').text()).toBe('2099-01-05T18:30')
+  })
+  it('disables out-of-range dates and month buttons while keeping both boundary days selectable', async () => {
+    const { wrapper } = render('2099-01-10T18:30', false, { minDate: '2099-01-05', maxDate: '2099-01-17' })
+    await wrapper.get('#test-date').trigger('click'); await flushPromises()
+    expect(panel().get('[aria-label="上个月"]').element.matches(':disabled')).toBe(true)
+    expect(panel().get('[aria-label="下个月"]').element.matches(':disabled')).toBe(true)
+    expect(panel().get('[data-value^="2099-01-04"]:not([data-outside-view])').attributes('data-disabled')).toBeDefined()
+    expect(panel().get('[data-value^="2099-01-18"]:not([data-outside-view])').attributes('data-disabled')).toBeDefined()
+    await panel().get('[data-value^="2099-01-05"]:not([data-outside-view])').trigger('click'); await flushPromises()
+    expect(wrapper.get('output').text()).toBe('2099-01-05T18:30')
+    await panel().get('[data-value^="2099-01-17"]:not([data-outside-view])').trigger('click'); await flushPromises()
+    expect(wrapper.get('output').text()).toBe('2099-01-17T18:30')
+  })
+  it('clamps initial calendar month into the valid range when the current value is out of range', async () => {
+    const { wrapper } = render('2099-05-20T18:30', false, { minDate: '2099-01-05', maxDate: '2099-01-17' })
+    await wrapper.get('#test-date').trigger('click'); await flushPromises()
+    expect(panel().text()).toContain('2099年1月')
+    expect(panel().get('[data-value^="2099-01-17"]:not([data-outside-view])').attributes('data-disabled')).toBeUndefined()
+    await panel().get('[data-value^="2099-01-12"]:not([data-outside-view])').trigger('click'); await flushPromises()
+    expect(wrapper.get('output').text()).toBe('2099-01-12T18:30')
   })
 })

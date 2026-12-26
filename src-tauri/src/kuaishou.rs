@@ -49,10 +49,36 @@ impl Publisher {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
     id: String,
     name: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum AccountPoll {
+    Ready(Account),
+    NavigateToUpload,
+    Wait,
+}
+
+fn classify_account_poll(url: &tauri::Url, value: &Value, navigated: bool) -> AccountPoll {
+    if !allowed(url) || url.host_str() != Some("cp.kuaishou.com") {
+        return AccountPoll::Wait;
+    }
+    if url.path() == "/article/publish/video" {
+        if let Ok(account) = serde_json::from_value::<Account>(value.clone()) {
+            if !account.id.trim().is_empty() && !account.name.trim().is_empty() {
+                return AccountPoll::Ready(account);
+            }
+        }
+        return AccountPoll::Wait;
+    }
+    if !navigated && !value.is_null() {
+        AccountPoll::NavigateToUpload
+    } else {
+        AccountPoll::Wait
+    }
 }
 
 fn allowed(url: &tauri::Url) -> bool {
@@ -75,10 +101,8 @@ fn check_main(window: &WebviewWindow) -> Result<(), String> {
 
 fn script(window: &WebviewWindow, action: &str, data: &Value) -> Result<String, String> {
     let url = window.url().map_err(|e| e.to_string())?;
-    if !allowed(&url)
-        || url.host_str() != Some("cp.kuaishou.com")
-        || url.path() != "/article/publish/video"
-    {
+    let on_creator = allowed(&url) && url.host_str() == Some("cp.kuaishou.com");
+    if !on_creator || (action != "account" && url.path() != "/article/publish/video") {
         return Err("请在快手窗口登录并进入上传视频页面。".into());
     }
     Ok(format!(
@@ -149,14 +173,25 @@ pub async fn open_kuaishou_window(
         });
         site
     };
-    let end = Instant::now() + Duration::from_secs(6);
+    let mut end = Instant::now() + Duration::from_secs(6);
+    let mut navigated = false;
     loop {
         let url = site.url().map_err(|e| e.to_string())?;
-        if url.host_str() == Some("cp.kuaishou.com") && url.path() == "/article/publish/video" {
-            let account = run(&site, "account", &Value::Null).await?;
-            if !account.is_null() {
-                window.set_focus().map_err(|e| e.to_string())?;
-                return serde_json::from_value(account).map_err(|_| "无法核对快手账号。".into());
+        if allowed(&url) && url.host_str() == Some("cp.kuaishou.com") {
+            if let Ok(value) = run(&site, "account", &Value::Null).await {
+                match classify_account_poll(&url, &value, navigated) {
+                    AccountPoll::Ready(account) => {
+                        window.set_focus().map_err(|e| e.to_string())?;
+                        return Ok(Some(account));
+                    }
+                    AccountPoll::NavigateToUpload => {
+                        navigated = true;
+                        site.navigate(UPLOAD.parse().unwrap())
+                            .map_err(|e| format!("无法跳转到快手上传页：{e}"))?;
+                        end = Instant::now() + Duration::from_secs(8);
+                    }
+                    AccountPoll::Wait => {}
+                }
             }
         }
         if Instant::now() >= end {
@@ -176,7 +211,7 @@ pub async fn start_kuaishou_task(
     id: String,
     account: Account,
     cover: String,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     check_main(&window)?;
     let _guard = publisher
         .operation
@@ -233,6 +268,9 @@ pub async fn start_kuaishou_task(
         .collect::<Vec<_>>()
         .join("\n"));
     data["visibility"] = json!(visibility);
+    data["allowDuet"] = json!(input.kuaishou_allow_duet);
+    data["allowDownload"] = json!(input.allow_download);
+    data["showNearby"] = json!(input.kuaishou_show_nearby);
     data["time"] = json!(if schedule_expired {
         None
     } else {
@@ -244,17 +282,56 @@ pub async fn start_kuaishou_task(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty()));
-    run(&site, "fill", &data).await?;
+    let mut skipped_reason: Option<String> = None;
+    let fill_result = run(&site, "fill", &data).await?;
+    let skipped_interactions: Vec<String> = fill_result
+        .get("skippedInteractions")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    if fill_result.get("skippedSchedule").and_then(Value::as_bool) == Some(true) {
+        skipped_reason = Some(
+            fill_result
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or("快手限制了所选定时时间，请手动核对。")
+                .to_owned(),
+        );
+        data["skipSchedule"] = json!(true);
+        data["time"] = Value::Null;
+    }
     if let Some(path) = image {
         let field = webview_host::file_input(&site, script(&site, "cover", &data)?).await?;
         webview_host::set_file(&site, field, path, Ok(())).await?;
         run(&site, "confirmCover", &data).await?;
     }
     run(&site, "review", &data).await?;
+    let interaction_suffix = if skipped_interactions.is_empty() {
+        String::new()
+    } else {
+        format!("另：{}。", skipped_interactions.join("；"))
+    };
     if schedule_expired {
-        return Err("成片、描述、可见范围、合集与封面已填写，但原定定时时间在上传期间已过期，请在快手页面重新选择定时发布时间后亲自提交。".into());
+        return Err(format!("成片、描述、可见范围、合集与封面已填写，但原定定时时间在上传期间已过期，请在快手页面重新选择定时发布时间后亲自提交。{interaction_suffix}"));
     }
-    Ok(())
+    if let Some(reason) = skipped_reason {
+        return Err(format!(
+            "成片、描述、可见范围、合集与封面已填写，但定时时间未自动设置（{reason}），请在快手页面重新选择定时发布时间后亲自提交。{interaction_suffix}"
+        ));
+    }
+    if !skipped_interactions.is_empty() {
+        return Ok(Some(format!(
+            "填写完成，但{}，其余设置已填入；请核对预览和作者声明后亲自发布。",
+            skipped_interactions.join("；")
+        )));
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -282,5 +359,50 @@ mod tests {
 
         publisher.clear_window();
         assert!(publisher.reserve_upload("task-c").is_ok());
+    }
+
+    #[test]
+    fn classify_account_poll_redirects_only_logged_in_creator_pages_once() {
+        let upload_url: tauri::Url = UPLOAD.parse().unwrap();
+        let manage_url: tauri::Url = "https://cp.kuaishou.com/article/manage/video"
+            .parse()
+            .unwrap();
+        let login_url: tauri::Url = "https://id.kuaishou.com/pass/kuaishou/login"
+            .parse()
+            .unwrap();
+        let full = json!({"id": "123", "name": "甲子"});
+        let badge_only = json!({"needsUploadPage": true});
+
+        assert_eq!(
+            classify_account_poll(&upload_url, &full, false),
+            AccountPoll::Ready(Account {
+                id: "123".into(),
+                name: "甲子".into()
+            })
+        );
+        assert_eq!(
+            classify_account_poll(&upload_url, &badge_only, false),
+            AccountPoll::Wait
+        );
+        assert_eq!(
+            classify_account_poll(&manage_url, &full, false),
+            AccountPoll::NavigateToUpload
+        );
+        assert_eq!(
+            classify_account_poll(&manage_url, &badge_only, false),
+            AccountPoll::NavigateToUpload
+        );
+        assert_eq!(
+            classify_account_poll(&manage_url, &full, true),
+            AccountPoll::Wait
+        );
+        assert_eq!(
+            classify_account_poll(&manage_url, &Value::Null, false),
+            AccountPoll::Wait
+        );
+        assert_eq!(
+            classify_account_poll(&login_url, &full, false),
+            AccountPoll::Wait
+        );
     }
 }

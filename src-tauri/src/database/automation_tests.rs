@@ -2021,7 +2021,7 @@ fn freeze_model_call_index(connection: &Connection) {
 
 fn freeze_chapter_schema(connection: &Connection) {
     connection
-        .execute_batch("DROP TABLE IF EXISTS background_music_assets; ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection;")
+        .execute_batch("DROP TABLE IF EXISTS background_music_assets; ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection; ALTER TABLE publish_tasks DROP COLUMN kuaishou_allow_duet; ALTER TABLE publish_tasks DROP COLUMN kuaishou_show_nearby;")
         .unwrap();
     connection
         .execute_batch("ALTER TABLE model_providers DROP COLUMN retry_count; ALTER TABLE model_calls DROP COLUMN provider_name;")
@@ -3735,6 +3735,8 @@ fn automation_v33_decouples_awaiting_publish_index_and_restores_backup() {
     database
         .with_connection(|c| {
             freeze_automation_schema(c, 32);
+            c.execute_batch("ALTER TABLE publish_tasks DROP COLUMN kuaishou_allow_duet; ALTER TABLE publish_tasks DROP COLUMN kuaishou_show_nearby;")
+                .map_err(|error| error.to_string())?;
             c.pragma_update(None, "user_version", 32).unwrap();
             Ok(())
         })
@@ -3747,7 +3749,7 @@ fn automation_v33_decouples_awaiting_publish_index_and_restores_backup() {
                 .pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
                 .map_err(|e| e.to_string()))
             .unwrap(),
-        33
+        MIGRATIONS.len() as u32
     );
     let second = queue_chapter(&database, &input, "second-after-upgrade");
     assert_eq!(second.status, "running");
@@ -3781,7 +3783,7 @@ fn automation_queue_v28_migration_preserves_every_column_and_validates_backup() 
     database
         .with_connection(|c| {
             freeze_automation_schema(c, 28);
-            c.execute_batch("DROP TABLE background_music_assets; ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection;")
+            c.execute_batch("DROP TABLE background_music_assets; ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection; ALTER TABLE publish_tasks DROP COLUMN kuaishou_allow_duet; ALTER TABLE publish_tasks DROP COLUMN kuaishou_show_nearby;")
                 .map_err(|error| error.to_string())?;
             c.pragma_update(None, "user_version", 28).unwrap();
             Ok(())
