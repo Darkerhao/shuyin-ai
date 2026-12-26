@@ -96,4 +96,40 @@ describe('daily publication queue', () => {
     expect(wrapper.findAll('article')).toHaveLength(1)
     expect(wrapper.get('article h2').text()).toBe('待完善')
   })
+  it('shows and searches chapter titles, schedule metadata, collection, and content check warnings without auto-uploading', async () => {
+    vi.mocked(listPublishQueue).mockResolvedValue([
+      {
+        ...ready,
+        id: 'pool-item',
+        projectTitle: '三国演义',
+        chapterTitle: '第三十八回 · 隆中对',
+        title: '隆中对到底说了什么',
+        allowDownload: false,
+        scheduledAt: '2026-12-27T01:11:00+08:00',
+        douyinCollection: { accountId: null, accountName: '', id: null, name: '三国精讲' },
+        contentCheckWarnings: ['02:10 处人物动机表述建议试听确认'],
+      },
+    ])
+    const { wrapper } = await render()
+    expect(wrapper.text()).toContain('抖音 · 三国演义 · 第三十八回 · 隆中对')
+    expect(wrapper.text()).toContain('定时 2026-12-27 01:11（北京时间）')
+    expect(wrapper.text()).toContain('不允许保存')
+    expect(wrapper.text()).toContain('合集：三国精讲')
+    expect(wrapper.get('[aria-label="音频内容提醒"]').text()).toContain('02:10 处人物动机表述建议试听确认')
+    expect(wrapper.findAll('a').find(link => link.text() === '处理这篇')?.attributes('href')).not.toContain('assist=1')
+    await wrapper.get('#publish-search').setValue('隆中对')
+    await flushPromises()
+    expect(wrapper.findAll('article')).toHaveLength(1)
+  })
+  it('shows explicit no-collection choice for Douyin tasks without hiding it', async () => {
+    vi.mocked(listPublishQueue).mockResolvedValue([
+      {
+        ...ready,
+        id: 'explicit-none',
+        douyinCollection: { accountId: null, accountName: '', id: null, name: null },
+      },
+    ])
+    const { wrapper } = await render()
+    expect(wrapper.text()).toContain('合集：不加入合集')
+  })
 })

@@ -1,5 +1,12 @@
 # 书引 AI 技术设计文档
 
+## 生产队列与最终发布解耦（2026-12-26）
+
+- **交付模式**：`StartAutomationInput.publish_delivery` 支持 `pool` / `upload`（Rust serde 缺省 `upload` 以兼容旧任务，UI 新任务默认 `pool`）；`FrozenInput.account` 改为可选。`PresetSettings` 同步新增 `publish_delivery`（缺省 `pool`）。
+- **单活动生产槽**：迁移 `0033_decouple_automation_publish.sql`（schema v33）将 `automation_single_active` 唯一索引收窄为 `status IN ('running','paused','waiting_user')`，`awaiting_publish` 不再阻塞 `next_automation()`、`schedule_from_run_id`、`queued` 及非发布阶段的手动创作／配音／音频／素材锁。`recover()` 拆分为两条 UPDATE，避免重开时 `awaiting_publish` 与 `running` 同时转为 `paused` 触发唯一索引冲突。
+- **待发布池交接与防重**：公共函数 `ensure_ready_publish_package()` 在模式分支前执行定时续期、有效任务包复用（避免重复建目录或通知）与损坏重建。`pool` 模式通过 `complete_automation_production` 将流程置为 `completed`；`upload` 模式在 `!publish_started` 且抖音窗口被其他任务占用时安全留在 `awaiting_publish` 待发布池以放行后续队列。`bind_account` 显式区分是否探测抖音窗口，未绑账号 `pool` 任务不触碰手动窗口。`mark_publish_task_upload_started` 联合校验 `publish_tasks.status`，允许已 `completed` 的待发布池任务延迟执行一次辅助上传，同时继续拦截已取消流程、已发布任务及重复上传。`save_bound_publish_task` 对所有自动绑定任务统一写入 `CollectionChoice` JSON（区分指定合集、明确不加入 `name: null` 与手动未设置 `NULL`），`douyin_flow::restore_collection` 仅对未绑账号自动任务（`automation_publish_target`）在确认账号后绑定内存合集并保持唯一匹配校验。
+- **共享状态与列表详情上下文**：Rust 统一复用 `PRODUCTION_SLOT_STATUSES` / `PRODUCTION_QUEUE_STATUSES`，前端统一复用 `isActiveAutomationRun` / `isProductionQueueRun` / `occupiesProductionSlot` / `isAwaitingPublishRun`。`PublishTask` 新增 `content_check_warnings`，`PublishQueueItem` 新增 `chapter_title`；`PublishQueuePage.vue`、`PublishingPage.vue` 与 `DouyinVerification.vue` 在上传前展示章节名、提醒及已保存的合集意图，列表点击不携带 `assist=1`。`AutomationTasks.vue` 不再把 `awaiting_publish` 的正常交接提示计入 `needsIntervention`。详见[自动制作队列](AUTOMATION-QUEUE.md)。
+
 ## 全站 shadcn-vue 组件与样式统一（2026-12-26）
 
 沿用既有 `shadcn-vue`（`reka-ui` 2.11 + `tailwindcss` v4 + `cva` + `cn`）体系统一全站视觉规范与基础组件：

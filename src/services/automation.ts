@@ -7,6 +7,7 @@ import { coverPng, decodeBackground } from './coverRenderer'
 import { readBackground } from './covers'
 import { playVoiceReminder } from './voiceReminders'
 
+export type AutomationPublishDelivery = 'pool' | 'upload'
 export interface AutomationInput {
   backgroundMusic?: BackgroundMusic
   projectId: string
@@ -27,12 +28,14 @@ export interface AutomationInput {
   publishMode?: 'immediate' | 'scheduled'
   scheduledAt?: string | null
   scheduleFromRunId?: string | null
+  publishDelivery?: AutomationPublishDelivery
+  bindAccount?: boolean
 }
 export interface AutomationRun {
   id: string
   chapterId?: string | null
   projectId: string
-  input: { workflowVersion: number; title: string; author: string; chapterSource?: { chapterTitle: string }; selection: AutomationInput; account?: AutomationAccount; textProvider?: { name: string; modelName: string }; imageProvider?: { name: string; modelName: string } }
+  input: { workflowVersion: number; title: string; author: string; chapterSource?: { chapterTitle: string }; selection: AutomationInput; account?: AutomationAccount | null; textProvider?: { name: string; modelName: string }; imageProvider?: { name: string; modelName: string } }
   status: 'queued' | 'running' | 'paused' | 'waiting_user' | 'awaiting_publish' | 'completed' | 'cancelled'
   stage: string
   runId: number
@@ -59,6 +62,10 @@ export interface AutomationRun {
   updatedAt: string
 }
 export interface AutomationAccount { id: string | null; name: string; key: string }
+export const isActiveAutomationRun = (run: Pick<AutomationRun, 'status'>) => !['completed', 'cancelled'].includes(run.status)
+export const isProductionQueueRun = (run: Pick<AutomationRun, 'status'>) => ['running', 'paused', 'waiting_user', 'queued'].includes(run.status)
+export const occupiesProductionSlot = (run: Pick<AutomationRun, 'status'>) => ['running', 'paused', 'waiting_user'].includes(run.status)
+export const isAwaitingPublishRun = (run: Pick<AutomationRun, 'status'>) => run.status === 'awaiting_publish'
 export const automationRuns = ref<AutomationRun[]>([])
 export const automationError = ref('')
 export const automationConsent = ref(false)

@@ -1,5 +1,13 @@
 # 书引 AI 数据库设计文档
 
+## 生产队列与最终发布解耦（2026-12-26，v33）
+
+`0033_decouple_automation_publish.sql` 重建唯一索引 `automation_single_active`，仅约束 `status IN ('running','paused','waiting_user')`；`awaiting_publish` 不再占用单活动生产槽，可与后续 `running` / `paused` / `waiting_user` 制作任务共存。无表结构或列增删。
+
+- `automation_runs.input_json.selection.publishDelivery`（`pool` / `upload`，缺省 `upload`）与 `automation_runs.input_json.account`（改为可空）沿用原冻结 JSON。
+- `app_settings.automation_presets` 的 `PresetSettings` 增加可选 `publishDelivery`（缺省 `pool`）。
+- `publish_tasks.douyin_collection` 在无账号但指定合集时写入 `accountName: ""`，避免反序列化失败；`list_publish_queue` 与 `load` 分别派生 `chapterTitle` 与 `contentCheckWarnings`，不另存冗余列。详见[自动制作队列](AUTOMATION-QUEUE.md)。
+
 ## 典藏蓝金封面（2026-12-19）
 
 封面配置 JSON 增加可选 bookLabel、footer、layoutVersion，个人样式排除书名。自动设置增加 coverFooter，任务冻结 coverLayoutVersion，蓝金图片任务保存 layout。文案结果由已有 prompt_version 识别蓝金版本。复用现有表，数据库仍为 v32。详见[版式设计与实施验证](COVER-BLUE-GOLD-DESIGN.md)。

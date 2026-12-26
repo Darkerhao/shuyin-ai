@@ -451,7 +451,7 @@ describe('automatic workflow setup', () => {
     await flushPromises()
     expect(wrapper.get('#automation-image').text()).toContain('图片')
     expect(wrapper.text()).toContain('三尺寸封面和视频')
-    expect(wrapper.text()).toContain('本次发布账号与合集')
+    expect(wrapper.text()).toContain('本次发布账号（选填）与合集')
     expect(wrapper.get('#automation-publish-mode').text()).toContain('定时发布')
     expect(wrapper.findComponent(DateTimePicker).exists()).toBe(true)
     const start = wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!
@@ -519,12 +519,13 @@ describe('automatic workflow setup', () => {
     wrapper.unmount()
   })
 
-  it('requires explicit consent and the confirmed visible account before starting', async () => {
+  it('requires explicit consent and the confirmed visible account before starting in upload mode', async () => {
     const account = { id: null, name: '本次账号', key: 'identity' }
     vi.mocked(invoke).mockImplementation(async command => ['prepare_automation_account', 'confirm_automation_account'].includes(command) ? account : command === 'automation_snapshot' ? [run()] : run())
     const saveSource = vi.fn().mockResolvedValue({ projectId: 'book1', source: { kind: 'asset', assetId: 'source1' } })
     const wrapper = mount(AutomationSetup, { props: { saveSource } })
     await flushPromises()
+    await chooseSelect(wrapper, '#automation-publish-delivery', '制作后自动上传抖音')
     const button = (label: string) => wrapper.findAll('button').find(button => button.text() === label)!
     expect(button('自动制作并准备发布').attributes('disabled')).toBeDefined()
     await button('打开抖音并读取账号').trigger('click'); await flushPromises()
@@ -535,7 +536,7 @@ describe('automatic workflow setup', () => {
     expect(button('自动制作并准备发布').attributes('disabled')).toBeUndefined()
     await button('自动制作并准备发布').trigger('click'); await flushPromises()
     expect(saveSource).toHaveBeenCalledTimes(1)
-    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ projectId: 'book1', source: { kind: 'asset', assetId: 'source1' }, textProviderId: 'text1', imageProviderId: 'image1', format: 'deep_dive', collectionName: null }) })
+    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ projectId: 'book1', source: { kind: 'asset', assetId: 'source1' }, textProviderId: 'text1', imageProviderId: 'image1', format: 'deep_dive', collectionName: null, publishDelivery: 'upload' }) })
     expect(wrapper.emitted('busy')?.at(-1)).toEqual([false])
     wrapper.unmount()
   })
@@ -582,6 +583,7 @@ describe('automatic workflow setup', () => {
     automationConsent.value = true
     automationAccount.value = { id: null, name: '原账号', key: 'old' }
     const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } }); await flushPromises()
+    await chooseSelect(wrapper, '#automation-publish-delivery', '制作后自动上传抖音')
     wrapper.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     await wrapper.get('#automation-collection-name').setValue('本次合集')
     vi.mocked(invoke).mockRejectedValue('请先登录')
@@ -606,6 +608,7 @@ describe('automatic workflow setup', () => {
     })
     const saveSource = vi.fn().mockResolvedValue({ projectId: 'book1', source: { kind: 'asset', assetId: 'source1' } })
     const wrapper = mount(AutomationSetup, { props: { saveSource } }); await flushPromises()
+    await chooseSelect(wrapper, '#automation-publish-delivery', '制作后自动上传抖音')
     const button = (label: string) => wrapper.findAll('button').find(button => button.text() === label)!
     wrapper.findAllComponents({ name: 'UiSelect' }).find(component => component.find('#automation-collection').exists())!.vm.$emit('update:modelValue', 'named'); await flushPromises()
     await wrapper.get('#automation-collection-name').setValue('本次合集')
@@ -675,4 +678,56 @@ it('allows a different chapter to queue with its own settings and keeps the queu
   expect(wrapper.get('#automation-video-mode').attributes('disabled')).toBeDefined();
   expect(wrapper.find('#automation-publish-mode').exists()).toBe(false);
   wrapper.unmount();
+});
+
+it('defaults to pool delivery without requiring Douyin account confirmation and ignores awaiting_publish runs when queueing', async () => {
+  automationConsent.value = true
+  automationAccount.value = null
+  const awaiting = run({ id: 'awaiting-1', projectId: 'other-book', status: 'awaiting_publish', stage: 'publishing', publishTaskId: 'pub1' })
+  automationRuns.value = [awaiting]
+  const source = { projectId: 'book1', source: { kind: 'chapter' as const, chapterId: 'chapter-fresh' } }
+  const saveSource = vi.fn().mockResolvedValue(source)
+  vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [awaiting] : run())
+  const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', chapterId: 'chapter-fresh', saveSource } })
+  await flushPromises()
+  expect(wrapper.get('#automation-publish-delivery').text()).toContain('放入待发布池')
+  expect(wrapper.text()).toContain('未绑定账号 · 制作完成后放入待发布池')
+  const start = wrapper.findAll('button').find(item => item.text() === '自动制作并准备发布')!
+  expect(start.attributes('disabled')).toBeUndefined()
+  await start.trigger('click'); await flushPromises()
+  expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ ...source, publishDelivery: 'pool', bindAccount: false, scheduleFromRunId: null }) })
+  // If user opens Douyin and cancels binding in pool mode, starting remains allowed.
+  vi.mocked(invoke).mockImplementationOnce(async () => ({ id: null, name: '未确认昵称', key: 'k' }))
+  await wrapper.findAll('button').find(item => item.text() === '打开抖音并读取账号')!.trigger('click')
+  await flushPromises()
+  expect(start.attributes('disabled')).toBeDefined()
+  await wrapper.findAll('button').find(item => item.text() === '暂不绑定账号')!.trigger('click')
+  await flushPromises()
+  expect(start.attributes('disabled')).toBeUndefined()
+  // Confirming an account explicitly sends bindAccount: true in pool mode.
+  const confirmed = { id: 'acc1', name: '绑定账号', key: 'k1' }
+  vi.mocked(invoke).mockImplementationOnce(async () => confirmed).mockImplementationOnce(async () => confirmed).mockImplementationOnce(async () => run())
+  await wrapper.findAll('button').find(item => item.text() === '打开抖音并读取账号')!.trigger('click')
+  await flushPromises()
+  await wrapper.findAll('button').find(item => item.text() === '确认使用此账号')!.trigger('click')
+  await flushPromises()
+  await start.trigger('click'); await flushPromises()
+  expect(invoke).toHaveBeenLastCalledWith('automation_snapshot')
+  expect(vi.mocked(invoke).mock.calls.filter(c => c[0] === 'start_automation').at(-1)?.[1]).toEqual({ input: expect.objectContaining({ publishDelivery: 'pool', bindAccount: true }) })
+  // Queueing an upload task behind an unbound pool run keeps account reading enabled (P2-02).
+  automationAccount.value = null
+  const unboundPool = run({ id: 'pool-1', projectId: 'other-book', chapterId: 'ch-1', status: 'running', stage: 'audio' })
+  unboundPool.input.account = null
+  unboundPool.input.selection.publishDelivery = 'pool'
+  automationRuns.value = [unboundPool]
+  await flushPromises()
+  await chooseSelect(wrapper, '#automation-publish-delivery', '制作后自动上传抖音')
+  expect(wrapper.findAll('button').find(item => item.text() === '打开抖音并读取账号')!.attributes('disabled')).toBeUndefined()
+  // Frozen legacy run without publishDelivery displays upload mode and locks the selector.
+  const legacy = run({ status: 'paused', chapterId: 'chapter-fresh' })
+  automationRuns.value = [legacy]
+  await flushPromises()
+  expect(wrapper.get('#automation-publish-delivery').text()).toContain('制作后自动上传抖音')
+  expect(wrapper.get('#automation-publish-delivery').attributes('disabled')).toBeDefined()
+  wrapper.unmount()
 });

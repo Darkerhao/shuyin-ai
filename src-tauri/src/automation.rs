@@ -70,11 +70,36 @@ pub async fn start_automation(
     app.state::<AudioAutomation>().require_available()?;
     let database = app.state::<Database>();
     // Queueing must not inspect or navigate the upload page owned by the current run.
-    let account = if let Some(current) = database.active_automation_runs()?.first() {
-        current.input.account.clone()
+    let existing_account = database
+        .active_automation_runs()?
+        .into_iter()
+        .find_map(|run| run.input.account);
+    let account = if input.publish_delivery == "pool" {
+        if let Some(account) = existing_account {
+            Some(account)
+        } else if input.bind_account == Some(true) {
+            Some(
+                douyin::flow::require_automation_account(
+                    &app,
+                    &window,
+                    &app.state::<DouyinPublisher>(),
+                )
+                .await?,
+            )
+        } else {
+            None
+        }
+    } else if let Some(account) = existing_account {
+        Some(account)
     } else {
-        douyin::flow::require_automation_account(&app, &window, &app.state::<DouyinPublisher>())
-            .await?
+        Some(
+            douyin::flow::require_automation_account(
+                &app,
+                &window,
+                &app.state::<DouyinPublisher>(),
+            )
+            .await?,
+        )
     };
     for id in [&input.text_provider_id, &input.image_provider_id] {
         ai_commands::provider_key(
@@ -681,56 +706,44 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                 }
                 return Ok(());
             }
-            let id = match &run.publish_task_id {
-                Some(id) => id.clone(),
-                None => {
-                    let job =
-                        database.video_job(run.video_job_id.as_deref().ok_or("缺少视频任务。")?)?;
-                    let version = database.automation_publish_writing(run)?;
-                    let WritingContent::Publishing {
-                        title,
-                        description,
-                        tags,
-                        ..
-                    } = version.content
-                    else {
-                        return Err("文案类型无效。".into());
-                    };
-                    let task = database.save_bound_publish_task(
-                        None,
-                        PublishInput {
-                            platform: "douyin".into(),
-                            visibility: "public".into(),
-                            chapter_id: run.chapter_id.clone(),
-                            project_id: run.project_id.clone(),
-                            writing_version_id: Some(version.id),
-                            title,
-                            description,
-                            tags,
-                            audio_asset_id: job.audio_asset_id,
-                            video_asset_id: job.video_asset_id,
-                            landscape_cover_id: run.landscape_cover_id.clone(),
-                            portrait_cover_id: run.portrait_cover_id.clone(),
-                            title_confirmed: false,
-                            covers_confirmed: false,
-                            allow_download: run.input.selection.allow_download,
-                            scheduled_at: database.automation_schedule(run)?,
-                            kuaishou_collection: None,
-                        },
-                        Some(&run.binding(Slot::Publish)),
-                    )?;
-                    task.id
-                }
-            };
+            let id = ensure_bound_publish_task(&database, run)?;
+            if let Some(directory) = database.ensure_ready_publish_package(&id)? {
+                crate::completion::notify(
+                    app,
+                    &directory,
+                    crate::completion::Completion::PublishPackage,
+                );
+            }
+            if run.input.selection.publish_delivery == "pool" {
+                database.complete_automation_production(run)?;
+                return Ok(());
+            }
+            let busy_message = "抖音发布窗口正被其他任务占用，本条任务包已就绪并留在待发布池；请稍后前往发布详情手动启动上传。";
+            if douyin::flow::is_window_busy_for_other_task(&app.state::<DouyinPublisher>(), &id)? {
+                database.set_automation_status(run, "awaiting_publish", busy_message)?;
+                return Ok(());
+            }
             let window = app.get_webview_window("main").ok_or("工作台窗口已关闭。")?;
-            let session = douyin::flow::start_douyin_task(
+            let session = match douyin::flow::start_douyin_task(
                 app.clone(),
                 window,
                 database.clone(),
                 app.state::<DouyinPublisher>(),
                 id.clone(),
             )
-            .await?;
+            .await
+            {
+                Ok(session) => session,
+                Err(message)
+                    if !database.automation_run(&run.id)?.publish_started
+                        && (message.contains("另一个任务正在执行")
+                            || message.contains("另一个任务仍绑定官方页面")) =>
+                {
+                    database.set_automation_status(run, "awaiting_publish", busy_message)?;
+                    return Ok(());
+                }
+                Err(message) => return Err(message),
+            };
             if session.status == "review" {
                 let (allow_download, scheduled) = database
                     .publish_snapshot_unchecked_schedule(&id)
@@ -758,6 +771,47 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
         _ => return Err("未知自动流程阶段。".into()),
     }
     Ok(())
+}
+
+fn ensure_bound_publish_task(database: &Database, run: &AutomationRun) -> Result<String, String> {
+    if let Some(id) = &run.publish_task_id {
+        return Ok(id.clone());
+    }
+    let job = database.video_job(run.video_job_id.as_deref().ok_or("缺少视频任务。")?)?;
+    let version = database.automation_publish_writing(run)?;
+    let WritingContent::Publishing {
+        title,
+        description,
+        tags,
+        ..
+    } = version.content
+    else {
+        return Err("文案类型无效。".into());
+    };
+    let task = database.save_bound_publish_task(
+        None,
+        PublishInput {
+            platform: "douyin".into(),
+            visibility: "public".into(),
+            chapter_id: run.chapter_id.clone(),
+            project_id: run.project_id.clone(),
+            writing_version_id: Some(version.id),
+            title,
+            description,
+            tags,
+            audio_asset_id: job.audio_asset_id,
+            video_asset_id: job.video_asset_id,
+            landscape_cover_id: run.landscape_cover_id.clone(),
+            portrait_cover_id: run.portrait_cover_id.clone(),
+            title_confirmed: false,
+            covers_confirmed: false,
+            allow_download: run.input.selection.allow_download,
+            scheduled_at: database.automation_schedule(run)?,
+            kuaishou_collection: None,
+        },
+        Some(&run.binding(Slot::Publish)),
+    )?;
+    Ok(task.id)
 }
 
 fn awaiting_publish_summary(allow_download: bool, scheduled: bool) -> String {

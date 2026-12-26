@@ -19,6 +19,12 @@ pub struct PresetSettings {
     pub collection_name: Option<String>,
     #[serde(default)]
     pub allow_download: bool,
+    #[serde(default = "default_preset_publish_delivery")]
+    pub publish_delivery: String,
+}
+
+fn default_preset_publish_delivery() -> String {
+    "pool".into()
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -71,6 +77,9 @@ impl AutomationPresets {
             }
             if let Some(name) = &mut settings.collection_name {
                 *name = publishing::normalize_collection_name(name)?;
+            }
+            if !matches!(settings.publish_delivery.as_str(), "pool" | "upload") {
+                return Err("发布交付方式无效。".into());
             }
         }
         if self.default_id.as_ref().is_some_and(|id| !ids.contains(id)) {
@@ -193,11 +202,13 @@ mod tests {
         let path = directory.path().join("presets.sqlite3");
         let database = Database::open(path.clone());
         assert!(database.automation_presets().unwrap().items.is_empty());
+        assert_eq!(sample().items[0].settings.publish_delivery, "pool");
         let mut presets = sample();
         let mut second = presets.items[0].clone();
         second.id = "two".into();
         second.name = "动画".into();
         second.settings.video_mode = "animation".into();
+        second.settings.publish_delivery = "upload".into();
         presets.items.push(second);
         presets.default_id = Some("two".into());
         database.save_automation_presets(presets).unwrap();
@@ -206,7 +217,9 @@ mod tests {
         let mut saved = database.automation_presets().unwrap();
         assert_eq!(saved.default_id.as_deref(), Some("two"));
         assert_eq!(saved.items[0].name, "黑金图文");
+        assert_eq!(saved.items[0].settings.publish_delivery, "pool");
         assert_eq!(saved.items[1].settings.video_mode, "animation");
+        assert_eq!(saved.items[1].settings.publish_delivery, "upload");
         saved.items[0].settings.music_volume = 0.3;
         database.save_automation_presets(saved.clone()).unwrap();
         assert_eq!(
@@ -250,6 +263,9 @@ mod tests {
         invalid.push(value);
         let mut value = sample();
         value.items[0].settings.video_mode = "missing".into();
+        invalid.push(value);
+        let mut value = sample();
+        value.items[0].settings.publish_delivery = "auto_click".into();
         invalid.push(value);
         for value in invalid {
             assert!(database.save_automation_presets(value).is_err());

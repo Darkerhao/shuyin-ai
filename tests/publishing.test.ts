@@ -43,6 +43,25 @@ it('opens Kuaishou with independent visibility and manual publication guidance',
   expect(api.recordPublishSuccess).not.toHaveBeenCalled()
 })
 
+it('shows audio content check warnings on the selected task', async () => {
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, contentCheckWarnings: ['01:20 处引用待试听确认'] }])
+  const { wrapper } = await render()
+  expect(wrapper.get('[aria-label="音频内容提醒"]').text()).toContain('01:20 处引用待试听确认')
+})
+
+it('shows saved Douyin collection intent before starting assisted upload', async () => {
+  vi.mocked(api.listPublishTasks).mockResolvedValue([
+    { ...task, id: 'named', douyinCollection: { accountId: null, accountName: '', id: null, name: '三国精讲' } },
+  ])
+  const { wrapper } = await render()
+  expect(wrapper.text()).toContain('目标合集：三国精讲')
+  vi.mocked(api.listPublishTasks).mockResolvedValue([
+    { ...task, id: 'none', douyinCollection: { accountId: null, accountName: '', id: null, name: null } },
+  ])
+  const second = await render()
+  expect(second.wrapper.text()).toContain('目标合集：明确不加入合集')
+})
+
 it('uploads only after verifying the Kuaishou account and supports a video frame without audio or cover files', async () => {
   const account = { name: '创作者', id: 'ks-test' }
   vi.mocked(api.openKuaishouWindow).mockResolvedValueOnce(null).mockResolvedValue(account)

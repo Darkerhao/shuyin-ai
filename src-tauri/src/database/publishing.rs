@@ -162,6 +162,8 @@ pub struct PublishTask {
     pub checklist: Vec<CheckItem>,
     pub record: Option<PublishRecord>,
     pub douyin_collection: Option<CollectionChoice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub content_check_warnings: Vec<String>,
 }
 
 /// Online classification is independent of the immutable media package.
@@ -178,6 +180,8 @@ pub struct CollectionChoice {
 #[serde(rename_all = "camelCase")]
 pub struct PublishQueueItem {
     pub project_title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chapter_title: Option<String>,
     #[serde(flatten)]
     pub task: PublishTask,
 }
@@ -300,8 +304,24 @@ fn cover_in_scope(
 
 fn load(c: &Connection, id: &str) -> Result<PublishTask, String> {
     let mut task = c.query_row("SELECT id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,task_directory,created_at,updated_at,writing_version_id,allow_download,scheduled_at,chapter_id,platform,visibility,kuaishou_collection FROM publish_tasks WHERE id=?1", [id], |r| Ok(PublishTask {
-        id: r.get(0)?, input: PublishInput { chapter_id:r.get(18)?, platform:r.get(19)?, visibility:r.get(20)?, project_id:r.get(1)?, title:r.get(2)?, description:r.get(3)?, tags:r.get(4)?, video_asset_id:r.get(5)?, audio_asset_id:r.get(6)?, landscape_cover_id:r.get(7)?, portrait_cover_id:r.get(8)?, title_confirmed:r.get(9)?, covers_confirmed:r.get(10)?, writing_version_id:r.get(15)?, allow_download:r.get(16)?, scheduled_at:r.get(17)?, kuaishou_collection:r.get(21)? }, status:r.get(11)?, task_directory:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, checklist:Vec::new(), record:None, douyin_collection:None
+        id: r.get(0)?, input: PublishInput { chapter_id:r.get(18)?, platform:r.get(19)?, visibility:r.get(20)?, project_id:r.get(1)?, title:r.get(2)?, description:r.get(3)?, tags:r.get(4)?, video_asset_id:r.get(5)?, audio_asset_id:r.get(6)?, landscape_cover_id:r.get(7)?, portrait_cover_id:r.get(8)?, title_confirmed:r.get(9)?, covers_confirmed:r.get(10)?, writing_version_id:r.get(15)?, allow_download:r.get(16)?, scheduled_at:r.get(17)?, kuaishou_collection:r.get(21)? }, status:r.get(11)?, task_directory:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, checklist:Vec::new(), record:None, douyin_collection:None, content_check_warnings:Vec::new()
     })).optional().map_err(|e| e.to_string())?.ok_or("发布任务不存在。")?;
+    let warnings_json: Option<String> = c
+        .query_row(
+            "SELECT json_extract(t.preview_json,'$.warnings')
+             FROM automation_runs r
+             JOIN ai_tasks t ON t.id=r.content_check_task_id AND t.status='succeeded'
+             WHERE r.publish_task_id=?1
+             ORDER BY r.rowid DESC LIMIT 1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .flatten();
+    if let Some(json) = warnings_json {
+        task.content_check_warnings = serde_json::from_str(&json).unwrap_or_default();
+    }
     task.douyin_collection = c
         .query_row(
             "SELECT douyin_collection FROM publish_tasks WHERE id=?1",
@@ -752,9 +772,9 @@ impl Database {
 
     pub fn list_publish_queue(&self) -> Result<Vec<PublishQueueItem>, String> {
         self.with_connection(|c| {
-            let mut statement = c.prepare("SELECT t.id,p.title FROM publish_tasks t JOIN book_projects p ON p.id=t.project_id ORDER BY t.created_at,t.id").map_err(|e|e.to_string())?;
-            let rows = statement.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())?;
-            rows.into_iter().map(|(id, project_title)| Ok(PublishQueueItem { project_title, task: checked(c,&id)? })).collect()
+            let mut statement = c.prepare("SELECT t.id,p.title,ch.title FROM publish_tasks t JOIN book_projects p ON p.id=t.project_id LEFT JOIN book_chapters ch ON ch.id=t.chapter_id AND ch.project_id=t.project_id ORDER BY t.created_at,t.id").map_err(|e|e.to_string())?;
+            let rows = statement.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?))).map_err(|e|e.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())?;
+            rows.into_iter().map(|(id, project_title, chapter_title)| Ok(PublishQueueItem { project_title, chapter_title, task: checked(c,&id)? })).collect()
         })
     }
 
@@ -943,13 +963,22 @@ impl Database {
             if let Some(binding) = binding {
                 super::automation::bind(&tx,binding,&input.project_id,&id)?;
                 tx.execute("UPDATE automation_runs SET publish_input_json=?1 WHERE id=?2",params![serde_json::to_string(&input).map_err(|e|e.to_string())?,binding.id]).map_err(|e|e.to_string())?;
-                tx.execute("UPDATE publish_tasks SET douyin_collection=(SELECT json_object('accountId',json_extract(input_json,'$.account.id'),'accountName',json_extract(input_json,'$.account.name'),'id',NULL,'name',json_extract(input_json,'$.selection.collectionName')) FROM automation_runs WHERE id=?1) WHERE id=?2",params![binding.id,id]).map_err(|e|e.to_string())?;
+                tx.execute("UPDATE publish_tasks SET douyin_collection=(SELECT json_object('accountId',json_extract(input_json,'$.account.id'),'accountName',COALESCE(json_extract(input_json,'$.account.name'),''),'id',NULL,'name',json_extract(input_json,'$.selection.collectionName')) FROM automation_runs WHERE id=?1) WHERE id=?2",params![binding.id,id]).map_err(|e|e.to_string())?;
             } else {
                 tx.execute("DELETE FROM editor_drafts WHERE kind='publishing' AND owner_id=?1", [&draft_owner]).map_err(|e| e.to_string())?;
             }
             tx.commit().map_err(|e|e.to_string())?;
             checked(c,&id)
         })
+    }
+
+    pub fn ensure_ready_publish_package(&self, id: &str) -> Result<Option<String>, String> {
+        let renewed = self.renew_automatic_schedule(id)?;
+        if !renewed && self.publish_snapshot(id).is_ok() {
+            return Ok(None);
+        }
+        let task = self.prepare_publish_task(id)?;
+        Ok(task.task_directory)
     }
 
     pub fn prepare_publish_task(&self, id: &str) -> Result<PublishTask, String> {

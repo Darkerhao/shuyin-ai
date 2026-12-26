@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { isDesktop, listMusicAssets } from '../services/projects'
 import { listProviders } from '../services/ai'
 import { douyinCollectionOptions, saveDouyinCollectionOptions } from '../services/publishing'
-import { automationRuns, automationConsent, automationAccount, startAutomation, refreshAutomation, prepareAccount, confirmAccount, type AutomationAccount } from '../services/automation'
+import { automationRuns, automationConsent, automationAccount, isActiveAutomationRun, isProductionQueueRun, startAutomation, refreshAutomation, prepareAccount, confirmAccount, type AutomationAccount } from '../services/automation'
 import type { ModelProvider } from '../types/ai'
 import type { AudioSourceInput } from '../types/audio'
 import BlueGoldPreview from './BlueGoldPreview.vue'
@@ -65,9 +65,11 @@ watch(coverTextMode, mode => {
 }, { flush: 'sync' })
 const selectedCoverTemplate = computed(() => activeRun.value ? activeRun.value.input.selection.coverTemplateId ?? 'ai' : coverTemplateId.value)
 const account = ref<AutomationAccount | null>(automationAccount.value ? { ...automationAccount.value } : null)
-const accountReady = computed(() => !!queueAccount.value || !!account.value && !!automationAccount.value
+const publishDelivery = ref<'pool' | 'upload'>('pool')
+const accountConfirmed = computed(() => !!queueAccount.value || !!account.value && !!automationAccount.value
   && account.value.id === automationAccount.value.id && account.value.key === automationAccount.value.key
   && account.value.name === automationAccount.value.name)
+const accountReady = computed(() => selectedPublishDelivery.value === 'pool' ? (!account.value || accountConfirmed.value) : accountConfirmed.value)
 const collectionName = ref<string | null>(null)
 const collectionOptions = ref<string[]>([])
 const collectionOptionsReady = ref(false)
@@ -99,6 +101,7 @@ const presetSettings = computed<AutomationPresetSettings>(() => ({
   videoSubtitle: { ...videoSubtitle.value }, musicVolume: backgroundMusic.value?.volume ?? musicVolume.value,
   collectionName: collectionName.value?.trim() ?? null,
   allowDownload: allowDownload.value,
+  publishDelivery: publishDelivery.value,
 }))
 function applyPreset(settings: AutomationPresetSettings) {
   if (active.value) return
@@ -112,17 +115,20 @@ function applyPreset(settings: AutomationPresetSettings) {
   videoSubtitle.value = { ...settings.videoSubtitle }; collectionName.value = settings.collectionName
   musicVolume.value = settings.musicVolume
   allowDownload.value = settings.allowDownload ?? false
+  publishDelivery.value = settings.publishDelivery ?? 'pool'
   if (backgroundMusic.value) backgroundMusic.value = { ...backgroundMusic.value, volume: settings.musicVolume }
 }
 function updateMusic(value: BackgroundMusic | null) {
   if (value) musicVolume.value = value.volume
   backgroundMusic.value = value
 }
-const unfinishedRuns = computed(() => automationRuns.value.filter(run => !['completed', 'cancelled'].includes(run.status)))
-const queueAccount = computed(() => unfinishedRuns.value[0]?.input.account ?? null)
+const unfinishedRuns = computed(() => automationRuns.value.filter(isActiveAutomationRun))
+const productionRuns = computed(() => unfinishedRuns.value.filter(isProductionQueueRun))
+const queueAccount = computed(() => unfinishedRuns.value.find(run => run.input.account)?.input.account ?? null)
 const activeRun = computed(() => unfinishedRuns.value.find(run => run.projectId === props.projectId && (run.chapterId ?? null) === (props.chapterId ?? null)))
-const willQueue = computed(() => unfinishedRuns.value.length > 0 && !activeRun.value)
+const willQueue = computed(() => productionRuns.value.length > 0 && !activeRun.value)
 const active = computed(() => !!activeRun.value)
+const selectedPublishDelivery = computed<'pool' | 'upload'>(() => activeRun.value ? activeRun.value.input.selection.publishDelivery ?? 'upload' : publishDelivery.value)
 const selectedMusic = computed(() => activeRun.value ? activeRun.value.input.selection.backgroundMusic ?? null : backgroundMusic.value)
 watch(() => [props.projectId, props.chapterId], () => { backgroundMusic.value = null; musicAssets.value = []; void refreshMusicAssets() }, { immediate: true })
 const selectedVideoMode = computed(() => activeRun.value?.input.selection.videoMode ?? (active.value ? 'animation' : videoMode.value))
@@ -148,6 +154,7 @@ watch([activeRun, queueAccount], ([current, queuedAccount]) => {
   account.value = current.input.account ? { ...current.input.account } : null
   collectionName.value = current.input.selection.collectionName ?? null
   allowDownload.value = current.input.selection.allowDownload ?? false
+  publishDelivery.value = current.input.selection.publishDelivery ?? 'upload'
   publishMode.value = current.input.selection.publishMode ?? 'scheduled'
   scheduledAt.value = current.input.selection.scheduledAt ?? ''
 }, { immediate: true })
@@ -181,6 +188,10 @@ async function readAccount() {
   catch (cause) { error.value = String(cause) }
   finally { busy.value = false }
 }
+function clearAccount() {
+  account.value = null
+  automationAccount.value = null
+}
 async function acceptAccount() {
   if (!account.value?.name.trim() || busy.value || active.value) return
   busy.value = true; error.value = ''
@@ -193,7 +204,7 @@ async function start() {
   busy.value = true; error.value = ''
   try {
     const source = await props.saveSource()
-    await startAutomation({ ...source, ...(backgroundMusic.value ? { backgroundMusic: { ...backgroundMusic.value } } : {}), textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), ...coverSettings.value, collectionName: collectionName.value?.trim() ?? null, allowDownload: allowDownload.value, publishMode: publishMode.value, scheduledAt: publishMode.value === 'scheduled' ? scheduledAt.value : null, scheduleFromRunId: willQueue.value ? unfinishedRuns.value.at(-1)?.id ?? null : null })
+    await startAutomation({ ...source, ...(backgroundMusic.value ? { backgroundMusic: { ...backgroundMusic.value } } : {}), textProviderId: textProvider.value, imageProviderId: imageProvider.value, format: 'deep_dive', requestKey: requestKey.value, theme: theme.value, videoMode: videoMode.value, ...(videoMode.value === 'static' ? { videoSubtitle: { ...videoSubtitle.value } } : {}), ...coverSettings.value, collectionName: collectionName.value?.trim() ?? null, allowDownload: allowDownload.value, publishMode: publishMode.value, scheduledAt: publishMode.value === 'scheduled' ? scheduledAt.value : null, scheduleFromRunId: willQueue.value ? productionRuns.value.at(-1)?.id ?? null : null, publishDelivery: publishDelivery.value, bindAccount: accountConfirmed.value })
     requestKey.value = globalThis.crypto.randomUUID()
     await refreshAutomation()
   } catch (cause) { error.value = String(cause) }
@@ -522,27 +533,64 @@ async function start() {
       <span class="rounded-full border border-border bg-input-surface px-2.5 py-1">默认北京时间 01:11 定时 · 不允许保存视频</span>
     </div>
     <div class="grid min-w-0 gap-4 rounded-lg border border-border bg-background/40 p-4">
+      <div class="grid gap-2">
+        <label
+          for="automation-publish-delivery"
+          class="m-0"
+        >完成后交付方式</label>
+        <Select
+          :model-value="selectedPublishDelivery"
+          :disabled="busy || presetBusy || active"
+          @update:model-value="publishDelivery = $event as 'pool' | 'upload'"
+        >
+          <SelectTrigger
+            id="automation-publish-delivery"
+            aria-describedby="automation-publish-delivery-hint"
+          >
+            <SelectValue>{{ selectedPublishDelivery === 'pool' ? '放入待发布池（队列连续制作）' : '制作后自动上传抖音' }}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="pool">
+              放入待发布池（队列连续制作）
+            </SelectItem>
+            <SelectItem value="upload">
+              制作后自动上传抖音
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <p
+          id="automation-publish-delivery-hint"
+          class="text-xs text-muted-foreground"
+        >
+          {{ selectedPublishDelivery === 'pool' ? '渲染完成后自动导出完整发布任务包放入「发布任务 · 待发布」，并立即开始队列下一项；无需提前打开抖音窗口，也支持提前确认账号以自动沿用。' : '渲染完成后自动打开抖音窗口上传并填写，等待你检查并发布；停在等待发布时仍不阻塞后续制作队列。' }}
+        </p>
+      </div>
       <div>
         <h3 class="text-sm font-semibold">
-          本次发布账号与合集
+          {{ selectedPublishDelivery === 'pool' ? '本次发布账号（选填）与合集' : '本次发布账号与合集' }}
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
-          在这里确认一次；开启下方自动沿用后，重开窗口或重新登录仍会核对账号并自动继续。账号变化或合集无法匹配时会暂停。
+          {{ selectedPublishDelivery === 'pool' ? '可不打开抖音窗口直接开始连续制作；如提前确认账号，后续进入发布详情辅助上传时会自动沿用。' : '在这里确认一次；开启下方自动沿用后，重开窗口或重新登录仍会核对账号并自动继续。账号变化或合集无法匹配时会暂停。' }}
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <Button
           variant="outline"
-          :disabled="busy || presetBusy || active || willQueue || !isDesktop()"
+          :disabled="busy || presetBusy || active || !!queueAccount || !isDesktop()"
           @click="readAccount"
         >
           打开抖音并读取账号
         </Button>
         <span
-          v-if="accountReady || active"
+          v-if="accountConfirmed || active"
           role="status"
           class="text-sm text-primary"
         >{{ active ? '已保存本次任务的账号与合集' : '账号已确认，后续步骤自动沿用' }}</span>
+        <span
+          v-else-if="selectedPublishDelivery === 'pool' && !account"
+          role="status"
+          class="text-sm text-muted-foreground"
+        >未绑定账号 · 制作完成后放入待发布池</span>
       </div>
       <div
         v-if="account"
@@ -559,15 +607,23 @@ async function start() {
             class="min-w-0 flex-1 basis-48"
             placeholder="核对官方窗口后填写昵称"
             maxlength="200"
-            :disabled="busy || presetBusy || active || accountReady"
+            :disabled="busy || presetBusy || active || accountConfirmed"
           />
           <Button
-            v-if="!accountReady && !active"
+            v-if="!accountConfirmed && !active"
             variant="outline"
             :disabled="busy || !account.name.trim()"
             @click="acceptAccount"
           >
             确认使用此账号
+          </Button>
+          <Button
+            v-if="selectedPublishDelivery === 'pool' && !accountConfirmed && !active"
+            variant="ghost"
+            :disabled="busy"
+            @click="clearAccount"
+          >
+            暂不绑定账号
           </Button>
         </div>
       </div>
@@ -717,7 +773,7 @@ async function start() {
           :disabled="busy || presetBusy || active"
           aria-label="允许自动制作和上传"
         />
-        <span>我已确认账号与合集，允许自动生成创作方案、音频、三尺寸{{ coverImageLabel }}和视频并准备抖音上传，最终发布由我完成。</span>
+        <span>{{ selectedPublishDelivery === 'pool' ? `允许自动生成创作方案、音频、三尺寸${coverImageLabel}、视频及待发布任务包，并放入「发布任务 · 待发布」后继续队列，最终发布由我完成。` : `我已确认账号与合集，允许自动生成创作方案、音频、三尺寸${coverImageLabel}和视频并准备抖音上传，最终发布由我完成。` }}</span>
       </label>
       <p
         v-if="activeRun?.input.selection.detailedInk"
@@ -746,7 +802,7 @@ async function start() {
       role="status"
       class="text-sm text-muted-foreground"
     >
-      加入后按顺序执行，沿用队列账号。前面的流程暂停、需要处理或等待最终发布时，后续任务继续等待。
+      {{ selectedPublishDelivery === 'pool' ? '加入后按顺序连续制作；当前制作任务完成并放入待发布池后立即开始下一项，无需等待手动点击发布。' : '加入后按顺序制作；前面的流程暂停或需要处理时继续等待，等待最终发布不会阻塞本任务。' }}
     </p>
     <p
       v-else-if="activeRun?.status === 'queued'"

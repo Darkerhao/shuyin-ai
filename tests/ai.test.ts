@@ -156,6 +156,12 @@ describe('publishing workflow', () => {
     expect(wrapper.text()).not.toContain('目标时长')
     expect(button(wrapper, '生成备选').attributes('disabled')).toBeDefined()
   })
+  it('unlocks manual creation when only an awaiting_publish run exists for the scope', async () => {
+    automationRuns.value = [{ ...automaticRun(), status: 'awaiting_publish', stage: 'publishing' }]
+    vi.mocked(projects.getProject).mockResolvedValue({ ...emptyProject(), audioDurationSource: null, id: 'p1', title: '测试书', workspacePath: '', archivedAt: null, createdAt: '', updatedAt: '' })
+    const { wrapper } = await render()
+    expect(button(wrapper, '生成备选').attributes('disabled')).toBeUndefined()
+  })
   it('opens the exact automatic version and preserves a recovered manual draft', async () => {
     vi.mocked(api.listVersions).mockResolvedValue([generated, initial])
     vi.mocked(drafts.readDraft).mockResolvedValue({ basedOn: generated.id, content: { ...generated.content, title: '手写草稿保留' } })

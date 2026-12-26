@@ -528,7 +528,7 @@ impl Database {
         self.with_connection(|connection| {
             let transaction = connection.transaction().map_err(|e| e.to_string())?;
             let c = &transaction;
-            if binding.is_none() && c.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE project_id=?1 AND json_extract(input_json,'$.workflowVersion')=2 AND status NOT IN ('completed','cancelled'))",[&input.project_id],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())? { return Err("本书正在自动制作，请查看本次创作方案，或停止流程后手动生成。".into()); }
+            if binding.is_none() && c.query_row(&format!("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE project_id=?1 AND json_extract(input_json,'$.workflowVersion')=2 AND status IN {})", super::automation::PRODUCTION_QUEUE_STATUSES),[&input.project_id],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())? { return Err("本书正在自动制作，请查看本次创作方案，或停止流程后手动生成。".into()); }
             super::chapters::require_scope(c,&input.project_id,input.chapter_id.as_deref())?;
             let base = revision_base(c, &input)?;
             if let Some(base) = base {

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { isDesktop } from '../services/projects'
-import { automationRuns, automationError, refreshAutomation, renderAutomationCover, controlAutomation, stages, type AutomationRun } from '../services/automation'
+import { automationRuns, automationError, isActiveAutomationRun, isAwaitingPublishRun, occupiesProductionSlot, refreshAutomation, renderAutomationCover, controlAutomation, stages, type AutomationRun } from '../services/automation'
 import { useWindowCloseGuard } from '../composables/useWindowCloseGuard'
 import { requestConfirmation } from '../composables/useConfirmation'
 import { openDouyinWindow } from '../services/douyin'
@@ -50,18 +50,22 @@ function outputs(run: AutomationRun) {
   return entries.filter(output => output.id).map(output => ({ ...output, to: output.to + (run.chapterId ? `&chapter=${encodeURIComponent(run.chapterId)}` : '') }))
 }
 
-const active = computed(() => automationRuns.value.filter(run => !['completed', 'cancelled'].includes(run.status)))
+const active = computed(() => automationRuns.value.filter(isActiveAutomationRun))
 const queued = computed(() => active.value.filter(run => run.status === 'queued'))
 const queuePosition = (run: AutomationRun) => queued.value.findIndex(item => item.id === run.id) + 1
 const working = computed(() => active.value.some(run => run.status === 'running'))
 const runningStage = computed(() => {
   const run = active.value.find(item => item.status === 'running')
-  return run ? run.stage === 'storyboard' && run.input.selection.videoMode === 'static' ? '准备背景图文画面' : stages[run.stage] ?? run.stage : ''
+  if (!run) return ''
+  if (run.stage === 'storyboard' && run.input.selection.videoMode === 'static') return '准备背景图文画面'
+  if (run.stage === 'publishing' && run.input.selection.publishDelivery === 'pool') return '生成待发布任务包'
+  return stages[run.stage] ?? run.stage
 })
 const busy = ref(false)
 const error = ref('')
-const needsAttention = computed(() => active.value.some(run => ['paused', 'waiting_user', 'awaiting_publish'].includes(run.status) || !!run.error || run.contentCheckWarnings.length > 0) || !!automationError.value || !!error.value)
-const summaryStatus = computed(() => needsAttention.value ? '需要处理' : working.value ? `进行中 · ${runningStage.value}` : queued.value.length ? `${queued.value.length} 项排队中` : '等待发布确认')
+const needsIntervention = computed(() => active.value.some(run => ['paused', 'waiting_user'].includes(run.status) || run.contentCheckWarnings.length > 0) || !!automationError.value || !!error.value)
+const needsAttention = computed(() => needsIntervention.value || active.value.some(isAwaitingPublishRun))
+const summaryStatus = computed(() => needsIntervention.value ? '需要处理' : working.value ? `进行中 · ${runningStage.value}` : queued.value.length ? `${queued.value.length} 项排队中` : '等待发布确认')
 const expanded = ref(false)
 watch(needsAttention, value => { if (value) expanded.value = true }, { immediate: true })
 function audioDuration(run: AutomationRun) {
@@ -152,7 +156,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         ><span
           class="automation-status-dot size-1.5 shrink-0 rounded-full bg-current"
           aria-hidden="true"
-        />{{ run.status === 'queued' ? `排队中 · 第 ${queuePosition(run)} 位` : run.status === 'awaiting_publish' ? '等待最终发布' : `${run.status === 'running' ? '' : run.status === 'paused' ? '已暂停 · ' : '需要处理 · '}${run.stage === 'storyboard' && run.input.selection.videoMode === 'static' ? '准备背景图文画面' : stages[run.stage] ?? run.stage}` }}</span>
+        />{{ run.status === 'queued' ? `排队中 · 第 ${queuePosition(run)} 位` : run.status === 'awaiting_publish' ? '等待最终发布' : `${run.status === 'running' ? '' : run.status === 'paused' ? '已暂停 · ' : '需要处理 · '}${run.stage === 'storyboard' && run.input.selection.videoMode === 'static' ? '准备背景图文画面' : run.stage === 'publishing' && run.input.selection.publishDelivery === 'pool' ? '生成待发布任务包' : stages[run.stage] ?? run.stage}` }}</span>
       </div>
       <ol
         v-if="run.status !== 'queued' && phaseIndex(run) >= 0"
@@ -182,7 +186,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
             :name="phaseState(run, index) === 'done' ? 'check' : phase.icon"
             class="size-3.5"
           /></span>
-          <span>{{ index === 4 && run.input.selection.videoMode === 'static' ? '图文与成片' : phase.label }}<small class="mt-[3px] block text-[11px] text-muted-foreground">{{ phaseLabel(run, index) }}</small></span>
+          <span>{{ index === 4 && run.input.selection.videoMode === 'static' ? '图文与成片' : index === 5 && run.input.selection.publishDelivery === 'pool' ? '放入待发布池' : phase.label }}<small class="mt-[3px] block text-[11px] text-muted-foreground">{{ phaseLabel(run, index) }}</small></span>
         </li>
       </ol>
       <div class="automation-summary mt-3.5 flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-[var(--text-secondary)] [&_p]:m-0">
@@ -201,8 +205,8 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         <p v-if="run.input.selection.coverTextMode !== 'embedded' || run.input.selection.coverTemplateId === 'blueGold'">
           封面排版：{{ run.input.selection.coverTemplateId ? coverTemplates[run.input.selection.coverTemplateId].label : 'AI 推荐排版' }}
         </p>
-        <p v-if="run.input.account">
-          发布账号：{{ run.input.account.name || '启动时已核对的账号' }}
+        <p v-if="run.input.account || run.input.selection.collectionName">
+          发布账号：{{ run.input.account?.name || (run.input.selection.publishDelivery === 'pool' ? '未绑定（待发布时核对）' : '启动时已核对的账号') }}
           · 合集：{{ run.input.selection.collectionName ?? '不加入合集' }}
         </p>
         <p v-if="run.input.textProvider && run.input.imageProvider">
@@ -224,7 +228,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         <AppIcon
           :name="run.status === 'running' ? 'info' : 'pause'"
           class="mt-[3px] size-[15px] shrink-0"
-        />{{ run.error || (run.status === 'queued' ? '设置已保存，等待前面的流程完成或停止后自动开始。请保持应用运行。' : '保持应用运行，可切换页面。完成后请在抖音窗口检查并亲自发布、记录结果，队列才会继续。') }}
+        />{{ run.error || (run.status === 'queued' ? '设置已保存，等待当前制作任务完成后自动开始（不等待人工点击发布）。请保持应用运行。' : run.status === 'awaiting_publish' ? '发布材料已准备好，请在抖音窗口检查并亲自发布、记录结果；后续制作队列不受阻塞。' : run.input.selection.publishDelivery === 'pool' ? '保持应用运行，可切换页面。本条制作完成后会自动生成任务包放入「发布任务 · 待发布」，并立即继续队列下一项。' : '保持应用运行，可切换页面。上传填写完成后进入等待发布，不会阻塞后续制作队列。') }}
       </p>
       <div
         v-if="run.contentCheckWarnings.length"
@@ -282,14 +286,14 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
           暂停后续步骤
         </Button>
         <Button
-          v-else-if="['paused', 'waiting_user'].includes(run.status) && run.input.workflowVersion === 2"
+          v-else-if="occupiesProductionSlot(run) && run.input.workflowVersion === 2"
           :disabled="busy"
           @click="act(run, 'resume')"
         >
           继续流程
         </Button>
         <Button
-          v-if="run.input.workflowVersion === 2 && ['paused', 'waiting_user'].includes(run.status) && ['duration', 'writing', 'content_check', 'landscape_image', 'portrait_image', 'widescreen_image', 'transcript', 'storyboard', 'render'].includes(run.stage)"
+          v-if="run.input.workflowVersion === 2 && occupiesProductionSlot(run) && run.status !== 'running' && ['duration', 'writing', 'content_check', 'landscape_image', 'portrait_image', 'widescreen_image', 'transcript', 'storyboard', 'render'].includes(run.stage)"
           variant="outline"
           :disabled="busy"
           @click="act(run, 'retry')"
@@ -303,6 +307,13 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         >
           显示抖音窗口
         </Button>
+        <RouterLink
+          v-if="run.status === 'awaiting_publish' || queued.length > 0"
+          to="/publishing?status=ready"
+          class="inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground no-underline hover:border-info/40 hover:text-info"
+        >
+          前往待发布池
+        </RouterLink>
         <Button
           variant="ghost"
           :disabled="busy"

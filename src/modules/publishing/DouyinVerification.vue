@@ -97,6 +97,9 @@ async function show() {
   try { await openDouyinWindow() } catch (cause) { error.value = String(cause) }
 }
 const selectedNames = computed(() => [...new Set(session.value?.options.map(o => o.name) ?? [])])
+function savedCollectionLabel(task: PublishTask) {
+  return task.douyinCollection ? (task.douyinCollection.name ?? '明确不加入合集') : '未设置（上传时核对）'
+}
 defineExpose({ start })
 </script>
 
@@ -139,7 +142,7 @@ defineExpose({ start })
       v-if="task"
       class="muted m-0"
     >
-      保存权限：{{ task.allowDownload ? '允许' : '不允许' }} · {{ task.scheduledAt ? `定时发布：${task.scheduledAt.slice(0, 16).replace('T', ' ')}（北京时间）` : '立即发布' }}
+      保存权限：{{ task.allowDownload ? '允许' : '不允许' }} · {{ task.scheduledAt ? `定时发布：${task.scheduledAt.slice(0, 16).replace('T', ' ')}（北京时间）` : '立即发布' }} · 目标合集：{{ savedCollectionLabel(task) }}
     </p>
     <slot name="summary" />
     <p

@@ -28,10 +28,11 @@ export interface PublishTask extends PublishInput {
   checklist: { key: string; label: string; passed: boolean }[]
   record: PublishRecord | null
   douyinCollection?: DouyinCollection | null
+  contentCheckWarnings?: string[]
 }
 export const publishStatuses = { draft: '草稿', ready: '待发布', published: '已发布' } as const
 export const publishPlatforms = { douyin: '抖音', kuaishou: '快手' } as const
-export interface PublishQueueItem extends PublishTask { projectTitle: string }
+export interface PublishQueueItem extends PublishTask { projectTitle: string; chapterTitle?: string | null }
 export function publishInput(task: PublishInput): PublishInput {
   const { projectId, title, description, tags, videoAssetId, audioAssetId, landscapeCoverId, portraitCoverId, titleConfirmed, coversConfirmed } = task
   return { platform: task.platform ?? 'douyin', visibility: task.visibility ?? 'public', ...(task.chapterId ? { chapterId: task.chapterId } : {}), projectId, title, description, tags, videoAssetId, audioAssetId, landscapeCoverId, portraitCoverId, titleConfirmed, coversConfirmed, allowDownload: task.allowDownload, scheduledAt: task.scheduledAt, kuaishouCollection: task.kuaishouCollection ?? null, writingVersionId: task.writingVersionId ?? null }

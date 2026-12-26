@@ -1,5 +1,18 @@
 # 书引 AI 开发计划与验收标准
 
+## 生产队列与最终发布解耦 · 待发布池（2026-12-26）
+
+完成自动制作生产队列与最终人工发布的解耦：新增 `publishDelivery: 'pool' | 'upload'`（UI 新任务默认 `pool`「放入待发布池（队列连续制作）」，Rust serde 缺省 `upload` 兼容旧任务），并将 SQLite schema 升至 v33（`0033_decouple_automation_publish.sql`），收窄 `automation_single_active` 唯一索引排除 `awaiting_publish`。无新增依赖，兼容功能增强按 `feat` / minor 评估，不手动升版本。
+
+实际验证结果（含评审 [AUTOMATION-QUEUE-REVIEW-20261226.md](AUTOMATION-QUEUE-REVIEW-20261226.md) 全部 10 项修复）：
+- `. ./.tools/env.ps1; cargo fmt --manifest-path src-tauri/Cargo.toml --check; cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings; cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --quiet` → 退出码 0（**409 passed, 0 failed, 3 ignored**）；
+- `npm run lint` → 退出码 0（0 errors, 0 warnings）；
+- `npm run build`（含 `vue-tsc --noEmit` 与 `vite build`）→ 退出码 0（51.31s，仍有既有大于 500 kB chunk 提示）；
+- `npx vitest run --maxWorkers=2` → 退出码 0（**42/42 文件、681/681 项全部通过**）；
+- `git diff --check` → 退出码 0。
+
+未执行 Tauri 桌面构建与真实多章节连续挂机人工验收。详见[自动制作队列](AUTOMATION-QUEUE.md)。
+
 ## 全站 shadcn-vue 组件与样式统一（2026-12-26）
 
 沿用并补全项目既有 `shadcn-vue`（Reka UI 2.11 + Tailwind CSS v4）组件库，统一全站圆角、控件高度（默认 `36px`）、实面浮层、字体语义及主按钮风格；补齐 `card`、`dialog`、`dropdown-menu`、`popover`、`tooltip`、`table`、`alert`、`label`、`separator`、`switch` 共 10 组基础组件，迁移 6 个裸用 `reka-ui` 公共组件并收口设置页及核心创作页面中的 `:deep([data-slot=...])`、大圆角、残余 `backdrop-blur` 与局部渐变/发光覆盖。无新依赖、无数据库迁移、无业务服务或 Tauri 权限变更，版本影响按 `style`/`refactor` 评估为 patch，不手动升版本。

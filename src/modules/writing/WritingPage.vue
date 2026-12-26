@@ -14,7 +14,7 @@ import { chooseAudio, chooseSourceDocument, getProject, getChapter, isDesktop, l
 import { errorMessage } from '../../services/verification'
 import { emptyPublishing, type ModelProvider, type PublishingContent, type PublishingField, type PublishingTextField, type WritingVersion } from '../../types/ai'
 import { generationJobs, generationKey, isGenerating, startWritingGeneration, cancelGenerationJob, dismissGeneration } from '../../services/generation'
-import { automationRuns, refreshAutomation, stages } from '../../services/automation'
+import { automationRuns, isProductionQueueRun, refreshAutomation, stages } from '../../services/automation'
 import CoverDesignPreview from '../../components/CoverDesignPreview.vue'
 import type { Asset } from '../../types/project'
 import type { AudioFormat, AudioJob, AudioJobAction, AudioJobStatus, AudioJobView } from '../../types/audio'
@@ -44,7 +44,7 @@ const router = useRouter()
 const desktop = isDesktop()
 const title = ref('')
 const generation = computed(() => generationJobs.get(generationKey(props.id, 'writing', chapterId.value)))
-const automaticRun = computed(() => automationRuns.value.find(item => item.projectId === props.id && belongsToChapter(item, chapterId.value) && item.input.workflowVersion === 2 && !['completed', 'cancelled'].includes(item.status)))
+const automaticRun = computed(() => automationRuns.value.find(item => item.projectId === props.id && belongsToChapter(item, chapterId.value) && item.input.workflowVersion === 2 && isProductionQueueRun(item)))
 const generating = computed(() => isGenerating(generation.value))
 const ready = ref(false)
 const providers = ref<ModelProvider[]>([])

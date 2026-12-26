@@ -228,15 +228,37 @@ impl Session {
         }
         true
     }
-    fn restore_collection(&mut self, choice: CollectionChoice, expected: Option<&Account>) {
-        if self.account_confirmed
-            && self.account.as_ref().is_some_and(|account| {
-                choice.account_id == account.id
-                    && match expected {
-                        Some(expected) => same_account(Some(expected), Some(account)),
-                        None => choice.account_id.is_some(),
-                    }
-            })
+    fn restore_collection(
+        &mut self,
+        choice: CollectionChoice,
+        expected: Option<&Account>,
+        automatic_unbound: bool,
+    ) {
+        if !self.account_confirmed {
+            return;
+        }
+        let Some(account) = self.account.as_ref() else {
+            return;
+        };
+        if automatic_unbound
+            && expected.is_none()
+            && choice.account_id.is_none()
+            && choice.account_name.is_empty()
+        {
+            self.collection = Some(CollectionChoice {
+                account_id: account.id.clone(),
+                account_name: account.name.clone(),
+                id: None,
+                name: choice.name,
+            });
+            self.collection_authorized = true;
+            return;
+        }
+        if choice.account_id == account.id
+            && match expected {
+                Some(expected) => same_account(Some(expected), Some(account)),
+                None => choice.account_id.is_some(),
+            }
         {
             self.collection = Some(choice);
             self.collection_authorized = expected.is_some();
@@ -308,6 +330,31 @@ pub(crate) fn can_resume_automation_session(
         .is_some_and(|task| task.task_id == session.task_id);
     Ok(session.waiting_for.as_deref() == Some("account")
         || (attached && matches!(session.status.as_str(), "failed" | "stopped")))
+}
+
+pub(crate) fn is_window_busy_for_other_task(
+    publisher: &DouyinPublisher,
+    task_id: &str,
+) -> Result<bool, String> {
+    let bound_other = publisher
+        .task
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_ref()
+        .is_some_and(|task| task.task_id != task_id);
+    if bound_other {
+        return Ok(true);
+    }
+    if publisher.operation.try_lock().is_err() {
+        let same_task = publisher
+            .session
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .is_some_and(|session| session.task_id == task_id);
+        return Ok(!same_task);
+    }
+    Ok(false)
 }
 
 pub(crate) async fn require_automation_account(
@@ -939,7 +986,10 @@ async fn drive(
         .account
         .as_ref()
         .ok_or("无法识别账号，请在官方窗口检查。")?;
-    let automatic_account = database.automation_publish_account(&session.task_id)?;
+    let automatic_target = database.automation_publish_target(&session.task_id)?;
+    let is_automatic = automatic_target.is_some();
+    let automatic_account = automatic_target.and_then(|target| target.account);
+    let automatic_unbound = is_automatic && automatic_account.is_none();
     let confirmed = publisher
         .confirmed
         .lock()
@@ -1301,7 +1351,7 @@ async fn drive(
         let saved = database.douyin_collection(&session.task_id)?;
         let had_choice = saved.is_some();
         if let Some(choice) = saved {
-            session.restore_collection(choice, automatic_account.as_ref());
+            session.restore_collection(choice, automatic_account.as_ref(), automatic_unbound);
         }
         if session.collection.is_none() && !had_choice {
             let account = session.account.as_ref().unwrap();
@@ -1317,7 +1367,7 @@ async fn drive(
     if session.collection.is_none()
         && collections.available
         && collections.selected.is_none()
-        && automatic_account.is_some()
+        && is_automatic
     {
         let account = session.account.as_ref().ok_or("账号尚未核对。")?;
         session.collection = Some(CollectionChoice {
@@ -1328,7 +1378,7 @@ async fn drive(
         });
     }
     if !session.manual.iter().any(|s| s == "collection") {
-        let require_unique = automatic_account.is_some()
+        let require_unique = is_automatic
             && !session.completed.iter().any(|field| field == "collection")
             && session
                 .collection
@@ -1955,7 +2005,7 @@ mod tests {
             id: None,
             name: Some("开始时选定的合集".into()),
         };
-        session.restore_collection(choice.clone(), Some(&confirmed));
+        session.restore_collection(choice.clone(), Some(&confirmed), false);
         assert_eq!(session.collection.as_ref(), Some(&choice));
         assert!(session.collection_authorized);
         for step in [
@@ -1999,16 +2049,16 @@ mod tests {
         };
         let mut session = Session::new(1, "automatic-task".into());
         assert!(session.use_account(&original, Some(&original), Some(&original), true));
-        session.restore_collection(choice.clone(), Some(&original));
+        session.restore_collection(choice.clone(), Some(&original), false);
         assert!(!session.use_account(&another, Some(&another), Some(&original), true));
         assert!(!session.account_confirmed);
         assert!(session.collection.is_none());
-        session.restore_collection(choice.clone(), Some(&original));
+        session.restore_collection(choice.clone(), Some(&original), false);
         assert!(session.collection.is_none());
 
         let mut manual = Session::new(2, "manual-task".into());
         assert!(manual.use_account(&original, Some(&original), None, true));
-        manual.restore_collection(choice, None);
+        manual.restore_collection(choice, None, false);
         assert!(manual.collection.is_none());
         let stable = Account {
             id: Some("public-account-id".into()),
@@ -2024,6 +2074,7 @@ mod tests {
                 name: Some("手动任务合集".into()),
             },
             None,
+            false,
         );
         assert!(manual.collection.is_some());
         assert!(!manual.collection_authorized);
@@ -2234,5 +2285,90 @@ mod tests {
         assert!(merged.validate_choice(Some("哲学"), true).is_ok());
         assert!(merged.validate_choice(Some("历史"), true).is_ok());
         assert!(merged.validate_choice(Some("读书"), true).is_err());
+    }
+
+    #[test]
+    fn unbound_pool_collection_restores_named_or_explicit_none_without_affecting_manual_tasks() {
+        let confirmed = Account {
+            id: Some("stable-account-id".into()),
+            name: "已确认账号".into(),
+            key: "confirmed-key".into(),
+        };
+        for expected_name in [Some("三国演义".to_owned()), None] {
+            let mut session = Session::new(1, "unbound-pool-task".into());
+            assert!(session.use_account(&confirmed, Some(&confirmed), None, false));
+            session.restore_collection(
+                CollectionChoice {
+                    account_id: None,
+                    account_name: String::new(),
+                    id: None,
+                    name: expected_name.clone(),
+                },
+                None,
+                true,
+            );
+            assert_eq!(
+                session.collection.as_ref(),
+                Some(&CollectionChoice {
+                    account_id: confirmed.id.clone(),
+                    account_name: confirmed.name.clone(),
+                    id: None,
+                    name: expected_name,
+                })
+            );
+            assert!(session.collection_authorized);
+        }
+
+        // Manual task with empty account_id must still refuse to restore by nickname/blank identity.
+        let mut manual = Session::new(2, "manual-task".into());
+        assert!(manual.use_account(&confirmed, Some(&confirmed), None, false));
+        manual.restore_collection(
+            CollectionChoice {
+                account_id: None,
+                account_name: "已确认账号".into(),
+                id: None,
+                name: Some("不应恢复".into()),
+            },
+            None,
+            false,
+        );
+        assert!(manual.collection.is_none());
+        assert!(!manual.collection_authorized);
+    }
+
+    #[test]
+    fn is_window_busy_for_other_task_detects_bound_other_task_and_ignores_same_task() {
+        let publisher = DouyinPublisher::default();
+        assert!(!is_window_busy_for_other_task(&publisher, "task-a").unwrap());
+        let snapshot = PublishSnapshot {
+            task_id: "task-a".into(),
+            project_title: "书".into(),
+            task_directory: String::new(),
+            input: crate::database::publishing::PublishInput {
+                platform: "douyin".into(),
+                visibility: "public".into(),
+                chapter_id: None,
+                writing_version_id: None,
+                project_id: "p1".into(),
+                title: "标题".into(),
+                description: "内容".into(),
+                tags: String::new(),
+                video_asset_id: None,
+                audio_asset_id: None,
+                landscape_cover_id: None,
+                portrait_cover_id: None,
+                title_confirmed: false,
+                covers_confirmed: false,
+                allow_download: false,
+                scheduled_at: None,
+                kuaishou_collection: None,
+            },
+            video: String::new(),
+            landscape: String::new(),
+            portrait: String::new(),
+        };
+        *publisher.task.lock().unwrap() = Some(snapshot);
+        assert!(!is_window_busy_for_other_task(&publisher, "task-a").unwrap());
+        assert!(is_window_busy_for_other_task(&publisher, "task-b").unwrap());
     }
 }

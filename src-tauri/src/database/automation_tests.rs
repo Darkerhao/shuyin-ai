@@ -51,6 +51,8 @@ fn setup() -> (tempfile::TempDir, Database, StartAutomationInput) {
             publish_mode: "scheduled".into(),
             scheduled_at: None,
             schedule_from_run_id: None,
+            publish_delivery: "upload".into(),
+            bind_account: None,
         },
     )
 }
@@ -67,7 +69,7 @@ fn queued_automation_schedule_follows_only_its_predecessor_and_uses_edited_time(
     let (directory, database, mut input) = setup();
     input.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
     let first = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
 
     let second_project = m4_tests::project(&database);
@@ -89,7 +91,7 @@ fn queued_automation_schedule_follows_only_its_predecessor_and_uses_edited_time(
     second_input.scheduled_at = Some("2099-02-10T11:00:00+08:00".into());
     second_input.schedule_from_run_id = Some(first.id.clone());
     let second = database
-        .create_automation(second_input.clone(), account())
+        .create_automation(second_input.clone(), Some(account()))
         .unwrap();
     assert_eq!(
         database.automation_schedule(&second).unwrap().as_deref(),
@@ -158,7 +160,7 @@ fn automation_background_music_is_frozen_and_protected_until_cancelled() {
         volume: 0.12,
     });
     let run = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
     assert_eq!(
         run.input
@@ -171,7 +173,10 @@ fn automation_background_music_is_frozen_and_protected_until_cancelled() {
         64
     );
     assert_eq!(
-        database.create_automation(input, account()).unwrap().id,
+        database
+            .create_automation(input, Some(account()))
+            .unwrap()
+            .id,
         run.id
     );
     assert!(database.unlink_asset(&asset_id).is_err());
@@ -217,7 +222,7 @@ fn automation_video_mode_defaults_validates_and_survives_restart() {
     );
     input.video_mode = "unknown".into();
     assert!(database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .is_err());
     input.video_mode = "static".into();
     for invalid in [
@@ -235,16 +240,16 @@ fn automation_video_mode_defaults_validates_and_survives_restart() {
             .extend(invalid.as_object().unwrap().clone());
         input.video_subtitle = serde_json::from_value(subtitle).unwrap();
         assert!(database
-            .create_automation(input.clone(), account())
+            .create_automation(input.clone(), Some(account()))
             .is_err());
     }
     input.video_subtitle = serde_json::from_value(serde_json::json!({"fontSize":96,"position":"center","textColor":"#ffd166","effectColor":"#123456","style":"box","bold":true})).unwrap();
     let expected_subtitle = input.video_subtitle.clone();
     let run = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
     input.video_mode = "animation".into();
-    assert!(database.create_automation(input, account()).is_err());
+    assert!(database.create_automation(input, Some(account())).is_err());
     drop(database);
     let database = Database::open(directory.path().join("data.sqlite3"));
     database.recover_automation().unwrap();
@@ -269,10 +274,10 @@ fn automation_cover_mode_defaults_for_old_runs_and_survives_restart() {
     assert!(serde_json::from_value::<StartAutomationInput>(legacy).is_err());
     input.cover_text_mode = CoverTextMode::Embedded;
     let run = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
     input.cover_text_mode = CoverTextMode::Overlay;
-    assert!(database.create_automation(input, account()).is_err());
+    assert!(database.create_automation(input, Some(account())).is_err());
     drop(database);
     let database = Database::open(directory.path().join("data.sqlite3"));
     database.recover_automation().unwrap();
@@ -299,19 +304,19 @@ fn automation_cover_template_validates_and_survives_restart() {
         .is_none());
     input.cover_template_id = Some("unknown".into());
     assert!(database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .is_err());
     input.cover_template_id = Some("spotlight".into());
     input.cover_text_mode = covers::CoverTextMode::Embedded;
     assert!(database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .is_err());
     input.cover_text_mode = covers::CoverTextMode::Overlay;
     let run = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
     input.cover_template_id = Some("classic".into());
-    assert!(database.create_automation(input, account()).is_err());
+    assert!(database.create_automation(input, Some(account())).is_err());
     drop(database);
     let database = Database::open(directory.path().join("data.sqlite3"));
     database.recover_automation().unwrap();
@@ -344,7 +349,7 @@ fn automation_account_reuse_is_enabled_by_default_and_survives_restart_and_backu
 #[test]
 fn automation_snapshot_only_loads_active_runs_without_losing_history() {
     let (_directory, database, input) = setup();
-    let active = database.create_automation(input, account()).unwrap();
+    let active = database.create_automation(input, Some(account())).unwrap();
     database.with_connection(|connection| {
         connection.execute("WITH RECURSIVE history(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM history WHERE n<40)
             INSERT INTO automation_runs(id,request_key,project_id,input_json,status,stage,created_at,updated_at)
@@ -369,7 +374,7 @@ fn automation_snapshot_only_loads_active_runs_without_losing_history() {
 
 fn legacy_duration_run(status: &str) -> (tempfile::TempDir, Database, AutomationRun) {
     let (directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let task = database.start_automation_generation(&run).unwrap();
     database.with_connection(|connection| {
         connection.execute("UPDATE ai_tasks SET prompt_version='audio-duration-v4',status=?2,input_json=json_set(input_json,'$.recommendDuration',json('true')) WHERE id=?1", rusqlite::params![task,status]).unwrap();
@@ -487,9 +492,9 @@ fn chapter_automation_uses_the_full_workflow_and_freezes_only_its_own_source() {
     let mut missing_image = input.clone();
     missing_image.image_provider_id.clear();
     assert!(database
-        .create_automation(missing_image, account())
+        .create_automation(missing_image, Some(account()))
         .is_err());
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     assert_eq!(run.stage, "writing");
     assert!(serde_json::to_value(&run.input)
         .unwrap()
@@ -558,9 +563,11 @@ fn new_automations_reject_retired_ink_themes_and_painting_requests() {
         let mut retired = input.clone();
         retired.theme = theme.into();
         retired.detailed_ink = detailed_ink;
-        assert!(database.create_automation(retired, account()).is_err());
+        assert!(database
+            .create_automation(retired, Some(account()))
+            .is_err());
     }
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     assert_eq!(run.input.selection.theme, "classic");
     assert!(!run.input.selection.detailed_ink);
 }
@@ -570,7 +577,7 @@ fn new_automations_freeze_all_engine_styles() {
     for theme in crate::video::video_themes().keys() {
         let (_directory, database, mut input) = setup();
         input.theme = theme.clone();
-        let run = database.create_automation(input, account()).unwrap();
+        let run = database.create_automation(input, Some(account())).unwrap();
         assert_eq!(&run.input.selection.theme, theme);
         assert!(!run.input.selection.detailed_ink);
         assert_eq!(
@@ -590,7 +597,7 @@ fn automation_collection_is_frozen_and_bound_to_the_publish_task_transaction() {
     let (directory, database, mut input) = setup();
     input.collection_name = Some("  甲子读书 | 读懂一本书  ".into());
     let run = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
     assert_eq!(
         run.input.selection.collection_name.as_deref(),
@@ -598,13 +605,13 @@ fn automation_collection_is_frozen_and_bound_to_the_publish_task_transaction() {
     );
     assert_eq!(
         database
-            .create_automation(input.clone(), account())
+            .create_automation(input.clone(), Some(account()))
             .unwrap()
             .id,
         run.id
     );
     input.collection_name = Some("其他合集".into());
-    assert!(database.create_automation(input, account()).is_err());
+    assert!(database.create_automation(input, Some(account())).is_err());
 
     let project = database.get_project(&run.project_id).unwrap();
     let publish = m4_tests::input(&database, &project);
@@ -641,7 +648,7 @@ fn automation_collection_is_frozen_and_bound_to_the_publish_task_transaction() {
     let reopened = Database::open(directory.path().join("data.sqlite3"));
     let saved = reopened.automation_run(&run.id).unwrap();
     assert_eq!(saved.input.selection.collection_name, expected.name);
-    assert_eq!(saved.input.account, account());
+    assert_eq!(saved.input.account, Some(account()));
     assert_eq!(
         reopened.douyin_collection(&task.id).unwrap(),
         Some(expected)
@@ -658,7 +665,7 @@ fn automation_collection_validates_before_creating_work_and_old_inputs_keep_no_c
     for name in [" ".to_owned(), "书".repeat(201)] {
         input.collection_name = Some(name);
         assert!(database
-            .create_automation(input.clone(), account())
+            .create_automation(input.clone(), Some(account()))
             .is_err());
         assert!(database.active_automation_runs().unwrap().is_empty());
     }
@@ -666,7 +673,7 @@ fn automation_collection_validates_before_creating_work_and_old_inputs_keep_no_c
     old.as_object_mut().unwrap().remove("collectionName");
     let legacy: StartAutomationInput = serde_json::from_value(old).unwrap();
     assert!(legacy.collection_name.is_none());
-    let run = database.create_automation(legacy, account()).unwrap();
+    let run = database.create_automation(legacy, Some(account())).unwrap();
     let project = database.get_project(&run.project_id).unwrap();
     let task = database
         .save_bound_publish_task(
@@ -682,7 +689,7 @@ fn automation_collection_validates_before_creating_work_and_old_inputs_keep_no_c
 fn automation_collection_write_failure_rolls_back_publish_task_and_binding() {
     let (_directory, database, mut input) = setup();
     input.collection_name = Some("本次合集".into());
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let project = database.get_project(&run.project_id).unwrap();
     let publish = m4_tests::input(&database, &project);
     database.with_connection(|connection| {
@@ -746,7 +753,7 @@ fn automation_model_retry_preserves_selection_then_switches_and_stops() {
         .save_provider(None, fallback, None, &Vault::default())
         .unwrap()
         .provider;
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let task = database.start_automation_generation(&run).unwrap();
     for attempt in 0..2 {
         let current = database.automation_run(&run.id).unwrap();
@@ -804,7 +811,7 @@ fn automation_model_retry_preserves_selection_then_switches_and_stops() {
 #[test]
 fn automation_model_retry_ignores_storage_cancellation_pause_and_stale_runs() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let task = database.start_automation_generation(&run).unwrap();
     database
         .end_generation(&task, "failed", "storage", "磁盘写入失败")
@@ -842,7 +849,7 @@ fn automation_model_retry_switches_only_enabled_images_and_skips_local_export() 
     database
         .save_provider(None, disabled, None, &Vault::default())
         .unwrap();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     database
         .set_automation_stage(&run, "portrait_image")
         .unwrap();
@@ -1199,7 +1206,7 @@ fn automation_content_check_fallback_keeps_the_original_content_snapshot() {
 #[test]
 fn automation_legacy_retry_state_is_enabled_by_resume_without_losing_saved_input() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     database.with_connection(|connection| {
         connection.execute("UPDATE automation_runs SET input_json=json_remove(input_json,'$.modelRetry') WHERE id=?1", [&run.id]).map_err(|error| error.to_string())?;
         Ok(())
@@ -1232,7 +1239,7 @@ fn finish_creation(database: &Database, run: &AutomationRun) -> AutomationRun {
 #[test]
 fn parallel_cover_images_wait_for_audio_submission_and_never_export_early() {
     let (_dir, db, input) = setup();
-    let run = db.create_automation(input, account()).unwrap();
+    let run = db.create_automation(input, Some(account())).unwrap();
     assert!(db.next_automation_image(&run).unwrap().is_none());
     let run = finish_creation(&db, &run);
     let audio = db.start_automatic_audio(&run).unwrap();
@@ -1454,7 +1461,7 @@ fn parallel_cover_images_reuse_success_and_keep_candidates_separate_from_exports
 #[test]
 fn automation_frontloaded_writing_starts_without_duration_before_audio() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     assert_eq!(run.stage, "writing");
     let frozen = serde_json::to_value(&run.input).unwrap();
     assert!(frozen.get("targetDurationSeconds").is_none());
@@ -1470,7 +1477,7 @@ fn automation_frontloaded_ignores_legacy_fifteen_minute_target() {
     database
         .seed_legacy_duration(&input.project_id, 900, None)
         .unwrap();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     assert_eq!(
         serde_json::to_value(&run.input)
             .unwrap()
@@ -1487,7 +1494,7 @@ fn automation_frontloaded_ignores_legacy_long_target() {
     database
         .seed_legacy_duration(&input.project_id, 1200, None)
         .unwrap();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     assert!(serde_json::to_value(&run.input)
         .unwrap()
         .get("targetDurationSeconds")
@@ -1502,7 +1509,7 @@ fn automation_frontloaded_ignores_legacy_long_target() {
 #[test]
 fn automation_frontloaded_freezes_notes_and_saves_creation_when_paused() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let id = database.start_automation_generation(&run).unwrap();
     assert!(database.start_automation_generation(&run).is_err());
     let mut changed = database.get_project(&run.project_id).unwrap().input;
@@ -1534,7 +1541,7 @@ fn automation_frontloaded_freezes_notes_and_saves_creation_when_paused() {
 #[test]
 fn automation_frontloaded_cancel_rejects_late_result_and_stale_binding() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let id = database.start_automation_generation(&run).unwrap();
     let prepared = database.prepare_generation(&id).unwrap();
     database.control_automation(&run.id, "cancel").unwrap();
@@ -1551,7 +1558,7 @@ fn automation_frontloaded_cancel_rejects_late_result_and_stale_binding() {
 #[test]
 fn automation_frontloaded_restart_keeps_creation_and_requires_explicit_retry() {
     let (directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let id = database.start_automation_generation(&run).unwrap();
     database.prepare_generation(&id).unwrap();
     drop(database);
@@ -1585,7 +1592,7 @@ fn automation_frontloaded_restart_keeps_creation_and_requires_explicit_retry() {
 #[test]
 fn automation_frontloaded_blocks_manual_duplicate_generation() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let request = ai::GenerationInput {
         cover_template_id: None,
         chapter_id: None,
@@ -1601,13 +1608,13 @@ fn automation_frontloaded_blocks_manual_duplicate_generation() {
     assert!(database.start_generation(request).is_ok());
     let mut next = run.input.selection;
     next.request_key = "next-run".into();
-    assert!(database.create_automation(next, account()).is_err());
+    assert!(database.create_automation(next, Some(account())).is_err());
 }
 
 #[test]
 fn automation_v21_upgrade_preserves_post_audio_writing_and_publish_markers() {
     let (directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let run = finish_creation(&database, &run);
     freeze_v20_schema(&database, false);
     database.with_connection(|connection| {
@@ -1684,27 +1691,29 @@ fn automation_v22_migration_conflict_rolls_back_without_changing_v21() {
 fn automation_start_is_idempotent_and_exclusive() {
     let (_directory, database, input) = setup();
     let run = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
     assert_eq!(
         database
-            .create_automation(input.clone(), account())
+            .create_automation(input.clone(), Some(account()))
             .unwrap()
             .id,
         run.id
     );
     let mut other = input.clone();
     other.request_key = "second".into();
-    assert!(database.create_automation(other, account()).is_err());
+    assert!(database.create_automation(other, Some(account())).is_err());
     let mut changed = input;
     changed.format = "brief".into();
-    assert!(database.create_automation(changed, account()).is_err());
+    assert!(database
+        .create_automation(changed, Some(account()))
+        .is_err());
     assert_eq!(database.active_automation_runs().unwrap().len(), 1);
     assert!(serde_json::to_value(&run.input)
         .unwrap()
         .get("targetDurationSeconds")
         .is_none());
-    assert_eq!(run.input.account.key, account().key);
+    assert_eq!(run.input.account.as_ref().unwrap().key, account().key);
 }
 
 #[test]
@@ -1713,7 +1722,7 @@ fn automatic_audio_uses_saved_creation_without_legacy_duration() {
     database
         .seed_legacy_duration(&input.project_id, 900, None)
         .unwrap();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let run = finish_creation(&database, &run);
     database
         .seed_legacy_duration(&run.project_id, 300, None)
@@ -1767,7 +1776,7 @@ fn automatic_audio_uses_saved_creation_without_legacy_duration() {
 #[test]
 fn automatic_audio_rejects_changed_source_and_paused_stale_run() {
     let (directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let run = finish_creation(&database, &run);
     fs::write(directory.path().join("原书.txt"), "完全不同的内容").unwrap();
     assert!(database.start_automatic_audio(&run).is_err());
@@ -1792,7 +1801,7 @@ fn automatic_audio_rejects_changed_source_and_paused_stale_run() {
 #[test]
 fn automatic_image_binding_rolls_back_after_pause_and_preserves_single_task() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let image = || image_generation::ImageGenerationInput {
         layout: None,
         cover_text: None,
@@ -1836,7 +1845,7 @@ fn automatic_image_binding_rolls_back_after_pause_and_preserves_single_task() {
 #[test]
 fn automation_publish_policy_never_sets_manual_confirmation_and_invalidates_on_edit() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let project = database.get_project(&run.project_id).unwrap();
     let mut publish = m4_tests::input(&database, &project);
     publish.title_confirmed = false;
@@ -1877,7 +1886,7 @@ fn automation_publish_policy_never_sets_manual_confirmation_and_invalidates_on_e
 #[test]
 fn automation_restart_and_backup_keep_upload_intent_without_replay() {
     let (directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     database.mark_automation_upload(&run).unwrap();
     assert!(database.mark_automation_upload(&run).is_err());
     let backup = database
@@ -1898,7 +1907,7 @@ fn automation_restart_and_backup_keep_upload_intent_without_replay() {
 #[test]
 fn automation_model_changes_are_detected_before_next_step() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     database.verify_automation_input(&run).unwrap();
     let mut model = run.input.text_provider.clone();
     model.model_name = "another-model".into();
@@ -1916,7 +1925,7 @@ fn automation_model_changes_are_detected_before_next_step() {
 #[test]
 fn automation_model_display_changes_do_not_interrupt_the_frozen_provider() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let mut renamed = run.input.text_provider.clone();
     renamed.name = "已整理的模型名称".into();
     database
@@ -2102,7 +2111,7 @@ fn freeze_v20_schema(database: &Database, missing_markers: bool) {
 #[test]
 fn automation_legacy_v20_reopens_and_restores_without_losing_the_run() {
     let (directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let run = finish_creation(&database, &run);
     let audio = database.start_automatic_audio(&run).unwrap();
     freeze_v20_schema(&database, true);
@@ -2156,7 +2165,7 @@ fn automation_legacy_v20_reopens_and_restores_without_losing_the_run() {
 #[test]
 fn automation_v20_upgrade_keeps_existing_upload_and_handoff_markers() {
     let (directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     database.mark_automation_upload(&run).unwrap();
     database
         .with_connection(|c| {
@@ -2203,7 +2212,7 @@ fn automation_v20_upgrade_keeps_existing_upload_and_handoff_markers() {
 #[test]
 fn automation_legacy_v20_failed_upgrade_keeps_the_original_schema_and_run() {
     let (directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     freeze_v20_schema(&database, true);
     database
         .with_connection(|c| {
@@ -2237,7 +2246,7 @@ fn automation_legacy_v20_failed_upgrade_keeps_the_original_schema_and_run() {
 #[test]
 fn automation_legacy_v20_backup_still_rejects_unexpected_schema_changes() {
     let (directory, database, input) = setup();
-    database.create_automation(input, account()).unwrap();
+    database.create_automation(input, Some(account())).unwrap();
     freeze_v20_schema(&database, true);
     database
         .with_connection(|c| {
@@ -2257,7 +2266,7 @@ fn automation_legacy_v20_backup_still_rejects_unexpected_schema_changes() {
 #[test]
 fn automation_late_cover_failure_does_not_pause_the_next_size_or_generation() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     database
         .set_automation_stage(&run, "portrait_cover")
         .unwrap();
@@ -2337,7 +2346,7 @@ fn transcript_fixture_with_layout(
             chapter_id: chapter.id,
         };
     }
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     if detailed_ink {
         // Reproduce a frozen historical run without reopening ink creation.
         database.with_connection(|c| {
@@ -2698,7 +2707,7 @@ fn automatic_content_check_rejects_subtitle_changes_while_request_is_running() {
 #[test]
 fn automatic_schedule_renews_only_before_hand_off_and_preserves_same_task() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let project = database.get_project(&run.project_id).unwrap();
     let mut input = m4_tests::input(&database, &project);
     input.title_confirmed = false;
@@ -2737,7 +2746,7 @@ fn automatic_schedule_renews_only_before_hand_off_and_preserves_same_task() {
 fn automatic_schedule_renewal_preserves_selected_hour_and_minute() {
     let (_directory, database, mut input) = setup();
     input.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let project = database.get_project(&run.project_id).unwrap();
     let mut publish = m4_tests::input(&database, &project);
     publish.title_confirmed = false;
@@ -2779,7 +2788,7 @@ fn automatic_schedule_renewal_preserves_selected_hour_and_minute() {
 #[test]
 fn mark_publish_task_upload_started_guards_repeats_and_ended_runs() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let project = database.get_project(&run.project_id).unwrap();
     let manual_input = m4_tests::input(&database, &project);
     let manual_task = database
@@ -2815,7 +2824,7 @@ fn mark_publish_task_upload_started_guards_repeats_and_ended_runs() {
 #[test]
 fn hand_off_syncs_waiting_or_paused_publishing_run_without_overwriting_running_or_cancelled() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let project = database.get_project(&run.project_id).unwrap();
     let mut publish = m4_tests::input(&database, &project);
     publish.title_confirmed = false;
@@ -2883,7 +2892,7 @@ fn queued_automation_schedule_skips_cancelled_and_handles_deleted_predecessor() 
     let (directory, database, mut input) = setup();
     input.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
     let first = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
 
     let second_project = m4_tests::project(&database);
@@ -2904,7 +2913,9 @@ fn queued_automation_schedule_skips_cancelled_and_handles_deleted_predecessor() 
     second_input.request_key = "chain-second".into();
     second_input.scheduled_at = Some("2099-03-01T09:00:00+08:00".into());
     second_input.schedule_from_run_id = Some(first.id.clone());
-    let second = database.create_automation(second_input, account()).unwrap();
+    let second = database
+        .create_automation(second_input, Some(account()))
+        .unwrap();
 
     let third_project = m4_tests::project(&database);
     let third_asset = database
@@ -2918,7 +2929,9 @@ fn queued_automation_schedule_skips_cancelled_and_handles_deleted_predecessor() 
     third_input.request_key = "chain-third".into();
     third_input.scheduled_at = Some("2099-04-01T10:15:00+08:00".into());
     third_input.schedule_from_run_id = Some(second.id.clone());
-    let third = database.create_automation(third_input, account()).unwrap();
+    let third = database
+        .create_automation(third_input, Some(account()))
+        .unwrap();
 
     database.control_automation(&second.id, "cancel").unwrap();
     assert_eq!(
@@ -3243,7 +3256,7 @@ fn automatic_three_covers_retry_locally_then_freeze_the_same_video_plan() {
 #[test]
 fn automation_v23_upgrades_old_authorization_and_restores_exact_new_artifacts() {
     let (dir, db, input) = setup();
-    let run = db.create_automation(input, account()).unwrap();
+    let run = db.create_automation(input, Some(account())).unwrap();
     let run = finish_creation(&db, &run);
     let audio = db.start_automatic_audio(&run).unwrap();
     db.with_connection(|c| {
@@ -3313,7 +3326,7 @@ fn automation_v23_migration_failure_preserves_v22_schema_and_data() {
 #[test]
 fn automatic_audio_stop_prevents_late_source_and_generation_actions() {
     let (_directory, database, input) = setup();
-    let run = database.create_automation(input, account()).unwrap();
+    let run = database.create_automation(input, Some(account())).unwrap();
     let run = finish_creation(&database, &run);
     let audio = database.start_automatic_audio(&run).unwrap();
     let waiting = database
@@ -3370,14 +3383,14 @@ fn queue_chapter(database: &Database, input: &StartAutomationInput, key: &str) -
     next.source = audio::AudioSourceInput::Chapter {
         chapter_id: chapter.id,
     };
-    database.create_automation(next, account()).unwrap()
+    database.create_automation(next, Some(account())).unwrap()
 }
 
 #[test]
 fn automation_queue_is_fifo_and_preserves_frozen_chapter_input() {
     let (_directory, database, input) = setup();
     let first = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
     // A running AI child must not prevent queueing another chapter of the same book.
     let task = database.start_automation_generation(&first).unwrap();
@@ -3391,14 +3404,16 @@ fn automation_queue_is_fifo_and_preserves_frozen_chapter_input() {
     assert!(database.control_automation(&second.id, "pause").is_err());
     assert_eq!(
         database
-            .create_automation(second.input.selection.clone(), account())
+            .create_automation(second.input.selection.clone(), Some(account()))
             .unwrap()
             .id,
         second.id
     );
     let mut duplicate = second.input.selection.clone();
     duplicate.request_key = "duplicate".into();
-    assert!(database.create_automation(duplicate, account()).is_err());
+    assert!(database
+        .create_automation(duplicate, Some(account()))
+        .is_err());
     database
         .save_chapter(
             &input.project_id,
@@ -3429,11 +3444,11 @@ fn automation_queue_is_fifo_and_preserves_frozen_chapter_input() {
 fn automation_queue_waits_for_intervention_publish_and_restart() {
     let (directory, database, input) = setup();
     let first = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
     let second = queue_chapter(&database, &input, "second");
     let third = queue_chapter(&database, &input, "third");
-    for status in ["paused", "waiting_user", "awaiting_publish"] {
+    for status in ["paused", "waiting_user"] {
         let running = database.automation_run(&first.id).unwrap();
         database
             .set_automation_status(&running, status, "test")
@@ -3441,37 +3456,325 @@ fn automation_queue_waits_for_intervention_publish_and_restart() {
         assert!(database.next_automation().unwrap().is_none());
         database.control_automation(&first.id, "resume").unwrap();
     }
+    // Entering awaiting_publish frees the production slot immediately for the next queued item.
+    let running = database.automation_run(&first.id).unwrap();
+    database
+        .set_automation_status(&running, "awaiting_publish", "待发布")
+        .unwrap();
+    assert!(database.control_automation(&first.id, "resume").is_err());
+    let claimed = database.next_automation().unwrap().unwrap();
+    assert_eq!(claimed.id, second.id);
+    assert_eq!(claimed.status, "running");
+    assert_eq!(
+        database.automation_run(&first.id).unwrap().status,
+        "awaiting_publish"
+    );
+    assert_eq!(database.automation_run(&third.id).unwrap().status, "queued");
+    // Restart keeps awaiting_publish intact while pausing only the running production job.
     drop(database);
     let database = Database::open(directory.path().join("data.sqlite3"));
     database.recover_automation().unwrap();
-    assert_eq!(database.automation_run(&first.id).unwrap().status, "paused");
+    let first_after = database.automation_run(&first.id).unwrap();
+    assert_eq!(first_after.status, "awaiting_publish");
+    assert_eq!(first_after.run_id, running.run_id + 1);
     assert_eq!(
         database.automation_run(&second.id).unwrap().status,
-        "queued"
+        "paused"
     );
+    assert_eq!(database.automation_run(&third.id).unwrap().status, "queued");
     assert!(database.next_automation().unwrap().is_none());
     database.control_automation(&second.id, "cancel").unwrap();
-    assert!(database.next_automation().unwrap().is_none());
-    // This is the same terminal state written by recording the real publish result.
+    assert_eq!(database.next_automation().unwrap().unwrap().id, third.id);
+    assert_eq!(database.active_automation_runs().unwrap().len(), 2);
+}
+
+#[test]
+fn automation_pool_delivery_completes_production_chains_schedule_and_allows_deferred_upload() {
+    let (_directory, database, mut input) = setup();
+    input.publish_delivery = "pool".into();
+    input.collection_name = Some("三国精讲".into());
+    input.scheduled_at = Some("2099-01-05T18:30:00+08:00".into());
+    let chapter = database
+        .save_chapter(
+            &input.project_id,
+            None,
+            chapters::ChapterInput {
+                title: "第一回".into(),
+                content: "第一章正文内容。".into(),
+            },
+        )
+        .unwrap();
+    input.source = audio::AudioSourceInput::Chapter {
+        chapter_id: chapter.id.clone(),
+    };
+    let first = database.create_automation(input.clone(), None).unwrap();
+    assert!(first.input.account.is_none());
+
+    let mut second_input = input.clone();
+    let second_chapter = database
+        .save_chapter(
+            &input.project_id,
+            None,
+            chapters::ChapterInput {
+                title: "第二回".into(),
+                content: "第二章正文内容。".into(),
+            },
+        )
+        .unwrap();
+    second_input.request_key = "pool-second".into();
+    second_input.source = audio::AudioSourceInput::Chapter {
+        chapter_id: second_chapter.id,
+    };
+    second_input.scheduled_at = None;
+    second_input.schedule_from_run_id = Some(first.id.clone());
+    let second = database.create_automation(second_input, None).unwrap();
+    assert_eq!(second.status, "queued");
+
+    let project = database.get_project(&first.project_id).unwrap();
+    let mut publish_input = m4_tests::scoped_input(&database, &project, Some(&chapter.id));
+    publish_input.title = "第一回标题".into();
+    publish_input.description = "第一回内容".into();
+    publish_input.tags = "#三国".into();
+    publish_input.title_confirmed = false;
+    publish_input.covers_confirmed = false;
+    publish_input.allow_download = false;
     database
         .with_connection(|c| {
             c.execute(
-                "UPDATE automation_runs SET status='completed' WHERE id=?1",
+                "INSERT INTO ai_tasks(id,project_id,chapter_id,kind,model_name,prompt_version,status,input_json,preview_json,created_at,completed_at)
+                 VALUES('pool-check',?1,?2,'content_check','text','content-check-v8','succeeded','{}',?3,'now','now')",
+                rusqlite::params![project.id, chapter.id, r#"{"verified":true,"reason":"ok","changes":{},"warnings":["请试听核对 00:30 处的史料引用"]}"#],
+            )
+            .map_err(|e| e.to_string())?;
+            c.execute(
+                "UPDATE automation_runs SET stage='publishing',content_check_task_id='pool-check' WHERE id=?1",
                 [&first.id],
             )
-            .unwrap();
+            .map_err(|e| e.to_string())?;
             Ok(())
         })
         .unwrap();
-    assert_eq!(database.next_automation().unwrap().unwrap().id, third.id);
-    assert_eq!(database.active_automation_runs().unwrap().len(), 1);
+    let first_publishing = database.automation_run(&first.id).unwrap();
+    publish_input.scheduled_at = database.automation_schedule(&first_publishing).unwrap();
+    let task = database
+        .save_bound_publish_task(
+            None,
+            publish_input,
+            Some(&first_publishing.binding(Slot::Publish)),
+        )
+        .unwrap();
+    assert_eq!(
+        task.douyin_collection
+            .as_ref()
+            .and_then(|c| c.name.as_deref()),
+        Some("三国精讲")
+    );
+    assert_eq!(
+        task.douyin_collection
+            .as_ref()
+            .map(|c| c.account_name.as_str()),
+        Some("")
+    );
+    let ready = database.prepare_publish_task(&task.id).unwrap();
+    assert_eq!(ready.status, "ready");
+    let first_dir = ready.task_directory.clone().unwrap();
+    // Reusing an already valid package creates no duplicate directory (P2-01/P2-05).
+    assert!(database
+        .ensure_ready_publish_package(&task.id)
+        .unwrap()
+        .is_none());
+    let publish_root = std::path::Path::new(&first_dir).parent().unwrap();
+    let count_before = std::fs::read_dir(publish_root).unwrap().count();
+    assert_eq!(
+        database.publish_snapshot(&task.id).unwrap().task_directory,
+        first_dir
+    );
+    assert_eq!(
+        std::fs::read_dir(publish_root).unwrap().count(),
+        count_before
+    );
+    // Damaging/removing a package file rebuilds it cleanly.
+    std::fs::remove_file(std::path::Path::new(&first_dir).join("title.txt")).unwrap();
+    let rebuilt = database.ensure_ready_publish_package(&task.id).unwrap();
+    assert!(rebuilt.is_some());
+    assert_ne!(rebuilt.as_deref(), Some(first_dir.as_str()));
+
+    let first_bound = database.automation_run(&first.id).unwrap();
+    database
+        .complete_automation_production(&first_bound)
+        .unwrap();
+    assert_eq!(
+        database.automation_run(&first.id).unwrap().status,
+        "completed"
+    );
+    assert!(database
+        .automation_publish_account(&task.id)
+        .unwrap()
+        .is_none());
+    assert!(database
+        .automation_publish_target(&task.id)
+        .unwrap()
+        .is_some_and(|target| target.account.is_none()));
+
+    // Unbound automation with explicit "不加入合集" stores a non-null CollectionChoice with name=None (P1-03).
+    let mut no_collection_input = second.input.selection.clone();
+    no_collection_input.collection_name = None;
+    let third_chapter = database
+        .save_chapter(
+            &input.project_id,
+            None,
+            chapters::ChapterInput {
+                title: "第三回".into(),
+                content: "第三章正文内容。".into(),
+            },
+        )
+        .unwrap();
+    no_collection_input.request_key = "pool-third-no-collection".into();
+    no_collection_input.source = audio::AudioSourceInput::Chapter {
+        chapter_id: third_chapter.id.clone(),
+    };
+    no_collection_input.schedule_from_run_id = Some(second.id.clone());
+    let third = database
+        .create_automation(no_collection_input, None)
+        .unwrap();
+    let mut third_publish_input =
+        m4_tests::scoped_input(&database, &project, Some(&third_chapter.id));
+    third_publish_input.title_confirmed = false;
+    third_publish_input.covers_confirmed = false;
+    database
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE automation_runs SET status='running',stage='publishing' WHERE id=?1",
+                [&third.id],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .unwrap();
+    let third_running = database.automation_run(&third.id).unwrap();
+    let third_task = database
+        .save_bound_publish_task(
+            None,
+            third_publish_input,
+            Some(&third_running.binding(Slot::Publish)),
+        )
+        .unwrap();
+    assert_eq!(
+        third_task.douyin_collection,
+        Some(publishing::CollectionChoice {
+            account_id: None,
+            account_name: String::new(),
+            id: None,
+            name: None,
+        })
+    );
+    database.control_automation(&third.id, "cancel").unwrap();
+    // Manual task remains None for both automation_publish_target and unset douyin_collection.
+    let manual_task = database
+        .save_publish_task(None, m4_tests::input(&database, &project))
+        .unwrap();
+    assert!(database
+        .automation_publish_target(&manual_task.id)
+        .unwrap()
+        .is_none());
+    assert!(manual_task.douyin_collection.is_none());
+
+    // Queue metadata carries chapter title and content check warnings into the ready pool.
+    let queue = database.list_publish_queue().unwrap();
+    let item = queue.iter().find(|i| i.task.id == task.id).unwrap();
+    assert_eq!(item.chapter_title.as_deref(), Some("第一回"));
+    assert_eq!(
+        item.task.content_check_warnings,
+        vec!["请试听核对 00:30 处的史料引用"]
+    );
+
+    // Production slot is immediately free and schedule chains +1 day from task1.scheduled_at.
+    let claimed = database.next_automation().unwrap().unwrap();
+    assert_eq!(claimed.id, second.id);
+    assert_eq!(claimed.status, "running");
+    assert_eq!(
+        database.automation_schedule(&claimed).unwrap().as_deref(),
+        Some("2099-01-06T18:30:00+08:00")
+    );
+
+    // Deferred upload of the pool-completed task still prevents duplicates and stops once published.
+    assert!(database
+        .mark_publish_task_upload_started(&task.id, false)
+        .is_ok());
+    assert!(database
+        .mark_publish_task_upload_started(&task.id, false)
+        .is_err());
+    assert!(database
+        .mark_publish_task_upload_started(&task.id, true)
+        .is_ok());
+    database
+        .record_publish_success(
+            &task.id,
+            publishing::PublishRecordInput {
+                confirmed: true,
+                published_at: "2099-01-05T18:35:00Z".into(),
+                post_url: "https://www.douyin.com/video/12345".into(),
+                notes: "".into(),
+            },
+        )
+        .unwrap();
+    assert!(database
+        .mark_publish_task_upload_started(&task.id, true)
+        .is_err());
+}
+
+#[test]
+fn automation_v33_decouples_awaiting_publish_index_and_restores_backup() {
+    let (directory, database, input) = setup();
+    let first = database
+        .create_automation(input.clone(), Some(account()))
+        .unwrap();
+    database
+        .set_automation_status(&first, "awaiting_publish", "待发布")
+        .unwrap();
+    database
+        .with_connection(|c| {
+            freeze_automation_schema(c, 32);
+            c.pragma_update(None, "user_version", 32).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    drop(database);
+    let database = Database::open(directory.path().join("data.sqlite3"));
+    assert_eq!(
+        database
+            .with_connection(|c| c
+                .pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
+                .map_err(|e| e.to_string()))
+            .unwrap(),
+        33
+    );
+    let second = queue_chapter(&database, &input, "second-after-upgrade");
+    assert_eq!(second.status, "running");
+    assert_eq!(
+        database.automation_run(&first.id).unwrap().status,
+        "awaiting_publish"
+    );
+    let backup = database
+        .create_backup(directory.path().to_str().unwrap())
+        .unwrap();
+    database.control_automation(&second.id, "pause").unwrap();
+    database.restore_backup(&backup).unwrap();
+    assert_eq!(
+        database.automation_run(&first.id).unwrap().status,
+        "awaiting_publish"
+    );
+    assert_eq!(
+        database.automation_run(&second.id).unwrap().status,
+        "paused"
+    );
 }
 
 #[test]
 fn automation_queue_v28_migration_preserves_every_column_and_validates_backup() {
     let (directory, database, input) = setup();
     let first = database
-        .create_automation(input.clone(), account())
+        .create_automation(input.clone(), Some(account()))
         .unwrap();
     database.control_automation(&first.id, "pause").unwrap();
     let before = serde_json::to_value(database.automation_run(&first.id).unwrap()).unwrap();
