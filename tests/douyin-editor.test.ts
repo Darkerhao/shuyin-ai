@@ -408,4 +408,89 @@ describe('official editor adapter safeguards (local DOM fixtures)', () => {
     expect(act('read', { video: true })).toMatchObject({ ok: true, videoPreview: true, videoKey: 'blob:current-video' })
     expect(click).toHaveBeenCalledOnce()
   })
+
+  it('normalizes hyphenated Douyin CDN hosts and falls back to img avatars', () => {
+    const inspect = () => runInNewContext(readFileSync('src-tauri/src/douyin_page.js', 'utf8'), { document, location: pageLocation, navigator, getComputedStyle })
+    document.body.insertAdjacentHTML('beforeend', '<div id="header-avatar"><div class="avatar-a"></div></div><span id="douyin-creator-master-side-upload">作品发布</span>')
+    const avatar = document.querySelector('.avatar-a') as HTMLElement
+    avatar.style.backgroundImage = 'url("https://p11.douyinpic.com/aweme/100x100/aweme-avatar/tos-cn-i-account-a.jpeg?from=1")'
+    const baseline = inspect().account.key
+    avatar.style.backgroundImage = 'url("https://p3-pc.douyinpic.com/aweme/200x200/aweme-avatar/tos-cn-i-account-a.jpeg?from=2")'
+    expect(inspect().account.key).toBe(baseline)
+    avatar.style.backgroundImage = 'url("https://p6-sign.douyinpic.com/img/aweme-avatar/tos-cn-i-account-a.jpeg?x-expires=9")'
+    expect(inspect().account.key).toBe(baseline)
+    avatar.style.backgroundImage = 'none'
+    document.querySelector('#header-avatar')!.insertAdjacentHTML('beforeend', '<img src="https://p3-pc.douyinpic.com/aweme/100x100/aweme-avatar/tos-cn-i-account-a.jpeg?x=1">')
+    expect(inspect().account.key).toBe(baseline)
+  })
+
+  it('ignores percentages in editable text or announcements while detecting real upload progress', () => {
+    const inspect = () => runInNewContext(readFileSync('src-tauri/src/douyin_page.js', 'utf8'), { document, location: pageLocation, navigator, getComputedStyle })
+    document.querySelector('[contenteditable]')!.innerHTML = '<span>100%</span>'
+    document.body.insertAdjacentHTML('beforeend', '<div class="notice">100%</div><span>上传成功</span>')
+    expect(inspect()).toMatchObject({ uploading: false, processed: true })
+    document.body.insertAdjacentHTML('beforeend', '<div class="upload-progress-wrap"><span>45%</span></div>')
+    expect(inspect()).toMatchObject({ uploading: true })
+    document.querySelector('.upload-progress-wrap')!.remove()
+    document.body.insertAdjacentHTML('beforeend', '<div class="status-line">视频上传 <span>80%</span></div>')
+    expect(inspect()).toMatchObject({ uploading: true })
+    document.querySelector('.status-line')!.remove()
+    document.body.insertAdjacentHTML('beforeend', '<div class="done-line">上传成功 <span>100%</span></div>')
+    expect(inspect()).toMatchObject({ uploading: false })
+    document.querySelector('.done-line')!.remove()
+    document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><div role="progressbar"></div></div>')
+    expect(inspect()).toMatchObject({ uploading: false, blocked: true })
+  })
+
+  it('validates cover preview by aspect ratio instead of exact original resolution', () => {
+    document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><span>横封面预览（4:3）</span><div class="outer-img-wrap-a"><img id="cover-img"></div><button>完成</button></div>')
+    const img = document.querySelector('#cover-img') as HTMLImageElement
+    Object.defineProperties(img, {
+      complete: { configurable: true, value: true },
+      currentSrc: { configurable: true, value: 'https://example.test/thumb.png' },
+      naturalWidth: { configurable: true, value: 720 },
+      naturalHeight: { configurable: true, value: 540 },
+    })
+    expect(act('coverReady', { ratio: 'landscape' })).toMatchObject({ ok: true, ready: true, size: [720, 540] })
+    Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 1080 })
+    Object.defineProperty(img, 'naturalHeight', { configurable: true, value: 1920 })
+    expect(act('coverReady', { ratio: 'landscape' })).toMatchObject({ ok: true, ready: false })
+    Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 40 })
+    Object.defineProperty(img, 'naturalHeight', { configurable: true, value: 30 })
+    expect(act('coverReady', { ratio: 'landscape' })).toMatchObject({ ok: true, ready: false })
+  })
+
+  it('reports scroll metadata and dispatches scroll events for virtualized collections', () => {
+    document.body.insertAdjacentHTML('beforeend', '<div class="semi-select select-collection-a"><span class="semi-select-selection-text">请选择合集</span></div><div role="listbox"><div class="semi-select-option-list"><div role="option" id="opt-1"><span class="option-title-a">读书</span></div><div role="option" aria-posinset="2"><span class="option-title-b">历史</span></div></div></div>')
+    const listbox = document.querySelector('[role="listbox"]') as HTMLElement
+    Object.defineProperty(listbox, 'clientHeight', { value: 48 })
+    Object.defineProperty(listbox, 'scrollHeight', { value: 120 })
+    const onScroll = vi.fn()
+    listbox.addEventListener('scroll', onScroll)
+    expect(act('collections')).toMatchObject({
+      ok: true,
+      available: true,
+      loaded: true,
+      optionKeys: ['id:opt-1', 'pos:2'],
+      scrollTop: 0,
+      maxScroll: 72,
+    })
+    expect(act('scrollCollections', { step: true })).toMatchObject({ ok: true, scrollTop: 24, maxScroll: 72 })
+    expect(onScroll).toHaveBeenCalledOnce()
+    expect(act('scrollCollections', { top: 200 })).toMatchObject({ ok: true, scrollTop: 72, maxScroll: 72 })
+    expect(onScroll).toHaveBeenCalledTimes(2)
+  })
+
+  it('dispatches non-mutating selection events when preparing a Slate topic', () => {
+    const editor = document.querySelector('[contenteditable]')!
+    editor.textContent = '正文\n#读书'
+    const events: string[] = []
+    document.addEventListener('selectionchange', () => events.push('selectionchange'))
+    editor.addEventListener('mouseup', () => events.push('mouseup'))
+    editor.addEventListener('keyup', event => events.push(`keyup:${(event as KeyboardEvent).key}`))
+    expect(act('prepareTopic', { tag: '#读书', occurrence: 1 })).toMatchObject({ ok: true, confirmed: false })
+    expect(editor.textContent).toBe('正文\n#读书')
+    expect(window.getSelection()!.anchorOffset).toBe(editor.textContent.length)
+    expect(events).toEqual(['selectionchange', 'mouseup', 'keyup:Shift'])
+  })
 })

@@ -59,7 +59,8 @@
     await waitFor(() => radio(label).checked, '快手设置未生效，请手动核对。')
   }
   const picker = () => one(panel, '.ant-picker-input input[placeholder="选择日期时间"]')
-  const clean = s => s.replace(/\u00a0/g, ' ').replace(/\r\n/g, '\n').trim()
+  const clean = s => s.replace(/\u200b/g, '').replace(/\u00a0/g, ' ').replace(/\r\n?/g, '\n').trim()
+  const normalizeDescription = s => clean(s).split('\n').map(line => line.trimEnd()).filter(line => line.length > 0).join('\n')
   const collectionControl = () => {
     const byPlaceholder = [...panel.querySelectorAll('.ant-select')].find(el => (el.querySelector('.ant-select-selection-placeholder')?.textContent || '').includes('合集') || (el.querySelector('input')?.getAttribute('placeholder') || '').includes('合集'))
     if (byPlaceholder) return byPlaceholder
@@ -154,13 +155,18 @@
   if (action === 'fill') {
     const description = editor()
     const value = clean(data.text)
-    requireState(!clean(description.innerText) || clean(description.innerText) === value, '已有其他作品描述，请在快手页面核对。')
-    if (!clean(description.innerText)) {
+    const expectedDescription = normalizeDescription(value)
+    requireState(!normalizeDescription(description.innerText) || normalizeDescription(description.innerText) === expectedDescription, '已有其他作品描述，请在快手页面核对。')
+    if (!normalizeDescription(description.innerText)) {
       description.focus()
-      document.execCommand('insertText', false, value)
+      const inserted = typeof document.execCommand === 'function' ? document.execCommand('insertText', false, value) : false
+      if (!inserted || !clean(description.innerText)) {
+        description.textContent = value
+        description.dispatchEvent(new Event('input', { bubbles: true }))
+      }
       description.blur()
     }
-    requireState(clean(description.innerText) === value, '快手作品描述未完整写入，请检查字数及话题。')
+    requireState(normalizeDescription(description.innerText) === expectedDescription, '快手作品描述未完整写入，请检查字数及话题。')
     await select(data.visibility)
     await select(useScheduled ? '定时发布' : '立即发布')
     if (targetTime) {
@@ -217,7 +223,7 @@
     }
   }
   if (action === 'fill' || action === 'review') {
-    requireState(clean(editor().innerText) === clean(data.text) && radio(data.visibility).checked && radio(useScheduled ? '定时发布' : '立即发布').checked && (!targetTime || picker()?.value === targetTime) && (!data.collection || selectedCollection(collectionControl()) === data.collection), '作品描述、可见范围、定时或合集与任务不符，请手动核对。')
+    requireState(normalizeDescription(editor().innerText) === normalizeDescription(data.text) && radio(data.visibility).checked && radio(useScheduled ? '定时发布' : '立即发布').checked && (!targetTime || picker()?.value === targetTime) && (!data.collection || selectedCollection(collectionControl()) === data.collection), '作品描述、可见范围、定时或合集与任务不符，请手动核对。')
     return true
   }
   const dialog = () => [...document.querySelectorAll('[role=dialog]')].find(el => visible(el) && el.innerText.includes('封面截取') && el.innerText.includes('上传封面'))

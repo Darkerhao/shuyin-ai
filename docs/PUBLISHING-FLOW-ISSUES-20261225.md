@@ -26,18 +26,18 @@
 | P-10 | 快手 / 发布页 | 高危 | **已修复（2026-12-25）** | 合集候选未及时加载、输入时实时 `trim` 吞空格跳光标、后端漏校验与任务包漏写 | `src/modules/publishing/PublishingPage.vue#L108-L113`, `#L312`, `#L991`; `src-tauri/src/database/publishing.rs#L399-L404`, `#L803-L851` |
 | P-11 | 快手 | 高危 | **已修复（2026-12-25）** | 定时日历最多翻 1 个月、未做设备时区转换、时间列未判空 | `src-tauri/src/kuaishou.rs#L198-L201`, `src-tauri/src/kuaishou_editor.js#L133-L143` |
 | P-12 | 备份 / 任务包 | 高危 | **已修复（2026-12-25）** | 任务包目录丢失后未清空 `task_directory`，导致完整备份整体失败；漏打包 `publish-settings.txt` | `src-tauri/src/database/publishing.rs#L565`, `src-tauri/src/database/full_backup.rs#L16-L25`, `#L138-L152`, `#L326-L348` |
-| P-13 | 抖音 | 中危 | 待修复 | 头像指纹正则过窄，易误判换号或 `identityKey="0"` 卡死超时 | `src-tauri/src/douyin_page.js#L14-L20`, `src-tauri/src/douyin.rs#L140-L155` |
-| P-14 | 抖音 | 中危 | 待修复 | 导航白名单仅允许 `creator.douyin.com`，扫码 / 风控跳转会被拦截 | `src-tauri/src/douyin.rs#L48-L54` |
-| P-15 | 抖音 | 中危 | 待修复 | 全页文本扫描易将正文或公告中的百分比误判为「上传中」 | `src-tauri/src/douyin_page.js#L10`, `#L25` |
-| P-16 | 抖音 | 中危 | 待修复 | `drive()` 跳转上传页存在无上限递归 | `src-tauri/src/douyin_flow.rs#L791-L817` |
-| P-17 | 抖音 | 中危 | 待修复 | 等待视频预览期间遇官方弹窗直接 `failed`，未转人工等待 | `src-tauri/src/douyin_flow.rs#L945`, `src-tauri/src/douyin_editor.js#L25-L27` |
+| P-13 | 抖音 | 中危 | **已修复（2026-12-26）** | 头像指纹正则过窄，易误判换号或 `identityKey="0"` 卡死超时 | `src-tauri/src/douyin_page.js#L14-L20`, `src-tauri/src/douyin.rs#L140-L155` |
+| P-14 | 抖音 | 中危 | **已修复（2026-12-26）** | 导航白名单仅允许 `creator.douyin.com`，扫码 / 风控跳转会被拦截 | `src-tauri/src/douyin.rs#L48-L54` |
+| P-15 | 抖音 | 中危 | **已修复（2026-12-26）** | 全页文本扫描易将正文或公告中的百分比误判为「上传中」 | `src-tauri/src/douyin_page.js#L10`, `#L25` |
+| P-16 | 抖音 | 中危 | **已修复（2026-12-26）** | `drive()` 跳转上传页存在无上限递归 | `src-tauri/src/douyin_flow.rs#L791-L817` |
+| P-17 | 抖音 | 中危 | **已修复（2026-12-26）** | 等待视频预览期间遇官方弹窗直接 `failed`，未转人工等待 | `src-tauri/src/douyin_flow.rs#L945`, `src-tauri/src/douyin_editor.js#L25-L27` |
 | P-18 | 双平台 / 校验 | 中危 | **已修复（2026-12-25）** | 标签格式未在保存与生成任务包时前置校验，视频传完后才报错 | `src-tauri/src/database/publishing.rs#L827`, `src-tauri/src/douyin_editor.js#L52-L56` |
-| P-19 | 双平台 / 文案 | 中危 | 待修复 | 正文空行归一化差异，且快手 `execCommand` 易误报与仅粘贴纯文本话题 | `src-tauri/src/douyin_editor.js#L9`, `#L192-L210`; `src-tauri/src/kuaishou_editor.js#L118` |
-| P-20 | 抖音 / 封面合集话题 | 中危 | 待修复 | 封面强匹配原图尺寸、合集无虚拟列表滚动、`prepareTopic` 未触发 Slate 输入事件 | `src-tauri/src/douyin_editor.js#L56-L75`, `#L155-L185`, `#L226-L233` |
+| P-19 | 双平台 / 文案 | 中危 | **已修复（2026-12-26）** | 正文空行归一化差异，且快手 `execCommand` 易误报与仅粘贴纯文本话题 | `src-tauri/src/douyin_editor.js#L9`, `#L192-L210`; `src-tauri/src/kuaishou_editor.js#L118` |
+| P-20 | 抖音 / 封面合集话题 | 中危 | **已修复（2026-12-26）** | 封面强匹配原图尺寸、合集无虚拟列表滚动、`prepareTopic` 未触发 Slate 输入事件 | `src-tauri/src/douyin_editor.js#L56-L75`, `#L155-L185`, `#L226-L233` |
 | P-21 | 发布页 | 中危 | **已修复（2026-12-25）** | 编辑正文或标签未清空 `titleConfirmed` | `src/modules/publishing/PublishingPage.vue#L590-L614` |
-| P-22 | 发布页 | 低危 | 待修复 | 切换「定时发布」将秒数截断为 `:00`，会立即触发红字校验错误 | `src/modules/publishing/PublishingPage.vue#L62-L65` |
-| P-23 | 自动制作 | 低危 | 待修复 | 发布准备完成提示语写死「禁止保存和定时设置已填写」 | `src-tauri/src/automation.rs#L731` |
-| P-24 | 跨平台 UI | 低危 | 待修复 | 非 Windows 平台辅助发布按钮仍可点击，点击后才报错 | `src/modules/publishing/PublishingPage.vue`, `src/modules/publishing/DouyinVerification.vue` |
+| P-22 | 发布页 | 低危 | **已修复（2026-12-26）** | 切换「定时发布」将秒数截断为 `:00`，会立即触发红字校验错误 | `src/modules/publishing/PublishingPage.vue#L62-L65` |
+| P-23 | 自动制作 | 低危 | **已修复（2026-12-26）** | 发布准备完成提示语写死「禁止保存和定时设置已填写」 | `src-tauri/src/automation.rs#L731` |
+| P-24 | 跨平台 UI | 低危 | **已修复（2026-12-26）** | 非 Windows 平台辅助发布按钮仍可点击，点击后才报错 | `src/modules/publishing/PublishingPage.vue`, `src/modules/publishing/DouyinVerification.vue` |
 
 ---
 
@@ -228,7 +228,15 @@
 2. **P1（已修复，2026-12-25）**：P-05、P-06、P-09、P-10、P-11、P-18、P-21。
    - **修复摘要**：新增 `publish_snapshot_unchecked_schedule` 与 `validate_task_schedule` 区分材料变更与定时过期；快手上传后遇定时过期保留「定时发布」选项并继续完成描述、可见范围、合集与封面填写后再提示重设时间；抖音最终核对遇手动任务定时过期转为 `waiting("settings")`；快手合集改为全表扫描并按去重键检查唯一性，重名报错交人工核对，并在 `PublishingPage` 进入快手模式即加载候选、失焦/保存时才 `trim`、补齐后端校验与 `publish-settings.txt`「加入合集」输出；快手定时改为传 ISO-8601 字符串由脚本按设备本地时区格式化、日历最多翻 12 个月并对时间列判空；前后端补齐 `#标签` 格式前置校验与自检降级；编辑正文与标签时统一重置 `titleConfirmed = false`。
    - **验证**：`node --check src-tauri/src/kuaishou_editor.js`、`npm run lint`（`--max-warnings 0`）、`npm run build`（含 `vue-tsc --noEmit`）通过；`npx vitest run tests/publishing.test.ts tests/kuaishou-editor.test.ts tests/douyin-editor.test.ts tests/publish-queue.test.ts --maxWorkers=2` 为 `4 passed (4), 96 passed (96)`；`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` 零警告通过；`cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --quiet` 为 `402 passed; 0 failed; 3 ignored`。未进行打包安装或真实账号端到端复验。
-3. **P2（待修复，增强官方 DOM 抗变动与体验细节）**：P-13～P-17、P-19、P-20、P-22～P-24。
+3. **P2（已修复，2026-12-26）**：P-13～P-17、P-19、P-20、P-22～P-24。
+   - **修复摘要**：
+     - `P-13` & `P-15`：`douyin_page.js` 兼容 `<img>` 头像与带连字符的 `douyinpic.com` 子域并剔除 `/aweme/\d+x\d+/` 与 `/img/` 前缀；将上传/处理/完成检测收敛至排除编辑区、对话框、下拉列表与导航栏的节点，且独立百分比仅在上传/进度/视频容器或含上传/处理/转码提示的父节点内有效；`douyin.rs` 在已登录但头像指纹长期为 `0` 超时时返回明确诊断提示。
+     - `P-14`：`douyin.rs` 拆分 `allowed_url`（放行 `creator.douyin.com`、`sso.douyin.com`、`login.douyin.com`、`open.douyin.com`、`verify.snssdk.com`）、`is_creator_url` 与 `is_auth_url`；仅在 `creator.douyin.com` 注入脚本，停留在认证/风控域名时返回 `login` 状态页。
+     - `P-16` & `P-17`：`douyin_flow.rs` 移除 `drive()` 的无上限递归，改为最多 2 次上传页跳转的有界循环（`upload_navigation_action`），超限转 `waiting("page")`；等待视频预览和最终核对遇到官方弹窗（`page.blocked` 或 `is_dialog_blocked_error`）改为转入 `waiting("page")` 保留已上传进度。
+     - `P-19`：抖音 `clean()` 与 `normalize_editor_text()` 同步将 `\u00a0` 归一化为空格；快手 `kuaishou_editor.js` 增加 `normalizeDescription` 兼容空行折叠、`\u200b` 与行尾空白，`execCommand('insertText')` 返回失败或未写入时回退 `textContent + input` 事件（截断/不一致仍严格报错）；前端快手说明与完成提示补充「纯文本 `#话题`，需官方话题关联请在快手编辑器中选择」。
+     - `P-20`：抖音 `coverReady` 改为校验宽高比误差 `<= 0.05` 且边长 `>= 100`；抖音合集接入 `optionKeys`、`scrollTop`、`maxScroll` 与同步 `scrollCollections` 动作，Rust 侧 `load_collection_options` 分页扫描去重并在选中前滚回目标页；`prepareTopic` 在设置选区后派发 `selectionchange`、`mouseup` 与不改文本的 `keyup(Shift)` 事件。
+     - `P-22`、`P-23`、`P-24`：切换「定时发布」时抖音默认当前时间 +2 小时 5 分钟、快手默认 +5 分钟；自动制作进入 `awaiting_publish` 的完成提示按实际 `allow_download` 与 `scheduled` 动态生成；新增 `src/lib/platform.ts`（`isAssistedPublishSupported`），非 Windows 桌面端提前禁用辅助发布按钮并引导导出任务包与打开官方入口，同时阻断 `assist=1` 自动启动。
+   - **验证**：`node --check src-tauri/src/{douyin_page,douyin_editor,kuaishou_editor}.js`、`npm run lint`（`--max-warnings 0`）、`npm run build`（含 `vue-tsc --noEmit`）通过；`npx vitest run tests/publishing.test.ts tests/douyin.test.ts tests/douyin-editor.test.ts tests/kuaishou-editor.test.ts tests/publish-queue.test.ts --maxWorkers=2` 为 `5 passed (5), 122 passed (122)`；`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings` 零警告通过；`cargo test --manifest-path src-tauri/Cargo.toml --locked` 为 lib `405 passed; 0 failed; 3 ignored`、`music_permissions` `2 passed; 0 failed`；`git diff --check` 通过。尚未构建桌面安装包或在真实抖音/快手账号下进行端到端验收。
 
 ### Windows 隔离实例原生复验（2026-12-25）
 
@@ -246,5 +254,25 @@
   8. `P-02`：真实抖音 WebView2 跑通至 `review`，`stop_douyin_task` 暂停为 `stopped` 后再次 `start_douyin_task` 无缝恢复至 `review`，`uploads === 1` 且最终发布点击为 0。
   9. `P-12`：删除某 `ready` 任务包目录后 `create_full_backup` 仍成功且 `manifest.json` 含 `publish-settings.txt`；`inspect_full_backup` / `restore_full_backup` 恢复后完整任务保持 `ready` 且 `publish-settings.txt` 保留合集信息，丢包任务降级 `draft` 且 `taskDirectory === null`。
 - **仍待后续验收范围**：`P-01`、`P-03`、`P-04`、`P-06`、`P-07` 当前由 Rust 单元测试覆盖（其中 `P-06` 抖音 2 小时提前量无法在短期实时时钟下等待复现）；尚未构建正式安装包或在真实抖音/快手账号下进行端到端验收。
+
+### P2 Windows 隔离实例原生复验（2026-12-26）
+
+- **隔离配置与产物**：使用独立标识 `com.shuyin.p2-verify-20261226` 与忽略目录 `output/publishing-p2-verify-20261226/`（本地阻塞代理拦截外网，未接触正式 `com.shuyin.desktop` 数据库、`D:\书引 AI` 或真实账号）。
+- **构建命令**：`. ./.tools/env.ps1; npx tauri build --debug --no-bundle --config output/publishing-p2-verify-20261226/tauri-isolated.json` → 退出码 0，生成 `src-tauri/target/debug/shuyin-ai.exe`。
+- **执行命令**：`D:\MyWork\software\shuyin-video-node\v24.22.2\node.exe output/publishing-p2-verify-20261226/verify-p2-native.cjs` → 退出码 0，结果保存于 `output/publishing-p2-verify-20261226/native-result.json` 与截图 `p2-ui.png`。
+- **复验过程中捕获并即时修复的 3 处真实缺陷**：
+  1. `douyin_page.js`（`P-15`）：百分比兜底检查 `e.parentElement?.textContent` 时，直接挂在 `<body>` 下的公告 `100%` 会命中 `<body>` 内其他区域的「上传成功」而误判「视频上传中…」；已排除 `body`/`documentElement`、长度 `> 40` 或含「上传成功/上传完成」的容器，并收紧状态关键词。
+  2. `douyin_editor.js`（`P-20b`）：`[role="listbox"], .semi-select-option-list` 在嵌套 DOM 下同时命中外层与内层导致 `popups.length === 2` 而将 `popup` 置空；已过滤被其他匹配节点包含的子节点，保留最外层弹层。
+  3. `douyin_flow.rs`（`P-20b`）：虚拟列表停在末尾空窗口（`loaded == false`、`scroll_top > 0`）再次调用 `load_collection_options` 时跳过了回顶逻辑；已调整为只要 `scroll_top > 0 && max_scroll > 0` 即先回顶再检查 `loaded`。
+- **已通过原生复验项（8 项全部通过）**：
+  1. `P-22` + `P-19`（UI）：主窗口切换「定时发布」时抖音默认 `+125` 分钟、快手默认 `+5` 分钟，均无红字报错；快手说明提示「纯文本话题」。
+  2. `P-19`（快手 WebView2）：`execCommand` 写入折叠空行与 `\u200b` 仍通过回读；`execCommand` 返回 `false` 时自动回退 `textContent + input` 事件，零最终发布点击。
+  3. `P-14`：真实抖音 WebView2 放行 `sso.douyin.com/login` 且不报错、不注入创作者脚本。
+  4. `P-13`：账号头像指纹在 `<img>`（`p3-pc.douyinpic.com/aweme/100x100`）与 CSS `background-image`（`p6-sign.douyinpic.com/img`）之间保持一致（`key: "1410736321"`）。
+  5. `P-15` + `P-17`：公告节点 `100%` 不再卡住上传判定；官方弹窗进入 `waiting("page")` 且移除弹窗后无缝恢复、不重复上传（`uploads === 1`）。
+  6. `P-20c`：`prepareTopic` 派发 `selectionchange`、`mouseup` 与 `keyup`，成功确认 `#读书` 与 `#AI_阅读`。
+  7. `P-20a`：压缩预览图 `720×540`（4:3）与 `540×720`（3:4）均通过宽高比校验并完成双封面保存。
+  8. `P-20b`：抖音虚拟列表合集分页扫描全部 7 项，滚回目标页选中 `P2远端合集`，流转至 `review`，零最终发布点击。
+- **仍待后续验收范围**：`P-16`、`P-23`、`P-24` 当前由 Rust / Vitest 单元测试覆盖；尚未构建正式发布安装包或在真实抖音/快手账号下进行登录风控、真实 DOM 与人工半自动发布冒烟。
 
 修复后建议按模块补齐对应的 Rust 单元测试、Vitest / Node 页面脚本回归，并在 Windows 隔离实例中分别验证抖音与快手的真实登录、上传、合集匹配、定时设置与人工交接链路。

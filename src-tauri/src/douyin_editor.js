@@ -6,7 +6,7 @@
     return elements[0]
   }
   const exact = (root, text) => [...root.querySelectorAll('*')].filter(e => e.children.length === 0 && e.textContent.trim() === text && visible(e))
-  const clean = text => text.replace(/\u200b/g, '').replace(/\r\n/g, '\n').replace(/\n+/g, '\n').trim().split('\n')
+  const clean = text => text.replace(/\u200b/g, '').replace(/\u00a0/g, ' ').replace(/\r\n/g, '\n').replace(/\n+/g, '\n').trim().split('\n')
     .map(line => /^(?:\s*#[\p{L}\p{N}_]+\s*)+$/u.test(line) ? line.trim().split(/\s+/).join(' ') : line).join('\n')
   const setting = (heading, names) => {
     const root = unique(exact(document, heading), `${heading}入口已变化，请人工核对。`).closest('[class^="content-"]')
@@ -74,6 +74,11 @@
         const selection = window.getSelection()
         selection.removeAllRanges()
         selection.addRange(range)
+        // Notify Slate / mention listeners of the caret update without mutating text.
+        document.dispatchEvent(new Event('selectionchange'))
+        const MouseEv = window.MouseEvent || Event
+        descriptionInput.dispatchEvent(new MouseEv('mouseup', { bubbles: true }))
+        descriptionInput.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', code: 'ShiftLeft', bubbles: true }))
         return { ok: true, confirmed: false }
       }
       const selection = window.getSelection()
@@ -152,12 +157,31 @@
         videoKey: videos.map(v => v.currentSrc || v.src).filter(Boolean).join('|'),
       }
     }
-    if (['collections', 'openCollections', 'selectCollection'].includes(action)) {
+    if (['collections', 'openCollections', 'scrollCollections', 'selectCollection'].includes(action)) {
       if ([...document.querySelectorAll('[role="dialog"]')].some(visible)) throw new Error('请先处理官方页弹窗。')
       const controls = [...document.querySelectorAll('.semi-select[class*="select-collection-"]')].filter(visible)
-      if (controls.length !== 1) return { ok: true, available: false, loaded: false, options: [], selected: null }
+      if (controls.length !== 1) return { ok: true, available: false, loaded: false, options: [], optionKeys: [], scrollTop: 0, maxScroll: 0, selected: null }
       const control = controls[0]
       const collectionName = element => element.querySelector('[class^="selected-item-title-"], [class^="option-title-"]')?.textContent.trim() || element.textContent.trim()
+      const collectionScroller = popup => {
+        if (!popup) return null
+        if (popup.scrollHeight > popup.clientHeight) return popup
+        const nested = [...popup.querySelectorAll('*')].find(el => el.scrollHeight > el.clientHeight && el.clientHeight > 0)
+        return nested || popup
+      }
+      const collectionOptionKey = (el, index, optionElements, scroller, popup) => {
+        if (el.id) return `id:${el.id}`
+        const pos = el.getAttribute('aria-posinset')
+        if (pos) return `pos:${pos}`
+        const rowHeight = el.offsetHeight > 0 ? el.offsetHeight : (scroller && optionElements.length ? Math.max(1, scroller.clientHeight / optionElements.length) : 24)
+        const inner = popup?.querySelector('.semi-select-option-list, .rc-virtual-list-holder-inner') || popup?.firstElementChild
+        const transform = inner ? (inner.style?.transform || getComputedStyle(inner).transform || '') : ''
+        const translateMatch = transform.match(/translateY\(([-\d.]+)px\)/i)
+        const matrixMatch = !translateMatch ? transform.match(/matrix\([^,]+,[^,]+,[^,]+,[^,]+,[^,]+,\s*([-\d.]+)\)/i) : null
+        const offset = translateMatch ? Number(translateMatch[1]) : matrixMatch ? Number(matrixMatch[1]) : (scroller ? scroller.scrollTop : 0)
+        const firstRow = Math.round(offset / rowHeight)
+        return `row:${firstRow + index}`
+      }
       const selection = control.querySelector('.semi-select-selection-text')
       const selected = selection ? collectionName(selection) : ''
       const name = selected && selected !== '请选择合集' ? selected : null
@@ -165,9 +189,26 @@
         if (control.getAttribute('aria-expanded') !== 'true' && ![...document.querySelectorAll('[role="listbox"], .semi-select-option-list')].some(visible)) control.click()
         return { ok: true }
       }
-      const popups = [...document.querySelectorAll('[role="listbox"], .semi-select-option-list')].filter(visible)
+      const rawPopups = [...document.querySelectorAll('[role="listbox"], .semi-select-option-list')].filter(visible)
+      const popups = rawPopups.filter(el => !rawPopups.some(other => other !== el && other.contains(el)))
       const popup = popups.length === 1 ? popups[0] : null
-      const options = popup ? [...popup.querySelectorAll('[role="option"]')].filter(e => visible(e) && e.getAttribute('aria-disabled') !== 'true').map(e => ({ id: null, name: collectionName(e) })) : []
+      const scroller = collectionScroller(popup)
+      const scrollTop = scroller ? scroller.scrollTop : 0
+      const maxScroll = scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : 0
+      if (action === 'scrollCollections') {
+        if (!scroller) return { ok: true, scrollTop: 0, maxScroll: 0 }
+        const target = typeof payload.top === 'number' && Number.isFinite(payload.top)
+          ? Math.max(0, Math.min(maxScroll, payload.top))
+          : payload.step
+            ? Math.min(maxScroll, scroller.scrollTop + Math.max(24, scroller.clientHeight - 24))
+            : scroller.scrollTop
+        scroller.scrollTop = target
+        scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
+        return { ok: true, scrollTop: scroller.scrollTop, maxScroll }
+      }
+      const optionElements = popup ? [...popup.querySelectorAll('[role="option"]')].filter(e => visible(e) && e.getAttribute('aria-disabled') !== 'true') : []
+      const options = optionElements.map(e => ({ id: null, name: collectionName(e) }))
+      const optionKeys = optionElements.map((e, index) => collectionOptionKey(e, index, optionElements, scroller, popup))
       const filtered = popup && [...popup.querySelectorAll('input')].some(input => input.value.trim())
       const loaded = Boolean(popup && options.length && !filtered && popup.getAttribute('aria-busy') !== 'true' && !popup.querySelector('[role="progressbar"], .semi-spin-spinning'))
       if (action === 'selectCollection') {
@@ -175,12 +216,12 @@
           if (name) throw new Error('网页已加入合集，请先在官方页移除后重新核对。')
         } else {
           if (!loaded) throw new Error('合集选项尚未完整显示，请人工核对。')
-          const matches = [...popup.querySelectorAll('[role="option"]')].filter(e => visible(e) && e.getAttribute('aria-disabled') !== 'true' && collectionName(e) === payload.name)
+          const matches = optionElements.filter(e => collectionName(e) === payload.name)
           unique(matches, '目标合集重名或已失效，请重新选择。').click()
         }
         return { ok: true }
       }
-      return { ok: true, available: true, loaded, options, selected: name }
+      return { ok: true, available: true, loaded, options, optionKeys, scrollTop, maxScroll, selected: name }
     }
     if (action === 'previewVideo') {
       previewVideo()
@@ -227,8 +268,8 @@
       const popup = modal()
       const label = payload.ratio === 'landscape' ? '横封面预览（4:3）' : '竖封面预览（3:4）'
       if (!popup.innerText.includes(label)) throw new Error('封面设置比例不符，请人工核对。')
-      const expected = payload.ratio === 'landscape' ? [1440, 1080] : [1080, 1440]
-      const image = [...popup.querySelectorAll('[class^="outer-img-wrap-"] > img')].find(img => img.complete && img.naturalWidth === expected[0] && img.naturalHeight === expected[1])
+      const targetRatio = payload.ratio === 'landscape' ? 4 / 3 : 3 / 4
+      const image = [...popup.querySelectorAll('[class^="outer-img-wrap-"] > img')].find(img => img.complete && img.naturalWidth >= 100 && img.naturalHeight >= 100 && Math.abs(img.naturalWidth / img.naturalHeight - targetRatio) <= 0.05)
       const finish = [...popup.querySelectorAll('button')].find(button => visible(button) && button.innerText.trim() === '完成')
       let previewKey = 0
       for (const c of image?.currentSrc ?? '') previewKey = (Math.imul(previewKey, 31) + c.charCodeAt(0)) | 0

@@ -1,5 +1,15 @@
 # 书引 AI 开发计划与验收标准
 
+## 发布视频流程 P2 修复与 Windows 隔离实例复验（2026-12-26）
+
+按 [PUBLISHING-FLOW-ISSUES-20261225.md](PUBLISHING-FLOW-ISSUES-20261225.md) 修复其余全部 10 项 P2 问题（`P-13`～`P-17`、`P-19`、`P-20`、`P-22`～`P-24`），无数据库迁移、新依赖或权限变更，版本影响按 `fix` / patch 判断，不手动升版本。涵盖：
+
+- 抖音页面检测与导航：兼容 `<img>` 头像与带连字符 CDN 子域、已登录但头像指纹长期为 `0` 超时给出诊断提示；拆分 `allowed_url` / `is_creator_url` / `is_auth_url`，放行 `sso.douyin.com`、`login.douyin.com`、`open.douyin.com`、`verify.snssdk.com` 且仅在 `creator.douyin.com` 注入脚本；上传进度检测排除编辑区、弹窗、下拉列表、导航栏及 `body`/`documentElement` 宽泛父节点；
+- 抖音流程抗抖动与合集滚动：移除 `drive()` 无上限递归改为最多 2 次跳转的有界循环；等待预览及最终核对遇弹窗转 `waiting("page")`；封面就绪改为宽高比校验（容差 0.05，边长 ≥ 100）；合集过滤嵌套弹层、补齐分页滚动去重、回顶判空与目标页回滚；`prepareTopic` 补发无副作用的选区/鼠标/按键事件；
+- 双平台文案、自动提示语与前端体验：统一 `\u00a0` / 空行归一化并在快手 `execCommand` 失败或空写入时回退 `textContent + input`（截断仍报错），补充纯文本话题提示；定时默认提前量（抖音 +2h5m，快手 +5m）；自动完成提示按实际保存权限与发布模式动态生成；新增 `src/lib/platform.ts` 提前在非 Windows 桌面端禁用辅助发布并引导任务包流程。
+
+Windows 隔离实例复验（`com.shuyin.p2-verify-20261226`，本地阻塞代理、不接触正式数据或真实账号）：`. ./.tools/env.ps1; npx tauri build --debug --no-bundle --config output/publishing-p2-verify-20261226/tauri-isolated.json` 与 `D:\MyWork\software\shuyin-video-node\v24.22.2\node.exe output/publishing-p2-verify-20261226/verify-p2-native.cjs` 退出码均为 0，8 项断言全部通过（覆盖 `P-13`、`P-14`、`P-15`、`P-17`、`P-19`、`P-20`、`P-22`），并在复验中捕获修复了 `douyin_page.js`（`body` 父节点误判 `100%`）、`douyin_editor.js`（嵌套弹层被置空）与 `douyin_flow.rs`（末尾空窗口未先回顶）3 处真实缺陷。目视核对 `p2-ui.png` 无布局或校验报错异常。`P-16`、`P-23`、`P-24` 由单测覆盖；真实账号与正式安装包验收仍待执行。
+
 ## 发布视频流程 P0/P1 Windows 隔离实例原生复验（2026-12-25）
 
 使用独立标识 `com.shuyin.p0p1-verify-20261225` 与忽略目录 `output/publishing-p0p1-verify-20261225/`（本地阻塞代理隔离外部网络，不接触正式数据库、`D:\书引 AI` 或真实账号）完成真实 Windows Debug WebView2 复验：

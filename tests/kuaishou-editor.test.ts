@@ -379,3 +379,64 @@ it('navigates multiple months, formats ISO schedule in local time, guards missin
     collection: null,
   })).resolves.toBe(true)
 })
+
+it('normalizes blank lines and falls back when execCommand fails without hiding truncation', async () => {
+  const createEditorPage = (opts: { execResult: boolean, collapseOnWrite?: boolean, truncateOnWrite?: boolean }) => {
+    const page = document.implementation.createHTMLDocument()
+    page.body.innerHTML =
+      '<div class="user-info-dpd">创作者</div><div class="user-name">创作者</div><div class="user-kwai-id">123</div>' +
+      '<section role="tabpanel" class="ant-tabs-tabpane-active"><video></video>' +
+      '<div id="work-description-edit" contenteditable="true"></div>' +
+      '<label><input type="radio" checked>所有人可见</label>' +
+      '<label><input type="radio" checked>立即发布</label>' +
+      '</section>'
+    const editor = page.querySelector('#work-description-edit')!
+    for (const node of page.querySelectorAll('*')) {
+      Object.defineProperty(node, 'innerText', {
+        get: () => node.textContent,
+        set: (value: string) => { node.textContent = value },
+      })
+      Object.defineProperty(node, 'getClientRects', { value: () => [1] })
+    }
+    Object.defineProperty(page.querySelector('video')!, 'currentSrc', { value: 'blob:video' })
+    const inputEvents = vi.fn()
+    editor.addEventListener('input', inputEvents)
+    page.execCommand = vi.fn((_cmd: string, _ui: boolean, value: string) => {
+      if (!opts.execResult) return false
+      if (opts.truncateOnWrite) editor.textContent = value.slice(0, 4)
+      else if (opts.collapseOnWrite) editor.textContent = value.replace(/\n+/g, '\n') + '\u200b'
+      else editor.textContent = value
+      return true
+    })
+    const source = readFileSync('src-tauri/src/kuaishou_editor.js', 'utf8')
+    const act = runInNewContext(source, {
+      document: page, location: new URL('https://cp.kuaishou.com/article/publish/video'),
+      getComputedStyle: () => ({ visibility: 'visible' }), setTimeout, Date, Event, MouseEvent,
+    })
+    return { act, editor, execCommand: page.execCommand, inputEvents }
+  }
+
+  const basePayload = {
+    account: { name: '创作者', id: '123' },
+    video: 'blob:video',
+    text: '第一段正文\n\n第二段正文\n\n#读书 #好书分享',
+    visibility: '所有人可见',
+    time: null,
+    collection: null,
+  }
+
+  const collapsed = createEditorPage({ execResult: true, collapseOnWrite: true })
+  await expect(collapsed.act('fill', basePayload)).resolves.toBe(true)
+  await expect(collapsed.act('review', basePayload)).resolves.toBe(true)
+  expect(collapsed.inputEvents).not.toHaveBeenCalled()
+
+  const fallback = createEditorPage({ execResult: false })
+  await expect(fallback.act('fill', basePayload)).resolves.toBe(true)
+  expect(fallback.execCommand).toHaveBeenCalledOnce()
+  expect(fallback.inputEvents).toHaveBeenCalledOnce()
+  await expect(fallback.act('review', basePayload)).resolves.toBe(true)
+
+  const truncated = createEditorPage({ execResult: true, truncateOnWrite: true })
+  await expect(truncated.act('fill', basePayload)).rejects.toThrow('快手作品描述未完整写入，请检查字数及话题。')
+  expect(truncated.inputEvents).not.toHaveBeenCalled()
+})

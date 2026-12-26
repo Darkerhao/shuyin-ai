@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { chapterIdFromQuery, chapterOwner, chapterQuery } from '../../types/chapter'
 import { displayPath } from '@/lib/displayPath'
+import { isAssistedPublishSupported } from '@/lib/platform'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -45,6 +46,7 @@ const assistant = ref<InstanceType<typeof DouyinVerification> | null>(null)
 const nextTasks = ref<PublishQueueItem[]>([])
 const nextTaskId = ref<string | null>(null)
 const desktop = isDesktop()
+const assistedSupported = isAssistedPublishSupported(desktop)
 const title = ref('')
 const loaded = ref(false)
 const tasks = ref<PublishTask[]>([])
@@ -59,10 +61,13 @@ const platform = computed(() => draft.value.platform ?? 'douyin')
 const platformLabel = computed(() => publishPlatforms[platform.value])
 const isKuaishou = computed(() => platform.value === 'kuaishou')
 const published = computed(() => selected.value?.status === 'published')
-const nowScheduled = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16) + ':00+08:00'
+const defaultScheduledAt = (targetPlatform = platform.value) => {
+  const leadMs = targetPlatform === 'kuaishou' ? 5 * 60_000 : (2 * 60 + 5) * 60_000
+  return new Date(Date.now() + leadMs + 8 * 3600000).toISOString().slice(0, 16) + ':00+08:00'
+}
 const publishMode = computed({
   get: () => draft.value.scheduledAt === null ? 'immediate' : 'scheduled',
-  set: (mode: string) => { draft.value.scheduledAt = mode === 'scheduled' ? nowScheduled() : null },
+  set: (mode: string) => { draft.value.scheduledAt = mode === 'scheduled' ? defaultScheduledAt() : null },
 })
 const scheduledTime = computed({
   get: () => draft.value.scheduledAt?.slice(0, 16) ?? '',
@@ -120,7 +125,7 @@ async function loadCollectionOptions() {
   catch { collectionOptions.value = [] }
 }
 watch(isKuaishou, value => {
-  if (value && desktop) void loadCollectionOptions()
+  if (value && assistedSupported) void loadCollectionOptions()
 }, { immediate: true })
 watch([draft, () => selected.value?.id], () => {
   kuaishouAccount.value = null
@@ -219,6 +224,10 @@ async function loadTask() {
     delete query.assist
     await router.replace({ path: route.path, query })
     await nextTick()
+    if (!assistedSupported) {
+      message.value = '应用内辅助发布目前仅支持 Windows，请导出任务包并在官方页面手动上传。'
+      return
+    }
     if (isKuaishou.value) await startKuaishou()
     else await assistant.value?.start()
   }
@@ -321,6 +330,7 @@ async function prepareAssistantTask() {
   return selected.value!
 }
 const startKuaishou = () => run(async () => {
+  if (!assistedSupported) throw new Error('应用内快手辅助发布目前仅支持 Windows，请导出任务包并在官方页面手动发布。')
   kuaishouAccount.value = null
   void loadCollectionOptions()
   const task = await prepareAssistantTask()
@@ -343,7 +353,7 @@ const uploadKuaishou = () => run(async () => {
   kuaishouStatus.value = '正在上传并填写作品，请在快手窗口查看进度。关闭快手窗口可中止辅助操作。'
   try {
     await api.startKuaishouTask(task.id, account, kuaishouCover.value)
-    kuaishouStatus.value = '填写完成。请核对转码、话题、封面、可见范围与发布时间，按需填写作者声明并亲自发布。'
+    kuaishouStatus.value = '填写完成。话题已按纯文本 #话题 填入，如需官方话题关联请在快手编辑器中选择；核对转码、封面、可见范围、发布时间及作者声明后亲自发布。'
   } catch (cause) {
     kuaishouStatus.value = '请在快手窗口检查当前作品。' + String(cause)
     throw cause
@@ -1192,7 +1202,7 @@ onMounted(() => { if (desktop) void loadTask() })
           >
             <template v-if="isKuaishou">
               <strong class="block">快手辅助发布</strong>
-              先核对账号，再上传成片并填写描述、话题、查看权限与时间。请在快手核对预览和作者声明后亲自发布。
+              先核对账号，再上传成片并填写描述、纯文本话题（如需官方话题关联请在快手页选择）、查看权限与时间。请在快手核对预览和作者声明后亲自发布。
             </template>
             <template v-else-if="automaticMaterialsChecked">
               <strong class="block">发布材料已通过自动流程校验</strong>
@@ -1218,18 +1228,27 @@ onMounted(() => { if (desktop) void loadTask() })
               若作品已经实际发布，可直接记录发布成功。
             </template>
           </p>
+          <p
+            v-if="desktop && !assistedSupported"
+            id="publish-platform-notice"
+            class="notice"
+            role="status"
+          >
+            应用内辅助发布目前仅支持 Windows。请先点击「{{ automaticMaterialsChecked ? '导出任务包' : '确认并导出任务包' }}」，再打开{{ isKuaishou ? '快手创作者服务平台' : '抖音创作者中心' }}手动上传与发布。
+          </p>
           <div class="actions">
             <Button
               id="publish-confirm"
-              class="publish-primary-action"
+              :class="{ 'publish-primary-action': assistedSupported }"
               aria-describedby="publish-confirmation-help"
-              :disabled="busy || recordOpen || !canReview"
+              :disabled="!assistedSupported || busy || recordOpen || !canReview"
               @click="isKuaishou ? startKuaishou() : assistant?.start()"
             >
               <AppIcon name="upload" />{{ isKuaishou ? (kuaishouStatus || kuaishouAccount ? '重新读取快手账号' : '确认材料并打开快手发布') : automaticMaterialsChecked ? '继续辅助发布' : '确认并开始辅助发布' }}
             </Button>
             <Button
               id="publish-export"
+              :class="{ 'publish-primary-action': desktop && !assistedSupported }"
               aria-describedby="publish-confirmation-help"
               variant="outline"
               :disabled="busy || recordOpen || !canReview"
@@ -1295,6 +1314,7 @@ onMounted(() => { if (desktop) void loadTask() })
             ref="assistant"
             class="publish-assistant"
             :desktop="desktop"
+            :supported="assistedSupported"
             :task="selected"
             :disabled="operationBusy || recordOpen || published"
             :prepare-task="prepareAssistantTask"
@@ -1522,7 +1542,7 @@ onMounted(() => { if (desktop) void loadTask() })
                 id="publish-next-help"
                 class="publish-record-help"
               >
-                先保存本次记录，再开始所选作品的辅助发布。
+                {{ assistedSupported ? '先保存本次记录，再开始所选作品的辅助发布。' : '先保存本次记录，再打开所选作品的发布准备页导出任务包并手动发布。' }}
               </p>
             </div>
           </fieldset>

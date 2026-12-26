@@ -51,10 +51,27 @@ impl DouyinPublisher {
 
 fn allowed_url(url: &tauri::Url) -> bool {
     url.scheme() == "https"
-        && url.host_str() == Some("creator.douyin.com")
         && url.port_or_known_default() == Some(443)
         && url.username().is_empty()
         && url.password().is_none()
+        && matches!(
+            url.host_str(),
+            Some(
+                "creator.douyin.com"
+                    | "sso.douyin.com"
+                    | "login.douyin.com"
+                    | "open.douyin.com"
+                    | "verify.snssdk.com"
+            )
+        )
+}
+
+fn is_creator_url(url: &tauri::Url) -> bool {
+    allowed_url(url) && url.host_str() == Some("creator.douyin.com")
+}
+
+fn is_auth_url(url: &tauri::Url) -> bool {
+    allowed_url(url) && !is_creator_url(url)
 }
 
 fn local_main(window: &WebviewWindow) -> Result<(), String> {
@@ -186,7 +203,7 @@ fn page_url_ready(url: &tauri::Url) -> Result<bool, String> {
     if url.as_str() == "about:blank" {
         return Ok(false);
     }
-    if !allowed_url(url) {
+    if !is_creator_url(url) {
         return Err("当前不是抖音创作者中心，已停止页面操作。".into());
     }
     Ok(true)
@@ -279,8 +296,8 @@ fn publish_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let window = app
         .get_webview_window(LABEL)
         .ok_or("请先打开抖音验证窗口。")?;
-    if !allowed_url(&window.url().map_err(|e| e.to_string())?) {
-        return Err("发布窗口已离开官方页面。请检查网页并人工接管。".into());
+    if !is_creator_url(&window.url().map_err(|e| e.to_string())?) {
+        return Err("发布窗口已离开官方创作者中心。请检查网页并人工接管。".into());
     }
     Ok(window)
 }
@@ -292,24 +309,58 @@ async fn inspect_douyin_window(
     local_main(&window)?;
     let publisher = app.state::<DouyinPublisher>();
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut last_page: Option<DouyinPage> = None;
     loop {
         if publisher.stopped.load(Ordering::SeqCst) {
             return Err("已停止自动填写，请在官方页面继续处理。".into());
         }
         let publish_window = app.get_webview_window(LABEL).ok_or("发布窗口已关闭。")?;
-        if page_url_ready(&publish_window.url().map_err(|e| e.to_string())?)? {
+        let current_url = publish_window.url().map_err(|e| e.to_string())?;
+        if is_auth_url(&current_url) {
+            return Ok(DouyinPage {
+                supported: cfg!(windows),
+                open: true,
+                path: current_url.path().into(),
+                login_visible: true,
+                online: true,
+                editor_ready: false,
+                upload_ready: false,
+                editor: None,
+                authenticated: false,
+                account: None,
+                kind: "login".into(),
+                blocked: false,
+                uploading: false,
+                processing: false,
+                processed: false,
+            });
+        }
+        if page_url_ready(&current_url)? {
             let result = evaluate(&publish_window, include_str!("douyin_page.js").into()).await?;
             let page: Option<DouyinPage> = serde_json::from_str(&result)
                 .map_err(|_| "页面返回了无效状态，请检查官方窗口。")?;
-            if let Some(mut page) = page.filter(|page| !page.account_loading()) {
-                page.supported = cfg!(windows);
-                if page.kind == "editor" && page.editor_ready && !page.login_visible {
-                    page.editor = Some(read_editor(&publish_window).await?);
+            if let Some(mut page) = page {
+                if !page.account_loading() {
+                    page.supported = cfg!(windows);
+                    if page.kind == "editor" && page.editor_ready && !page.login_visible {
+                        page.editor = Some(read_editor(&publish_window).await?);
+                    }
+                    return Ok(page);
                 }
-                return Ok(page);
+                last_page = Some(page);
             }
         }
         if tokio::time::Instant::now() >= deadline {
+            if last_page.as_ref().is_some_and(|page| {
+                page.authenticated
+                    && !page.login_visible
+                    && !page
+                        .account
+                        .as_ref()
+                        .is_some_and(|a| a.id.is_some() || (!a.key.is_empty() && a.key != "0"))
+            }) {
+                return Err("已检测到抖音登录状态，但无法识别账号头像指纹，请检查官方窗口是否加载完整后重试。".into());
+            }
             return Err("抖音页面加载超时，请检查网络和官方窗口后重新开始。".into());
         }
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -377,6 +428,7 @@ fn verify_editor(editor: &EditorSnapshot, snapshot: &PublishSnapshot) -> Result<
 fn normalize_editor_text(value: &str) -> String {
     value
         .replace('\u{200b}', "")
+        .replace('\u{00a0}', " ")
         .replace("\r\n", "\n")
         .trim()
         .split('\n')
@@ -426,11 +478,29 @@ mod tests {
             PORTAL,
             "https://creator.douyin.com/creator-micro/content/upload",
         ] {
-            assert!(allowed_url(&url.parse().unwrap()));
+            let parsed = url.parse().unwrap();
+            assert!(allowed_url(&parsed));
+            assert!(is_creator_url(&parsed));
+            assert!(!is_auth_url(&parsed));
+        }
+        for url in [
+            "https://sso.douyin.com/",
+            "https://login.douyin.com/login",
+            "https://open.douyin.com/platform/oauth",
+            "https://verify.snssdk.com/verify",
+        ] {
+            let parsed = url.parse().unwrap();
+            assert!(allowed_url(&parsed), "{url}");
+            assert!(!is_creator_url(&parsed), "{url}");
+            assert!(is_auth_url(&parsed), "{url}");
+            assert!(page_url_ready(&parsed).is_err(), "{url}");
         }
         for url in [
             "http://creator.douyin.com/",
+            "http://sso.douyin.com/",
             "https://creator.douyin.com.evil.test/",
+            "https://sso.douyin.com.evil.test/",
+            "https://verify.snssdk.com.evil.test/",
             "https://evil.test/?next=https://creator.douyin.com/",
             "https://creator.douyin.com:444/",
             "https://user@creator.douyin.com/",
