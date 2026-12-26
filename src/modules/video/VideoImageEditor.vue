@@ -97,17 +97,18 @@ onBeforeUnmount(() => emit('working', false))
 <template>
   <Collapsible
     :default-open="!!image"
-    class="scene-image-editor"
+    class="my-3 min-w-0 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal"
   >
     <CollapsibleTrigger as-child>
       <Button
         variant="ghost"
+        class="justify-start px-0 py-1 text-xs text-info"
         :disabled="disabled"
       >
         {{ image ? '关键图片与来源' : '选用关键图片 / 生成插画' }}
       </Button>
     </CollapsibleTrigger>
-    <CollapsibleContent class="scene-image-content">
+    <CollapsibleContent class="grid min-w-0 grid-cols-1 gap-3.5 break-words py-3 [&>button]:justify-self-start">
       <p class="muted">
         图片作为本镜画面主体，标题和字幕仍统一排版。只选有权使用的静态图片，不自动找图。
       </p>
@@ -115,14 +116,20 @@ onBeforeUnmount(() => emit('working', false))
         :error="error"
         :message="message"
       />
-      <div class="video-field">
-        <label :for="prefix">本书图片</label>
+      <div class="grid min-w-0 content-start gap-2">
+        <label
+          :for="prefix"
+          class="m-0"
+        >本书图片</label>
         <Select
           :model-value="image?.assetId ?? 'none'"
           :disabled="disabled"
           @update:model-value="selectImage"
         >
-          <SelectTrigger :id="prefix">
+          <SelectTrigger
+            :id="prefix"
+            class="w-full min-w-0"
+          >
             <SelectValue>{{ image ? selectedImageName : painting ? '等待绘制水墨画' : '使用手绘物体' }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -150,25 +157,32 @@ onBeforeUnmount(() => emit('working', false))
       <template v-if="image">
         <div
           v-if="imageUrl"
-          class="scene-image-crop"
+          class="aspect-video w-[min(100%,600px)] min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-secondary"
         >
           <img
             :src="imageUrl"
+            class="block size-full"
             :alt="`第${sceneIndex + 1}镜图片裁切预览`"
             :style="{ objectFit: image.fit, objectPosition: `${image.x * 100}% ${image.y * 100}%` }"
           >
         </div>
-        <p class="muted">
+        <p class="muted m-0">
           上方只预览裁切；最终排版和出场时机请生成原声试片检查。图片从本镜第一条字幕开始出现。
         </p>
-        <div class="video-field">
-          <label :for="`${prefix}-fit`">显示方式</label>
+        <div class="grid min-w-0 content-start gap-2">
+          <label
+            :for="`${prefix}-fit`"
+            class="m-0"
+          >显示方式</label>
           <Select
             :model-value="image.fit"
             :disabled="disabled"
             @update:model-value="update('fit', $event as 'contain' | 'cover')"
           >
-            <SelectTrigger :id="`${prefix}-fit`">
+            <SelectTrigger
+              :id="`${prefix}-fit`"
+              class="w-full min-w-0"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -184,9 +198,12 @@ onBeforeUnmount(() => emit('working', false))
           <div
             v-for="axis in (['x', 'y'] as const)"
             :key="axis"
-            class="video-field"
+            class="grid min-w-0 content-start gap-2"
           >
-            <label :for="`${prefix}-${axis}`">{{ axis === 'x' ? '水平' : '垂直' }}裁切位置 · {{ Math.round(image[axis] * 100) }}%</label>
+            <label
+              :for="`${prefix}-${axis}`"
+              class="m-0"
+            >{{ axis === 'x' ? '水平' : '垂直' }}裁切位置 · {{ Math.round(image[axis] * 100) }}%</label>
             <Input
               :id="`${prefix}-${axis}`"
               type="range"
@@ -199,8 +216,11 @@ onBeforeUnmount(() => emit('working', false))
             />
           </div>
         </template>
-        <div class="video-field">
-          <label :for="`${prefix}-source`">图片来源（必填）</label><Input
+        <div class="grid min-w-0 content-start gap-2">
+          <label
+            :for="`${prefix}-source`"
+            class="m-0"
+          >图片来源（必填）</label><Input
             :id="`${prefix}-source`"
             :model-value="image.source"
             maxlength="1000"
@@ -209,8 +229,11 @@ onBeforeUnmount(() => emit('working', false))
             @update:model-value="update('source', String($event))"
           />
         </div>
-        <div class="video-field">
-          <label :for="`${prefix}-creator`">创作者 / 权利人（已知时填写）</label><Input
+        <div class="grid min-w-0 content-start gap-2">
+          <label
+            :for="`${prefix}-creator`"
+            class="m-0"
+          >创作者 / 权利人（已知时填写）</label><Input
             :id="`${prefix}-creator`"
             :model-value="image.creator ?? ''"
             maxlength="200"
@@ -218,8 +241,11 @@ onBeforeUnmount(() => emit('working', false))
             @update:model-value="update('creator', String($event))"
           />
         </div>
-        <div class="video-field">
-          <label :for="`${prefix}-rights`">授权 / 自有声明（必填）</label><Textarea
+        <div class="grid min-w-0 content-start gap-2">
+          <label
+            :for="`${prefix}-rights`"
+            class="m-0"
+          >授权 / 自有声明（必填）</label><Textarea
             :id="`${prefix}-rights`"
             :model-value="image.rights"
             maxlength="1000"
@@ -242,16 +268,22 @@ onBeforeUnmount(() => emit('working', false))
             主动生成一张关键插画
           </Button>
         </CollapsibleTrigger>
-        <CollapsibleContent class="scene-image-content">
-          <p class="muted">
+        <CollapsibleContent class="grid min-w-0 grid-cols-1 gap-3.5 break-words py-3 [&>button]:justify-self-start">
+          <p class="muted m-0">
             适合开场、转折或结尾的少量画面。每次1张，不上传图片或音频，只发送书名、作者和本次画面描述；不会自动采用或补图。
           </p>
-          <div class="video-field">
-            <label :for="`${prefix}-model`">插画图片模型</label><Select
+          <div class="grid min-w-0 content-start gap-2">
+            <label
+              :for="`${prefix}-model`"
+              class="m-0"
+            >插画图片模型</label><Select
               v-model="providerId"
               :disabled="disabled"
             >
-              <SelectTrigger :id="`${prefix}-model`">
+              <SelectTrigger
+                :id="`${prefix}-model`"
+                class="w-full min-w-0"
+              >
                 <SelectValue placeholder="选择已启用的图片模型" />
               </SelectTrigger><SelectContent>
                 <SelectItem
@@ -264,12 +296,16 @@ onBeforeUnmount(() => emit('working', false))
               </SelectContent>
             </Select>
           </div>
-          <div class="video-field">
-            <label :for="`${prefix}-description`">本镜插画描述</label><Textarea
+          <div class="grid min-w-0 content-start gap-2">
+            <label
+              :for="`${prefix}-description`"
+              class="m-0"
+            >本镜插画描述</label><Textarea
               :id="`${prefix}-description`"
               v-model="description"
+              class="min-h-36"
               maxlength="2000"
-              rows="3"
+              rows="6"
               :disabled="disabled"
               placeholder="描述具体画面，避免未经核实的人物和史料细节；不要要求图片绘制文字"
             />
@@ -297,11 +333,12 @@ onBeforeUnmount(() => emit('working', false))
           </p>
           <div
             v-if="candidate"
-            class="scene-image-candidate"
+            class="space-y-2"
           >
             <img
               v-if="candidateUrl"
               :src="candidateUrl"
+              class="max-h-[320px] max-w-full rounded-lg object-contain"
               alt="尚未采用的视频插画"
             >
             <p>新插画 · {{ candidate.model }} · 尚未用于本镜</p>
@@ -333,22 +370,8 @@ onBeforeUnmount(() => emit('working', false))
   >
     <p>模型：{{ provider?.name }} / {{ provider?.modelName }}。本次生成1张横屏插画，可能产生服务费用；价格以所选服务为准。</p>
     <p>将发送书名、作者和下方画面描述，不上传音频或图片。生成后需主动采用并核对使用权，不会覆盖当前分镜。</p>
-    <p class="scene-image-prompt">
+    <p class="max-h-48 overflow-auto whitespace-pre-wrap break-words">
       {{ description }}
     </p>
   </ConfirmAction>
 </template>
-
-<style scoped>
-.scene-image-editor { margin-block: .75rem; min-width: 0; }
-.scene-image-content { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: .85rem; padding-block: .75rem; min-width: 0; }
-.scene-image-content > button { justify-self: start; }
-.video-field { display: grid; align-content: start; gap: 8px; min-width: 0; }
-.video-field :deep([role='combobox']) { width: 100%; min-width: 0; }
-.scene-image-editor :deep(button) { max-width: 100%; min-height: 36px; height: auto; white-space: normal; }
-.scene-image-editor :deep([data-slot='select-value']) { min-width: 0; text-align: left; }
-.scene-image-crop { aspect-ratio: 16 / 9; width: min(100%, 600px); min-width: 0; max-width: 100%; overflow: hidden; background: var(--secondary); border: 1px solid var(--border); border-radius: .75rem; }
-.scene-image-crop img { width: 100%; height: 100%; display: block; }
-.scene-image-candidate img { max-width: 100%; max-height: 320px; object-fit: contain; border-radius: .75rem; }
-.scene-image-prompt { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
-</style>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger, type DropdownMenuContentProps } from 'reka-ui'
+import type { DropdownMenuContentProps } from 'reka-ui'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import AppIcon from './AppIcon.vue'
@@ -86,7 +87,7 @@ const remove = async () => {
     :error="error"
     :message="message"
   />
-  <DropdownMenuRoot
+  <DropdownMenu
     v-model:open="menuOpen"
     :modal="false"
   >
@@ -106,9 +107,8 @@ const remove = async () => {
       >
         <div class="project-card-header">
           <Badge
-            variant="outline"
-            class="book-status"
-            :data-tone="project.status === 'published' ? tone === 'warm' ? 'success' : 'ready' : 'attention'"
+            :variant="project.status === 'published' ? tone === 'warm' ? 'success' : 'info' : 'warning'"
+            class="rounded-full text-[11px]"
           >
             {{ resume?.running ? action : projectStatuses[project.status] }}
           </Badge>
@@ -148,72 +148,61 @@ const remove = async () => {
         </Button>
       </DropdownMenuTrigger>
     </article>
-    <DropdownMenuPortal>
-      <DropdownMenuContent
-        as-child
-        :aria-labelledby="`project-more-${project.id}`"
-        :reference="menuReference"
-        :side="menuReference ? 'right' : 'bottom'"
-        :align="menuReference ? 'start' : 'end'"
-        :side-offset="menuReference ? 2 : 6"
-        :collision-padding="12"
-        @close-auto-focus="restoreFocus"
+    <DropdownMenuContent
+      class="w-64"
+      :aria-labelledby="`project-more-${project.id}`"
+      :reference="menuReference"
+      :side="menuReference ? 'right' : 'bottom'"
+      :align="menuReference ? 'start' : 'end'"
+      :side-offset="menuReference ? 2 : 6"
+      :collision-padding="12"
+      @close-auto-focus="restoreFocus"
+    >
+      <DropdownMenuLabel>
+        {{ project.title }}
+      </DropdownMenuLabel>
+      <DropdownMenuItem
+        :disabled="busy"
+        @select="router.push({ path: `/projects/${project.id}`, query: { focus: 'title' } })"
       >
-        <div class="book-context-menu">
-          <DropdownMenuLabel class="book-menu-label">
-            {{ project.title }}
-          </DropdownMenuLabel>
-          <DropdownMenuItem
-            class="book-menu-item"
-            :disabled="busy"
-            @select="router.push({ path: `/projects/${project.id}`, query: { focus: 'title' } })"
-          >
-            <AppIcon name="pen" />重命名
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            class="book-menu-item"
-            :disabled="busy"
-            @select="run(() => openProjectDirectory(project.id))"
-          >
-            <AppIcon name="folder" />在文件管理器中显示目录
-          </DropdownMenuItem>
-          <DropdownMenuSeparator class="book-menu-separator" />
-          <DropdownMenuItem
-            v-if="!videos.length"
-            class="book-menu-item"
-            disabled
-          >
-            {{ loaded ? '暂无可导出的成片' : error ? '成片列表读取失败' : '正在读取成片…' }}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            v-for="asset in videos"
-            :key="asset.id"
-            class="book-menu-item"
-            :disabled="busy"
-            @select="exportVideo(asset)"
-          >
-            <AppIcon name="download" />{{ videos.length === 1 ? '导出成片' : `导出：${asset.originalName}` }}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator class="book-menu-separator" />
-          <DropdownMenuItem
-            class="book-menu-item text-destructive"
-            :disabled="busy || resume?.running"
-            @select="remove"
-          >
-            <AppIcon name="trash" />删除书籍{{ resume?.running ? '（请先停止任务）' : '' }}
-          </DropdownMenuItem>
-        </div>
-      </DropdownMenuContent>
-    </DropdownMenuPortal>
-  </DropdownMenuRoot>
+        <AppIcon name="pen" />重命名
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        :disabled="busy"
+        @select="run(() => openProjectDirectory(project.id))"
+      >
+        <AppIcon name="folder" />在文件管理器中显示目录
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        v-if="!videos.length"
+        disabled
+      >
+        {{ loaded ? '暂无可导出的成片' : error ? '成片列表读取失败' : '正在读取成片…' }}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        v-for="asset in videos"
+        :key="asset.id"
+        :disabled="busy"
+        @select="exportVideo(asset)"
+      >
+        <AppIcon name="download" />{{ videos.length === 1 ? '导出成片' : `导出：${asset.originalName}` }}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        variant="destructive"
+        :disabled="busy || resume?.running"
+        @select="remove"
+      >
+        <AppIcon name="trash" />删除书籍{{ resume?.running ? '（请先停止任务）' : '' }}
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>
 </template>
 
 <style scoped>
 .project-card-link { padding: 20px; display: var(--book-link-display, block); }
 .project-card-header { display: flex; align-items: center; justify-content: space-between; min-height: 22px; padding-right: 28px; margin-bottom: 16px; }
-.book-status { padding: 2px 10px; border-radius: 999px; font: 400 10px/15px var(--font-mono); color: var(--warning); border-color: color-mix(in srgb, var(--warning) 30%, transparent); background: color-mix(in srgb, var(--warning) 15%, transparent); }
-.book-status[data-tone='ready'] { color: var(--info); border-color: color-mix(in srgb, var(--info) 30%, transparent); background: color-mix(in srgb, var(--info) 15%, transparent); }
-.book-status[data-tone='success'] { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 30%, transparent); background: color-mix(in srgb, var(--primary) 15%, transparent); }
 .book-jacket { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; height: var(--book-preview-height, 192px); padding: 16px 22px; border: 1px solid #33415599; border-left: 5px solid #334155; border-radius: 5px 12px 12px 5px; background: linear-gradient(to bottom, #1e293b, #020617); box-shadow: 4px 4px 0 -1px #cbd5e133, 8px 8px 0 -3px #64748b33, 0 12px 22px -12px #00000080; text-align: center; transform: perspective(700px) rotateY(-6deg) rotateX(2deg); transition: transform 240ms cubic-bezier(.2,.8,.2,1), box-shadow 240ms; }
 .book-jacket::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: radial-gradient(ellipse at var(--book-light-x, 20%) var(--book-light-y, 0%), #ffffff1f, transparent 65%); opacity: .35; transition: opacity 240ms; }
 .book-jacket::before { content: ''; position: absolute; inset: 0 0 auto; height: 4px; background: linear-gradient(to right, transparent, var(--info), transparent); }
@@ -225,18 +214,10 @@ const remove = async () => {
 .project-card[data-tone='warm'] .book-author { color: #fbbf24cc; }
 .project-card-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; color: #fff; font-size: 20px; font-weight: 900; line-height: 28px; letter-spacing: .5px; }
 .book-author { margin: 8px 0 0; font: 400 12px/16px var(--font-mono); color: #00e5ff; }
-.project-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted-foreground); font: 400 12px/16px var(--font-mono); }
-.book-more { position: absolute; top: 19px; right: 16px; width: 24px; height: 24px; padding: 4px; border-radius: 8px; color: var(--muted-foreground); background: transparent; }
+.project-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted-foreground); font: 400 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
+.book-more { position: absolute; top: 18px; right: 14px; width: 28px; height: 28px; padding: 4px; border-radius: 6px; color: var(--muted-foreground); background: transparent; }
+.book-more[data-state="open"] { background: var(--accent); color: var(--primary); }
 .project-card:focus-within .book-jacket { box-shadow: 4px 4px 0 -1px #cbd5e14d, 0 16px 28px -12px color-mix(in srgb, var(--info) 35%, transparent); }
 @media (hover: hover) and (pointer: fine) { .project-card:hover .book-jacket { transform: perspective(700px) rotateY(var(--book-rotate-y, -2deg)) rotateX(var(--book-rotate-x, 0deg)) translateY(-4px); box-shadow: 4px 4px 0 -1px #cbd5e14d, 0 18px 28px -12px color-mix(in srgb, var(--info) 35%, transparent); } .project-card:hover .book-jacket::after { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .book-jacket, .project-card:hover .book-jacket { transform: none; } .book-jacket::after { background: linear-gradient(135deg, #ffffff12, transparent); } }
-.book-context-menu { z-index: 50; width: 256px; max-width: calc(100vw - 24px); max-height: var(--reka-dropdown-menu-content-available-height); overflow-y: auto; padding: 6px; border: 1px solid var(--input-border); border-radius: 10px; background: var(--card); color: var(--foreground); box-shadow: var(--overlay-shadow); }
-.book-more[data-state="open"] { background: var(--accent); color: var(--primary); }
-.book-menu-label { padding: 8px 10px; font-size: 12px; line-height: 1.5; color: var(--muted-foreground); overflow-wrap: anywhere; }
-.book-menu-item { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 8px 10px; border-radius: 6px; font-size: 13px; line-height: 1.5; cursor: pointer; outline: none; overflow-wrap: anywhere; }
-.book-menu-item .app-icon { width: 16px; height: 16px; }
-.book-menu-item[data-highlighted] { background: var(--accent); }
-.book-menu-item.text-destructive[data-highlighted] { background: color-mix(in srgb, var(--color-destructive) 8%, var(--card)); }
-.book-menu-item[data-disabled] { color: var(--muted-foreground); cursor: default; }
-.book-menu-separator { height: 1px; margin: 5px 4px; background: var(--border); }
 </style>

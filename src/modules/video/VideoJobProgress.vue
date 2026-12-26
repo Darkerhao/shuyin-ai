@@ -132,192 +132,257 @@ onBeforeUnmount(() => { if (clock) globalThis.clearInterval(clock) })
 
 <template>
   <div
-    class="creation-progress"
+    class="creation-progress grid min-w-0 grid-cols-1 gap-5 font-sans"
     :class="{ 'is-animating': active && fresh }"
+    :style="{ '--progress-tone': ['succeeded', 'awaiting_confirmation'].includes(job.status) ? 'var(--primary)' : job.status === 'failed' ? 'var(--destructive)' : ['cancelled', 'draft'].includes(job.status) ? 'var(--muted-foreground)' : 'var(--video-accent)' }"
     :data-status="job.status"
   >
-    <div class="progress-hero">
+    <div class="flex flex-wrap items-center gap-4 min-w-0 max-[520px]:grid max-[520px]:grid-cols-[48px_minmax(0,1fr)] max-[520px]:gap-3">
       <div
-        class="progress-emblem"
+        class="grid size-12 shrink-0 place-items-center rounded-lg border border-[color-mix(in_srgb,var(--progress-tone)_35%,transparent)] bg-[color-mix(in_srgb,var(--progress-tone)_10%,transparent)] text-[var(--progress-tone)] max-[520px]:col-start-1 max-[520px]:row-start-1"
         aria-hidden="true"
       >
         <strong
           v-if="active && percent !== null"
-          class="emblem-value"
-        >{{ percent }}<small>%</small></strong>
+          class="emblem-value text-base font-extrabold tabular-nums"
+        >{{ percent }}<small class="text-[length:inherit]">%</small></strong>
         <AppIcon
           v-else
+          class="size-6"
           :name="job.status === 'succeeded' ? 'check' : job.status === 'failed' ? 'info' : job.status === 'awaiting_confirmation' ? 'pen' : ['rendering', 'previewing'].includes(job.stage) ? 'video' : 'headphones'"
         />
       </div>
-      <div class="progress-intro">
-        <span class="progress-eyebrow"><span class="progress-dot" />{{ stateLabel }}</span>
+      <div class="min-w-0 flex-1 max-[520px]:col-span-full max-[520px]:row-start-2">
+        <span class="inline-flex items-center gap-2 text-xs font-bold text-[var(--progress-tone)]"><span
+          class="size-2 rounded-full bg-current"
+          :class="{ 'progress-dot': active && fresh }"
+        />{{ stateLabel }}</span>
         <div
           role="status"
           aria-live="polite"
           aria-atomic="true"
         >
-          <h3>{{ copy[0] }}</h3>
-          <p>{{ copy[1] }}</p>
+          <h3 class="mt-1 mb-0.5 font-sans text-xl leading-7 font-bold text-foreground">
+            {{ copy[0] }}
+          </h3>
+          <p class="m-0 text-xs leading-[1.65] text-muted-foreground">
+            {{ copy[1] }}
+          </p>
         </div>
       </div>
       <span
         v-if="active && elapsed"
-        class="elapsed-time"
+        class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-input-surface px-3 py-1.5 text-xs text-muted-foreground max-[1100px]:ml-16 max-[520px]:col-start-2 max-[520px]:row-start-1 max-[520px]:m-0 max-[520px]:justify-self-end max-[520px]:p-2"
         aria-label="本次执行已用时间"
-      ><AppIcon name="clock" />已用 <strong>{{ elapsed }}</strong></span>
+      ><AppIcon
+        name="clock"
+        class="size-3.5 max-[520px]:hidden"
+      />已用 <strong class="font-bold tabular-nums text-foreground">{{ elapsed }}</strong></span>
     </div>
 
     <ol
-      class="creation-steps"
+      class="m-0 grid list-none grid-cols-2 gap-2 border-t border-border p-0 pt-2 min-[701px]:grid-cols-5"
       aria-label="视频制作流程"
     >
       <li
         v-for="(label, index) in steps"
         :key="label"
-        :class="{ 'is-done': index < step, 'is-current': index === step }"
+        class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-2 gap-y-1 rounded-t-md border-b-2 p-2.5 text-xs font-semibold max-[520px]:p-2"
+        :class="index < step
+          ? 'is-done border-[color-mix(in_srgb,var(--primary)_30%,transparent)] bg-accent text-primary'
+          : index === step
+            ? 'is-current border-[color-mix(in_srgb,var(--progress-tone)_40%,transparent)] bg-[color-mix(in_srgb,var(--progress-tone)_10%,var(--card))] text-[var(--progress-tone)]'
+            : 'border-border text-muted-foreground'"
         :aria-current="index === step ? 'step' : undefined"
       >
-        <span class="step-marker"><AppIcon
+        <span class="flex items-center text-[11px] tabular-nums"><AppIcon
           v-if="index < step"
           name="check"
+          class="size-3.5"
         /><span v-else>{{ String(index + 1).padStart(2, '0') }}</span></span>
-        <span>{{ label }}</span><small>{{ index < step ? '已完成' : index === step ? (job.status === 'awaiting_confirmation' ? '待你确认' : active ? '进行中' : stateLabel) : '待进行' }}</small>
+        <span>{{ label }}</span><small
+          class="col-span-full text-xs font-normal"
+          :class="index === step ? 'text-[var(--progress-tone)]' : 'text-muted-foreground'"
+        >{{ index < step ? '已完成' : index === step ? (job.status === 'awaiting_confirmation' ? '待你确认' : active ? '进行中' : stateLabel) : '待进行' }}</small>
       </li>
     </ol>
 
     <div
       v-if="active"
-      class="stage-progress"
-      :class="{ 'render-monitor': rendering }"
+      :class="rendering ? 'rounded-lg border border-border bg-terminal/70 p-4' : undefined"
     >
-      <div class="stage-progress-label">
-        <span>{{ measure }}</span><strong>{{ percent === null ? '正在进行' : `本阶段 ${percent}%` }}</strong>
+      <div class="mb-2 flex flex-wrap justify-between gap-x-3 gap-y-1.5 text-xs tabular-nums text-[var(--text-secondary)]">
+        <span>{{ measure }}</span><strong class="font-bold text-[var(--progress-tone)]">{{ percent === null ? '正在进行' : `本阶段 ${percent}%` }}</strong>
       </div>
       <Progress
         :key="progress?.phase || job.stage"
         :model-value="percent"
-        class="stage-progress-track"
+        class="stage-progress-track h-2 border border-border bg-terminal"
         :aria-label="videoStages[job.stage] || '视频制作'"
         :aria-valuetext="percent === null ? '正在进行，暂无可量化进度' : measure"
       />
       <template v-if="rendering">
-        <div class="render-telemetry">
+        <div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
           <span
             v-if="speed"
-            class="render-speed"
-          ><AppIcon name="video" />处理速度 <strong>{{ speed }}</strong><small>倍速</small></span>
-          <span v-if="feedbackTime"><span
-            class="telemetry-dot"
-            :class="{ 'is-fresh': fresh }"
-          />进度更新 <strong>{{ feedbackTime }}</strong></span>
+            class="render-speed inline-flex items-center gap-1.5"
+          ><AppIcon
+            name="video"
+            class="size-3.5"
+          />处理速度 <strong class="font-semibold tabular-nums text-foreground">{{ speed }}</strong><small class="text-[length:inherit]">倍速</small></span>
+          <span
+            v-if="feedbackTime"
+            class="inline-flex items-center gap-1.5"
+          ><span
+            class="size-[5px] rounded-full"
+            :class="fresh ? 'bg-primary' : 'bg-muted-foreground'"
+          />进度更新 <strong class="font-semibold tabular-nums text-foreground">{{ feedbackTime }}</strong></span>
           <span
             v-if="feedbackAge !== null && feedbackAge >= 15 && !syncError"
-            class="render-wait"
+            class="inline-flex items-center gap-1.5 text-warning"
           >等待新的进度反馈</span>
-          <span v-if="!speed && !feedbackTime">进度随实际处理更新</span>
+          <span
+            v-if="!speed && !feedbackTime"
+            class="inline-flex items-center gap-1.5"
+          >进度随实际处理更新</span>
         </div>
         <ol
-          class="render-phases"
+          class="m-0 mt-4 grid list-none grid-cols-1 gap-3 border-t border-border p-0 pt-4 min-[521px]:grid-cols-2 min-[701px]:grid-cols-4"
           aria-label="渲染步骤"
         >
           <li
             v-for="(item, index) in renderSteps"
             :key="item.phase"
+            class="flex min-w-0 items-center gap-2 text-xs"
+            :class="index < renderStep ? 'text-primary' : index === renderStep ? 'text-[var(--progress-tone)]' : 'text-muted-foreground'"
             :data-state="index < renderStep ? 'done' : index === renderStep ? 'current' : 'pending'"
             :aria-current="index === renderStep ? 'step' : undefined"
           >
-            <span class="render-phase-marker"><AppIcon
+            <span
+              class="grid size-6 shrink-0 place-items-center rounded-md border text-[10px]"
+              :class="index === renderStep ? 'border-[var(--progress-tone)] bg-[var(--video-surface)]' : 'border-input'"
+            ><AppIcon
               v-if="index < renderStep"
               name="check"
+              class="size-[13px]"
             /><span v-else>{{ index + 1 }}</span></span>
-            <span>{{ item.label }}<small>{{ index < renderStep ? '已完成' : index === renderStep ? '进行中' : '待进行' }}</small></span>
+            <span>{{ item.label }}<small class="mt-0.5 block text-xs">{{ index < renderStep ? '已完成' : index === renderStep ? '进行中' : '待进行' }}</small></span>
           </li>
         </ol>
       </template>
     </div>
 
     <slot />
-    <div class="creation-output">
-      <div class="output-summary">
-        <span class="output-label">这次创作</span>
-        <div class="output-metric">
-          <strong>{{ job.plan.duration ? time(job.plan.duration) : '读取中' }}</strong><span>原声时长</span>
+    <div class="grid grid-cols-1 gap-3">
+      <div class="output-summary grid min-w-0 grid-cols-1 items-center gap-3 rounded-lg border border-border bg-input-surface/70 px-4 py-3.5 min-[521px]:grid-cols-3 min-[701px]:grid-cols-[auto_repeat(3,minmax(0,1fr))] min-[701px]:gap-4">
+        <span class="text-xs font-bold text-muted-foreground max-[700px]:col-span-full">这次创作</span>
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <strong class="text-base font-semibold tabular-nums">{{ job.plan.duration ? time(job.plan.duration) : '读取中' }}</strong><span class="text-xs text-muted-foreground">原声时长</span>
         </div>
-        <div class="output-metric">
-          <strong>{{ cueCount || '待识别' }}<small v-if="cueCount"> 条</small></strong><span>{{ progress?.cueCount ? '已识别字幕' : '已保存字幕' }}</span>
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <strong class="text-base font-semibold tabular-nums text-info">{{ cueCount || '待识别' }}<small
+            v-if="cueCount"
+            class="text-xs font-normal"
+          > 条</small></strong><span class="text-xs text-muted-foreground">{{ progress?.cueCount ? '已识别字幕' : '已保存字幕' }}</span>
         </div>
         <div
           v-if="!staticMode"
-          class="output-metric"
+          class="flex flex-wrap items-baseline gap-x-2 gap-y-1"
         >
-          <strong>{{ job.plan.scenes.length || '待编排' }}<small v-if="job.plan.scenes.length"> 镜</small></strong><span>已保存分镜</span>
+          <strong class="text-base font-semibold tabular-nums text-primary">{{ job.plan.scenes.length || '待编排' }}<small
+            v-if="job.plan.scenes.length"
+            class="text-xs font-normal"
+          > 镜</small></strong><span class="text-xs text-muted-foreground">已保存分镜</span>
         </div>
       </div>
       <div
         v-if="job.status !== 'succeeded'"
-        class="output-preview"
+        class="output-preview min-w-0 rounded-lg border border-border bg-input-surface/70 px-4 py-3.5"
       >
         <template v-if="previewScenes.length">
-          <div class="preview-heading">
-            <AppIcon name="video" /><span>最近完成的分镜</span><small>已保存</small>
+          <div class="mb-2.5 flex flex-wrap items-center gap-1.5 border-b border-border pb-2 text-xs font-bold text-info">
+            <AppIcon
+              name="video"
+              class="size-[15px]"
+            /><span>最近完成的分镜</span><small class="ml-auto text-xs font-normal text-muted-foreground">已保存</small>
           </div>
-          <div class="scene-preview-list">
+          <div class="grid grid-cols-1 gap-2 min-[701px]:grid-cols-2">
             <article
               v-for="(scene, index) in previewScenes"
               :key="scene.first"
-              class="scene-preview"
+              class="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card/70 px-3 py-2.5"
             >
-              <span class="scene-number">{{ String(job.plan.scenes.length - previewScenes.length + index + 1).padStart(2, '0') }}</span>
-              <div><strong>{{ scene.title }}</strong><p>{{ scene.beats?.map(beat => beat.label).join(' · ') || scene.labels?.join(' · ') }}</p></div>
+              <span class="shrink-0 rounded bg-secondary px-2 py-0.5 text-xs font-bold text-[var(--video-accent)]">{{ String(job.plan.scenes.length - previewScenes.length + index + 1).padStart(2, '0') }}</span>
+              <div class="min-w-0">
+                <strong class="break-words text-xs font-bold">{{ scene.title }}</strong><p class="m-0 mt-1 break-words text-xs text-muted-foreground">
+                  {{ scene.beats?.map(beat => beat.label).join(' · ') || scene.labels?.join(' · ') }}
+                </p>
+              </div>
             </article>
           </div>
         </template>
         <template v-else-if="previewCues.length">
-          <div class="preview-heading">
-            <AppIcon name="headphones" /><span>{{ job.stage === 'proofreading' ? '最近校对的字幕' : progress?.preview.length ? '实时字幕预览' : '已保存字幕预览' }}</span><small>{{ job.plan.subtitleReview ? '仍需试听核对' : '待校对' }}</small>
+          <div class="mb-2.5 flex flex-wrap items-center gap-1.5 border-b border-border pb-2 text-xs font-bold text-info">
+            <AppIcon
+              name="headphones"
+              class="size-[15px]"
+            /><span>{{ job.stage === 'proofreading' ? '最近校对的字幕' : progress?.preview.length ? '实时字幕预览' : '已保存字幕预览' }}</span><small class="ml-auto text-xs font-normal text-muted-foreground">{{ job.plan.subtitleReview ? '仍需试听核对' : '待校对' }}</small>
           </div>
-          <ol class="subtitle-preview">
+          <ol class="m-0 grid list-none gap-2 p-0">
             <li
               v-for="cue in previewCues"
               :key="`${cue.start}-${cue.end}`"
+              class="flex gap-2.5 rounded-md border border-border bg-input-surface/60 p-1.5 text-xs leading-[1.65]"
             >
-              <time>{{ time(cue.start) }}</time><span>{{ cue.text }}</span>
+              <time class="shrink-0 font-bold tabular-nums text-[var(--video-accent)]">{{ time(cue.start) }}</time><span class="break-words">{{ cue.text }}</span>
             </li>
           </ol>
         </template>
         <div
           v-else
-          class="preview-placeholder"
+          class="grid min-h-[125px] content-center justify-items-center gap-2 text-center text-muted-foreground"
         >
-          <AppIcon name="headphones" /><strong>让每一句原声，慢慢成为画面</strong><p>{{ job.stage === 'proofreading' ? '首批校对完成并保存后，将在这里展示。' : '首段字幕识别出来后，将在这里实时呈现。' }}</p>
+          <AppIcon
+            name="headphones"
+            class="size-6"
+          /><strong class="text-xs font-medium">让每一句原声，慢慢成为画面</strong><p class="m-0 text-xs">
+            {{ job.stage === 'proofreading' ? '首批校对完成并保存后，将在这里展示。' : '首段字幕识别出来后，将在这里实时呈现。' }}
+          </p>
         </div>
       </div>
     </div>
     <p
       v-if="syncError"
-      class="progress-note sync-warning"
+      class="m-0 flex items-start gap-2 text-xs leading-[1.7] text-warning"
       role="status"
     >
-      <AppIcon name="info" />进度暂未同步，正在重试连接。当前展示上次读取的进度。
+      <AppIcon
+        name="info"
+        class="mt-0.5 size-3.5"
+      />进度暂未同步，正在重试连接。当前展示上次读取的进度。
     </p>
     <p
       v-else-if="active"
-      class="progress-note"
+      class="m-0 flex items-start gap-2 text-xs leading-[1.7] text-muted-foreground"
     >
-      <AppIcon name="shield" />可离开本页，任务会在后台继续。请保持应用开启；关闭后需手动重试。
+      <AppIcon
+        name="shield"
+        class="mt-0.5 size-3.5"
+      />可离开本页，任务会在后台继续。请保持应用开启；关闭后需手动重试。
     </p>
     <div
       v-if="job.error"
-      class="progress-error"
+      class="rounded-lg border border-destructive/30 bg-[var(--error-surface)] px-4 py-3.5 text-xs text-destructive"
       role="alert"
     >
-      <strong><AppIcon name="info" />错误详情</strong>
-      <p>{{ job.error }}</p>
+      <strong class="flex items-center gap-2"><AppIcon name="info" />错误详情</strong>
+      <p class="m-0 mt-2.5 whitespace-pre-wrap break-words">
+        {{ job.error }}
+      </p>
     </div>
     <div
       v-if="$slots.actions"
-      class="progress-actions"
+      class="border-t border-border pt-4"
     >
       <slot name="actions" />
     </div>
@@ -325,91 +390,8 @@ onBeforeUnmount(() => { if (clock) globalThis.clearInterval(clock) })
 </template>
 
 <style scoped>
-.creation-progress { --progress-tone: var(--video-accent); display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; font-family: var(--font-sans); }
-.creation-progress[data-status='succeeded'], .creation-progress[data-status='awaiting_confirmation'] { --progress-tone: var(--primary); }
-.creation-progress[data-status='failed'] { --progress-tone: var(--destructive); }
-.creation-progress[data-status='cancelled'], .creation-progress[data-status='draft'] { --progress-tone: var(--muted-foreground); }
-.progress-hero { display: flex; align-items: center; gap: 16px; min-width: 0; }
-.progress-emblem { display: grid; place-items: center; width: 56px; height: 56px; flex-shrink: 0; color: var(--progress-tone); border: 1px solid color-mix(in srgb, var(--progress-tone) 35%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--progress-tone) 10%, transparent); }
-.progress-emblem > .app-icon { width: 28px; height: 28px; }
-.emblem-value { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.emblem-value small { font-size: inherit; }
-.progress-intro { flex: 1; min-width: 0; }
-.progress-eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--progress-tone); font-size: 12px; font-weight: 700; }
-.progress-dot { width: 8px; height: 8px; background: currentColor; border-radius: 50%; }
 .is-animating .progress-dot { animation: progress-pulse 2s ease-in-out infinite; }
-.progress-intro h3 { margin: 4px 0 2px; color: var(--foreground); font: 700 20px/28px var(--font-sans); }
-.progress-intro p { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.65; }
-.elapsed-time { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--muted-foreground); font-size: 12px; padding: 8px 16px; background: var(--input-surface); border: 1px solid var(--border); border-radius: 12px; }
-.elapsed-time .app-icon { width: 14px; height: 14px; }
-.elapsed-time strong { color: var(--foreground); font-weight: 700; font-variant-numeric: tabular-nums; }
-.creation-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 8px 0 0; list-style: none; border-top: 1px solid var(--border); }
-.creation-steps li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-content: start; align-items: center; padding: 10px; min-width: 0; color: var(--muted-foreground); font-size: 12px; font-weight: 600; border-bottom: 2px solid var(--border); border-radius: 6px 6px 0 0; }
-.step-marker { display: flex; align-items: center; font-size: 11px; font-variant-numeric: tabular-nums; }
-.step-marker .app-icon { width: 14px; height: 14px; }
-.creation-steps li > small { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 12px; font-weight: 400; }
-.creation-steps .is-current { color: var(--progress-tone); border-color: color-mix(in srgb, var(--progress-tone) 40%, transparent); background: color-mix(in srgb, var(--progress-tone) 10%, var(--card)); }
-.creation-steps .is-current > small { color: var(--progress-tone); }
-.creation-steps .is-done { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 30%, transparent); background: var(--accent); }
-.stage-progress-label { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.stage-progress-label strong { color: var(--progress-tone); font-weight: 700; }
-.stage-progress-track { height: 8px; border: 1px solid var(--border); background: var(--terminal); }
-.stage-progress-track :deep([data-slot='progress-indicator']) { background: linear-gradient(to right, var(--video-accent), #6366f1, var(--info)); }
 .creation-progress:not(.is-animating) .stage-progress-track :deep([data-state='indeterminate']) { animation-play-state: paused; }
-.render-monitor { padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--terminal) 70%, transparent); }
-.render-telemetry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 12px; color: var(--muted-foreground); font-size: 12px; }
-.render-telemetry > span { display: inline-flex; align-items: center; gap: 7px; }
-.render-telemetry .app-icon { width: 14px; height: 14px; }
-.render-telemetry strong { color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
-.render-telemetry small { font-size: inherit; }
-.telemetry-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--muted-foreground); }
-.telemetry-dot.is-fresh { background: var(--primary); }
-.render-wait { color: var(--warning); }
-.render-phases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0 0; padding: 16px 0 0; border-top: 1px solid var(--border); list-style: none; }
-.render-phases li { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted-foreground); font-size: 12px; }
-.render-phase-marker { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border: 1px solid var(--input-border); border-radius: 8px; font-size: 10px; }
-.render-phase-marker .app-icon { width: 13px; height: 13px; }
-.render-phases small { display: block; margin-top: 2px; font-size: 12px; }
-.render-phases [data-state='done'] { color: var(--primary); }
-.render-phases [data-state='current'] { color: var(--progress-tone); }
-.render-phases [data-state='current'] .render-phase-marker { border-color: var(--progress-tone); background: var(--video-surface); }
-.creation-output { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.output-summary, .output-preview { min-width: 0; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--input-surface) 70%, transparent); }
-.output-summary { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-items: center; gap: 16px; }
-.output-label { font-size: 12px; font-weight: 700; color: var(--muted-foreground); }
-.output-metric { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
-.output-metric > strong { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.output-metric:nth-last-child(2) > strong { color: var(--info); }
-.output-metric:last-child > strong { color: var(--primary); }
-.output-metric strong small { font-size: 12px; font-weight: 400; }
-.output-metric > span { color: var(--muted-foreground); font-size: 12px; }
-.preview-heading { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--border); color: var(--info); font-size: 12px; font-weight: 700; }
-.preview-heading .app-icon { width: 15px; height: 15px; }
-.preview-heading small { margin-left: auto; font-size: 12px; color: var(--muted-foreground); font-weight: 400; }
-.subtitle-preview { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
-.subtitle-preview li { display: flex; gap: 10px; padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--input-surface) 60%, transparent); font-size: 12px; line-height: 1.65; }
-.subtitle-preview time { flex-shrink: 0; color: var(--video-accent); font-weight: 700; font-variant-numeric: tabular-nums; }
-.subtitle-preview li > span { overflow-wrap: anywhere; }
-.scene-preview-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.scene-preview { display: flex; gap: 12px; align-items: flex-start; min-width: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--card) 70%, transparent); }
-.scene-preview > div { min-width: 0; }
-.scene-number { flex-shrink: 0; padding: 2px 8px; background: var(--secondary); border-radius: 4px; color: var(--video-accent); font-size: 12px; font-weight: 700; }
-.scene-preview strong { font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
-.scene-preview p { margin: 4px 0 0; color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
-.preview-placeholder { display: grid; min-height: 125px; align-content: center; justify-items: center; text-align: center; gap: 8px; color: var(--muted-foreground); }
-.preview-placeholder .app-icon { width: 24px; height: 24px; }
-.preview-placeholder strong { font-size: 12px; font-weight: 500; }
-.preview-placeholder p { margin: 0; font-size: 12px; }
-.progress-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
-.progress-note .app-icon { width: 14px; height: 14px; margin-top: 2px; }
-.sync-warning { color: var(--warning); }
-.progress-error { padding: 16px; border: 1px solid color-mix(in srgb, var(--destructive) 30%, transparent); border-radius: 12px; background: var(--error-surface); color: var(--destructive); font-size: 12px; }
-.progress-error strong { display: flex; align-items: center; gap: 8px; }
-.progress-error p { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.progress-actions { padding-top: 16px; border-top: 1px solid var(--border); }
 @keyframes progress-pulse { 50% { opacity: .4; } }
-@media (max-width: 1100px) { .progress-hero { flex-wrap: wrap; } .elapsed-time { margin-left: 72px; } .creation-output { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 700px) { .creation-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } .render-phases { grid-template-columns: repeat(2, minmax(0, 1fr)); } .scene-preview-list { grid-template-columns: minmax(0, 1fr); } .output-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .output-label { grid-column: 1 / -1; } }
-@media (max-width: 520px) { .progress-hero { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; } .progress-emblem { grid-column: 1; grid-row: 1; } .progress-intro { grid-column: 1 / -1; grid-row: 2; } .elapsed-time { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; padding: 8px; } .elapsed-time .app-icon { display: none; } .creation-steps li { padding: 8px; } .render-phases { grid-template-columns: minmax(0, 1fr); } .output-summary { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .progress-dot { animation: none; } }
 </style>

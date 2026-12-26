@@ -60,7 +60,7 @@ const clean = () => run(async () => {
       <li
         v-for="row in rows"
         :key="row.projectId"
-        class="rounded-xl border p-4"
+        class="rounded-lg border p-4"
       >
         <strong>{{ row.title }}</strong><p>目录占用 {{ bytesLabel(row.bytes) }} · 可释放 {{ bytesLabel(row.reclaimableBytes) }}（{{ row.files }}个文件）</p>
         <p

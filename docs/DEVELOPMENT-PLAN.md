@@ -1,5 +1,29 @@
 # 书引 AI 开发计划与验收标准
 
+## 全站 shadcn-vue 组件与样式统一（2026-12-26）
+
+沿用并补全项目既有 `shadcn-vue`（Reka UI 2.11 + Tailwind CSS v4）组件库，统一全站圆角、控件高度（默认 `36px`）、实面浮层、字体语义及主按钮风格；补齐 `card`、`dialog`、`dropdown-menu`、`popover`、`tooltip`、`table`、`alert`、`label`、`separator`、`switch` 共 10 组基础组件，迁移 6 个裸用 `reka-ui` 公共组件并收口设置页及核心创作页面中的 `:deep([data-slot=...])`、大圆角、残余 `backdrop-blur` 与局部渐变/发光覆盖。无新依赖、无数据库迁移、无业务服务或 Tauri 权限变更，版本影响按 `style`/`refactor` 评估为 patch，不手动升版本。
+
+实际验证结果：
+- 第一轮（基础组件与令牌收敛）：
+  - `npm run lint`（`--max-warnings 0`）→ 退出码 0（0 errors, 0 warnings）；
+  - `npm run build`（含 `vue-tsc --noEmit` 与 `vite build`）→ 退出码 0；
+  - `npx vitest run --maxWorkers=2` → 41/42 文件通过（673/674 项通过；修复 `VideoEnvironmentCheck.vue` 的 `.environment-status` 与 `:data-status` 后 `video-environment.test.ts` 4/4 通过，`voice-reminders.test.ts` 19/19 通过；`updates.test.ts:170` 在高负载冷加载下触发 5000ms 超时）；
+  - `npx vitest run tests/updates.test.ts` → 16/16 全部通过（耗时 2.27s，确认非组件回归）。
+- 第二轮（替换页面样式、减少手写 `<style scoped>`）：
+  - 范围与指标：全站 115 个 `.vue` 文件的 `<style>` 由 **1,185 行**（33 个文件）降至 **265 行**（17 个文件，净减 **920 行** / −77.6%），零 `<style>` 组件数增至 **98/115**（16 个文件彻底清空 `<style>`）；重点页面包括 `CoversPage.vue`（157 → 13）、`VideoPage.vue`（131 → 15）、`PublishingPage.vue`（135 → 22，并清理多余 `v-if="true"`）、`ModelsPage.vue`（115 → 0）、`VideoJobProgress.vue`（86 → 4）、`AboutPage.vue`（72 → 0）、`AutomationTasks.vue`（58 → 7）、`VideoSubtitleEditor.vue`（46 → 1）等。
+  - `npx vitest run --maxWorkers=2` → 41/42 文件通过（672/674 项通过，`tests/updates.test.ts` 本轮通过；仅 `tests/video-subtitles.test.ts` 2 项因 `subtitle-row-playing` 类名缺失失败）；
+  - 修复 `VideoSubtitleEditor.vue` 补回 `subtitle-row-playing` 后复验：`npx vitest run tests/video-subtitles.test.ts` → 1/1 文件、9/9 项全部通过（6.82s）；
+  - 最终 `npm run lint`（`--max-warnings 0`）→ 退出码 0；`npm run build`（含 `vue-tsc --noEmit` 与 `vite build`）→ 退出码 0（38.09s）。
+- 第三轮修复（封面主标题裁切与长文本输入框高度调整）：
+  - `WritingPage.vue` 取消 `coverTitle` / `coverSubtitle` / `tags` 的单行固定高度 `h-[42px]` 与 `wrap="off"`，改为 `min-h-[72px]`、`rows="2"` 并支持纵向缩放；调高 `coverPrompt*`（`min-h-48` / `rows="7"`，并移除 `src/style.css` 中旧 `min-height: 100px` 覆盖）、`description`（`min-h-72` / `rows="10"`）、`audioPrompt`（`min-h-80` / `rows="14"`）、`narrationScript`（`min-h-[420px]`）及按项调整/历史对比区输入框高度；同步调高 `CoversPage`、`NarrationPanel`、`ProjectPage`、`ProjectChapters`、`PublishingPage`、`VideoImageEditor`、`VideoSceneEditor`、`VideoSubtitleEditor` 中长文本 `Textarea` 的默认高度与行数。
+  - 验证：`npm run lint`（`--max-warnings 0`）→ 退出码 0；`npm run build`（含 `vue-tsc --noEmit` 与 `vite build`）→ 退出码 0（53.29s）；`npx vitest run tests/ai.test.ts tests/covers.test.ts tests/publishing.test.ts tests/projects.test.ts tests/narration.test.ts tests/video.test.ts tests/video-subtitles.test.ts` → 7/7 文件、328/328 项全部通过（119.14s）。
+- 第四轮增强（书引 AI 内容区加载动效）：
+  - 新增 `src/components/PageLoading.vue`（「翻页成帧」品牌 SVG 动效，支持深浅主题、`prefers-reduced-motion` / `prefers-reduced-transparency` 及默认 `150ms` 防闪延迟），改为文档流内容区容器（仅替换变化的内容区域，保留侧边栏、顶栏、页头与五步导航可见可操作），接入全部 11 个路由页面的首次读取状态（`CoversPage`、`WritingPage`、`VideoPage`、`PublishingPage`、`ProjectsPage`、`ProjectPage`、`PublishQueuePage`、`ModelsPage`、`SettingsPage`、`AboutPage`、`VerificationPage`），保留所有失败重试按钮及局部保存提示。
+  - 验证：`npm run lint`（`--max-warnings 0`）→ 退出码 0；`npm run build`（含 `vue-tsc --noEmit` 与 `vite build`）→ 退出码 0（41.34s）；`npx vitest run --maxWorkers=2` → **42/42 文件、674/674 项全部通过**（251.85s）。
+
+未执行 Tauri 桌面构建与人工深浅主题/响应式目视验收；后续建议在桌面端构建后重点走查封面工坊、视频制作、发布准备、模型设置及各类弹窗/右键菜单。
+
 ## 发布视频流程 P2 修复与 Windows 隔离实例复验（2026-12-26）
 
 按 [PUBLISHING-FLOW-ISSUES-20261225.md](PUBLISHING-FLOW-ISSUES-20261225.md) 修复其余全部 10 项 P2 问题（`P-13`～`P-17`、`P-19`、`P-20`、`P-22`～`P-24`），无数据库迁移、新依赖或权限变更，版本影响按 `fix` / patch 判断，不手动升版本。涵盖：

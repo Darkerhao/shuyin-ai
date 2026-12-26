@@ -147,28 +147,30 @@ onBeforeUnmount(stop)
 <template>
   <section
     ref="editorRoot"
-    class="subtitle-review"
+    class="subtitle-review grid min-w-0 gap-5 font-sans text-sm leading-[1.75]"
     aria-label="字幕逐句对照"
   >
-    <div class="actions subtitle-toolbar">
+    <div class="actions m-0 gap-3">
       <Button
         variant="ghost"
-        class="subtitle-follow"
+        class="py-1.5"
         :aria-pressed="followPlayback"
         :disabled="disabled || !audio"
         @click="toggleFollow"
       >
         <span
-          class="subtitle-follow-mark"
+          class="grid size-3.5 place-items-center rounded-[3px] border"
+          :class="followPlayback ? 'border-primary bg-primary text-primary-foreground' : 'border-input'"
           aria-hidden="true"
         ><AppIcon
           v-if="followPlayback"
           name="check"
+          class="size-3"
         /></span>跟随播放
       </Button>
       <Button
         variant="outline"
-        class="subtitle-filter"
+        class="border-info/40 px-3 py-1.5 text-info aria-pressed:bg-info/15"
         :aria-pressed="position.onlyChanges"
         :disabled="disabled || !originals.length"
         @click="filterChanges"
@@ -178,25 +180,29 @@ onBeforeUnmount(stop)
       <Button
         v-if="overLimit.length"
         variant="outline"
-        class="subtitle-overlimit-filter"
+        class="border-destructive/40 px-3 py-1.5 text-destructive aria-pressed:bg-destructive/15"
         :aria-pressed="onlyOverLimit"
         :disabled="disabled"
         @click="filterOverLimit"
       >
         超 {{ SUBTITLE_MAX_CHARS }} 字（{{ overLimit.length }}）
       </Button>
-      <div class="subtitle-search">
-        <AppIcon name="search" />
+      <div class="relative flex min-w-[180px] max-w-[280px] flex-[1_1_200px] items-center">
+        <AppIcon
+          name="search"
+          class="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+        />
         <Input
           v-model="searchQuery"
           type="search"
+          class="h-8 pl-[30px] text-xs"
           :disabled="disabled || !rows.length"
           placeholder="搜索字幕原文或校对文"
           aria-label="搜索字幕"
           @keydown.esc="searchQuery = ''"
         />
       </div>
-      <span class="muted subtitle-count">共 {{ rows.length }} 句 · <strong>{{ changed.length }} 句与原文不同</strong><template v-if="overLimit.length"> · <b class="subtitle-overlimit-text">{{ overLimit.length }} 句超 {{ SUBTITLE_MAX_CHARS }} 字</b></template></span>
+      <span class="muted ml-auto max-[980px]:ml-0 max-[980px]:basis-full">共 {{ rows.length }} 句 · <strong class="font-bold text-info">{{ changed.length }} 句与原文不同</strong><template v-if="overLimit.length"> · <b class="font-bold text-destructive">{{ overLimit.length }} 句超 {{ SUBTITLE_MAX_CHARS }} 字</b></template></span>
       <Button
         v-if="playing !== null || isPlaying"
         variant="outline"
@@ -230,7 +236,7 @@ onBeforeUnmount(stop)
     />
     <p
       v-if="audioAssetId"
-      class="muted playback-status"
+      class="muted m-0 text-xs tabular-nums"
       role="status"
     >
       原声 {{ subtitleClock(playbackTime) }}{{ isPlaying && playbackCue >= 0 ? ` · 第 ${playbackCue + 1} 句` : '' }}
@@ -253,32 +259,35 @@ onBeforeUnmount(stop)
     >
       {{ searchQuery.trim() ? '没有匹配该关键词的字幕。' : onlyOverLimit ? `没有超过 ${SUBTITLE_MAX_CHARS} 字的字幕。` : '没有与原文不同的字幕。' }}
     </p>
-    <div class="subtitle-list">
+    <div class="grid max-h-[680px] gap-4 overflow-auto p-[3px]">
       <article
         v-for="row in visible"
         :id="`subtitle-row-${row.index}`"
         :key="row.index"
-        class="subtitle-row"
-        :class="{ 'subtitle-row-active': position.section === 'subtitles' && position.index === row.index, 'subtitle-row-playing': isPlaying && playbackCue === row.index }"
+        class="subtitle-row grid min-w-0 gap-3 rounded-lg border p-4 max-[520px]:p-3"
+        :class="[
+          position.section === 'subtitles' && position.index === row.index ? 'border-info/50' : 'border-border',
+          isPlaying && playbackCue === row.index ? 'subtitle-row-playing bg-info/5 shadow-[inset_3px_0_var(--info)]' : 'bg-card',
+        ]"
       >
-        <div class="actions subtitle-row-heading">
+        <div class="actions m-0 gap-3 max-[520px]:gap-2">
           <Button
             variant="ghost"
-            class="subtitle-listen"
+            class="h-auto min-h-7 px-0 py-0.5 text-xs font-bold text-info"
             :disabled="disabled || !audio"
             :aria-label="playing === row.index ? `停止试听第${row.index + 1}句` : `试听第${row.index + 1}句`"
             @click="playing === row.index ? stop() : play(row.index)"
           >
             <AppIcon :name="playing === row.index ? 'stop' : 'play'" />{{ playing === row.index ? '停止试听' : '试听' }} · 第 {{ row.index + 1 }} 句
           </Button>
-          <span class="muted subtitle-time">{{ subtitleClock(row.start) }}—<wbr>{{ subtitleClock(row.end) }}</span>
+          <span class="muted max-w-full rounded-md bg-input-surface px-2 py-0.5 font-mono text-xs leading-[1.65] tabular-nums break-words">{{ subtitleClock(row.start) }}—<wbr>{{ subtitleClock(row.end) }}</span>
           <span
             v-if="row.original && row.text !== row.original.text"
-            class="subtitle-change"
+            class="rounded-md border border-info/30 bg-info/10 px-2 py-0.5 text-xs text-info"
           >已修改</span>
           <Button
             variant="ghost"
-            class="subtitle-restore"
+            class="ml-auto h-auto min-h-7 px-0 py-0.5 text-xs text-muted-foreground"
             :disabled="disabled || !row.original || row.text === row.original.text"
             :aria-label="`恢复第${row.index + 1}句原文`"
             @click="edit(row.index, row.original!.text)"
@@ -286,9 +295,9 @@ onBeforeUnmount(stop)
             恢复原文
           </Button>
         </div>
-        <div class="subtitle-columns">
-          <div>
-            <span class="muted">原文</span><p class="subtitle-original">
+        <div class="grid grid-cols-1 gap-4 min-[981px]:grid-cols-2">
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <span class="muted text-xs">原文</span><p class="m-0 min-h-[68px] flex-1 whitespace-pre-wrap break-words rounded-md border border-border bg-input-surface/50 p-2.5 text-muted-foreground">
               <template v-if="row.original && row.original.text !== row.text">
                 <template
                   v-for="(seg, segIndex) in subtitleOriginalDiff(row.original.text, row.text)"
@@ -296,7 +305,7 @@ onBeforeUnmount(stop)
                 >
                   <mark
                     v-if="seg.changed"
-                    class="subtitle-diff-mark"
+                    class="subtitle-diff-mark rounded-[3px] bg-warning/25 px-0.5 text-foreground line-through decoration-warning/75"
                   >{{ seg.text }}</mark><span v-else>{{ seg.text }}</span>
                 </template>
               </template>
@@ -305,11 +314,15 @@ onBeforeUnmount(stop)
               </template>
             </p>
           </div>
-          <div>
-            <div class="subtitle-field-heading">
-              <label :for="`subtitle-text-${row.index}`">校对文</label>
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex items-baseline justify-between gap-2">
+              <label
+                :for="`subtitle-text-${row.index}`"
+                class="m-0 text-xs font-semibold text-info"
+              >校对文</label>
               <span
-                class="subtitle-char-count"
+                class="subtitle-char-count font-mono text-[11px] leading-4 tabular-nums"
+                :class="row.charCount > SUBTITLE_MAX_CHARS || row.charCount === 0 ? 'font-bold text-destructive' : 'text-muted-foreground'"
                 :data-over-limit="row.charCount > SUBTITLE_MAX_CHARS || row.charCount === 0"
               >{{ row.charCount }} / {{ SUBTITLE_MAX_CHARS }} 字</span>
             </div>
@@ -317,7 +330,8 @@ onBeforeUnmount(stop)
               :id="`subtitle-text-${row.index}`"
               :model-value="row.text"
               :disabled="disabled"
-              :class="{ 'is-over-limit': row.charCount > SUBTITLE_MAX_CHARS }"
+              class="min-h-[68px] flex-1 rounded-md p-2.5 text-sm leading-[1.75]"
+              :class="{ 'border-destructive': row.charCount > SUBTITLE_MAX_CHARS }"
               :aria-invalid="row.charCount > SUBTITLE_MAX_CHARS || row.charCount === 0"
               rows="2"
               spellcheck="false"
@@ -326,7 +340,7 @@ onBeforeUnmount(stop)
             />
             <p
               v-if="row.charCount > SUBTITLE_MAX_CHARS"
-              class="subtitle-limit-warning"
+              class="subtitle-limit-warning m-0 text-xs text-destructive"
               role="status"
             >
               超出 {{ row.charCount - SUBTITLE_MAX_CHARS }} 字，保存前请精简至 {{ SUBTITLE_MAX_CHARS }} 字以内。
@@ -337,11 +351,12 @@ onBeforeUnmount(stop)
     </div>
     <div
       v-if="filtered.length > 20"
-      class="actions subtitle-pagination"
+      class="actions m-0 gap-3"
       aria-label="字幕分页"
     >
       <Button
         variant="outline"
+        class="px-3 py-1.5"
         :disabled="disabled || page === 0"
         @click="select(filtered[(page - 1) * 20]!.index)"
       >
@@ -354,7 +369,7 @@ onBeforeUnmount(stop)
         @update:model-value="jumpToPage"
       >
         <SelectTrigger
-          class="subtitle-page-jump"
+          class="h-8 min-h-8 w-[104px]"
           aria-label="跳转到字幕页码"
         >
           <SelectValue>第 {{ page + 1 }} 页</SelectValue>
@@ -371,6 +386,7 @@ onBeforeUnmount(stop)
       </Select>
       <Button
         variant="outline"
+        class="px-3 py-1.5"
         :disabled="disabled || (page + 1) * 20 >= filtered.length"
         @click="select(filtered[(page + 1) * 20]!.index)"
       >
@@ -379,18 +395,19 @@ onBeforeUnmount(stop)
     </div>
     <Collapsible
       v-model:open="rawOpen"
-      class="subtitle-raw"
+      class="border-t border-border pt-3"
       :unmount-on-hide="false"
     >
-      <CollapsibleTrigger class="disclosure-trigger">
+      <CollapsibleTrigger class="disclosure-trigger py-1 text-xs text-muted-foreground">
         编辑完整 SRT 文本
       </CollapsibleTrigger>
       <CollapsibleContent>
         <label for="video-subtitles">SRT 字幕</label><Textarea
           id="video-subtitles"
           v-model="text"
+          class="min-h-72"
           :disabled="disabled"
-          rows="9"
+          rows="14"
           spellcheck="false"
           @click="rawPosition"
           @keyup="rawPosition"
@@ -402,50 +419,5 @@ onBeforeUnmount(stop)
 </template>
 
 <style scoped>
-.subtitle-review { display: grid; gap: 20px; min-width: 0; font: 400 14px/1.75 var(--font-sans); }
-.subtitle-toolbar, .subtitle-row-heading { margin: 0; gap: 12px; }
-.subtitle-follow { padding: 6px 0; }
-.subtitle-follow-mark { display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--input-border); border-radius: 3px; }
-.subtitle-follow[aria-pressed='true'] .subtitle-follow-mark { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
-.subtitle-follow-mark .app-icon { width: 12px; height: 12px; }
-.subtitle-filter { padding: 6px 12px; color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, transparent); }
-.subtitle-filter[aria-pressed='true'] { background: color-mix(in srgb, var(--info) 15%, transparent); }
-.subtitle-overlimit-filter { padding: 6px 12px; color: var(--destructive); border-color: color-mix(in srgb, var(--destructive) 40%, transparent); }
-.subtitle-overlimit-filter[aria-pressed='true'] { background: color-mix(in srgb, var(--destructive) 15%, transparent); }
-.subtitle-overlimit-text { color: var(--destructive); font-weight: 700; }
-.subtitle-search { position: relative; display: flex; align-items: center; min-width: 180px; flex: 1 1 200px; max-width: 280px; }
-.subtitle-search > .app-icon { position: absolute; left: 10px; width: 14px; height: 14px; color: var(--muted-foreground); pointer-events: none; }
-.subtitle-search :deep(input) { height: 32px; padding-left: 30px; font-size: 12px; }
-.subtitle-count { margin-left: auto; }
-.subtitle-count strong { color: var(--info); font-weight: 700; }
 .subtitle-review :deep(.audio-player:not([data-theme='oled'])) { --player-accent: var(--info); --player-accent-light: var(--info); --player-glow: color-mix(in srgb, var(--info) 35%, transparent); background: var(--player-surface); border-color: var(--border); }
-.subtitle-list { display: grid; gap: 16px; max-height: 680px; overflow: auto; padding: 3px; }
-.subtitle-row { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); min-width: 0; }
-.subtitle-row-active { border-color: color-mix(in srgb, var(--info) 50%, transparent); }
-.subtitle-row-playing { background: color-mix(in srgb, var(--info) 5%, transparent); box-shadow: inset 3px 0 var(--info); }
-.subtitle-row-heading button { height: auto; min-height: 28px; padding: 2px 0; font-size: 12px; }
-.subtitle-listen { color: var(--info); font-weight: 700; }
-.subtitle-restore { margin-left: auto; color: var(--muted-foreground); }
-.playback-status { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
-.subtitle-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.subtitle-columns > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.subtitle-columns label { margin: 0; color: var(--info); font-size: 12px; font-weight: 600; }
-.subtitle-field-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.subtitle-char-count { font: 400 11px/16px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.subtitle-char-count[data-over-limit='true'] { color: var(--destructive); font-weight: 700; }
-.subtitle-limit-warning { margin: 0; font-size: 12px; color: var(--destructive); }
-.subtitle-columns > div > span { font-size: 12px; }
-.subtitle-original { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; min-height: 68px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; color: var(--muted-foreground); background: color-mix(in srgb, var(--input-surface) 50%, transparent); }
-.subtitle-diff-mark { padding: 0 2px; border-radius: 3px; background: color-mix(in srgb, var(--warning) 24%, transparent); color: var(--foreground); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--warning) 75%, transparent); }
-.subtitle-columns textarea { flex: 1; min-height: 68px; padding: 10px; border-radius: 10px; font-size: 14px; line-height: 1.75; }
-.subtitle-columns textarea.is-over-limit { border-color: var(--destructive); }
-.subtitle-page-jump { width: 104px; height: 32px; min-height: 32px; }
-.subtitle-change { padding: 2px 8px; border: 1px solid color-mix(in srgb, var(--info) 30%, transparent); border-radius: 6px; color: var(--info); background: color-mix(in srgb, var(--info) 10%, transparent); font-size: 12px; }
-.subtitle-time { max-width: 100%; padding: 2px 8px; border-radius: 6px; background: var(--input-surface); font: 400 12px/1.65 var(--font-mono); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.subtitle-pagination { margin: 0; gap: 12px; }
-.subtitle-pagination button { padding: 6px 12px; }
-.subtitle-raw { padding-top: 12px; border-top: 1px solid var(--border); }
-.subtitle-raw > button { padding: 4px 0; color: var(--muted-foreground); font-size: 12px; }
-@media (max-width: 980px) { .subtitle-columns { grid-template-columns: minmax(0, 1fr); } .subtitle-count { flex-basis: 100%; margin-left: 0; } }
-@media (max-width: 520px) { .subtitle-row { padding: 12px; } .subtitle-row-heading { gap: 8px; } }
 </style>

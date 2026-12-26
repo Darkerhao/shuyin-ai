@@ -144,7 +144,7 @@ defineExpose({ save })
           id="chapter-content"
           v-model="form.content"
           rows="16"
-          class="min-h-72 text-sm leading-7"
+          class="min-h-96 text-sm leading-7"
           placeholder="在此粘贴这一章的完整内容"
           :disabled="busy || disabled || !ready"
           aria-describedby="chapter-content-help"
@@ -165,8 +165,9 @@ defineExpose({ save })
         </p>
         <Textarea
           :model-value="imported.text"
+          class="min-h-56"
           readonly
-          rows="6"
+          rows="8"
           aria-label="章节导入预览"
         />
         <div class="mt-3 flex gap-3">

@@ -74,7 +74,7 @@ onMounted(() => { void run(refresh) })
     </div>
     <div
       v-if="assets.length"
-      class="asset-filters"
+      class="mt-4 grid grid-cols-1 gap-3 min-[721px]:grid-cols-[minmax(0,2fr)_repeat(2,minmax(0,1fr))] max-[720px]:gap-0"
     >
       <div>
         <label>搜索素材<Input
@@ -222,7 +222,3 @@ onMounted(() => { void run(refresh) })
     </ConfirmAction>
   </section>
 </template>
-<style scoped>
-.asset-filters { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
-@media (max-width: 720px) { .asset-filters { grid-template-columns: minmax(0, 1fr); gap: 0; } }
-</style>

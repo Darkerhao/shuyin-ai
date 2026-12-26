@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle, DialogDescription, DialogClose } from 'reka-ui'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -201,94 +201,91 @@ async function confirm() {
     </Button>
   </section>
 
-  <DialogRoot v-model:open="managing">
-    <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-black/70" />
-      <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 grid max-h-[85dvh] w-[calc(100%_-_2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl border border-input bg-card p-6 shadow-[var(--overlay-shadow)]"
-        @escape-key-down="busy && $event.preventDefault()"
-        @pointer-down-outside="busy && $event.preventDefault()"
+  <Dialog v-model:open="managing">
+    <DialogContent
+      class="max-w-xl"
+      @escape-key-down="busy && $event.preventDefault()"
+      @pointer-down-outside="busy && $event.preventDefault()"
+    >
+      <DialogTitle>
+        管理常用配置
+      </DialogTitle>
+      <DialogDescription>
+        默认配置在打开新的制作表单时自动带入。删除配置不会改变当前参数或历史任务。
+      </DialogDescription>
+      <Input
+        v-model="query"
+        type="search"
+        aria-label="搜索配置名称"
+        placeholder="搜索配置名称"
+      />
+      <div
+        v-for="item in filtered"
+        :key="item.id"
+        class="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3"
       >
-        <DialogTitle class="text-lg font-semibold">
-          管理常用配置
-        </DialogTitle>
-        <DialogDescription class="text-sm text-muted-foreground">
-          默认配置在打开新的制作表单时自动带入。删除配置不会改变当前参数或历史任务。
-        </DialogDescription>
-        <Input
-          v-model="query"
-          type="search"
-          aria-label="搜索配置名称"
-          placeholder="搜索配置名称"
-        />
-        <div
-          v-for="item in filtered"
-          :key="item.id"
-          class="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3"
+        <span class="min-w-0 flex-1 break-words">{{ item.name }}{{ item.id === presets.defaultId ? ' · 默认' : '' }}</span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          :disabled="blocked"
+          @click="choose(item.id); managing = false"
         >
-          <span class="min-w-0 flex-1 break-words">{{ item.name }}{{ item.id === presets.defaultId ? ' · 默认' : '' }}</span>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            :disabled="blocked"
-            @click="choose(item.id); managing = false"
-          >
-            使用
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            :disabled="blocked"
-            @click="persist({ ...presets, defaultId: item.id === presets.defaultId ? null : item.id })"
-          >
-            {{ item.id === presets.defaultId ? '取消默认' : '设为默认' }}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            :disabled="blocked"
-            @click="edit(item, 'rename')"
-          >
-            重命名
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            :disabled="blocked"
-            @click="edit(item, 'delete')"
-          >
-            删除
-          </Button>
-        </div>
-        <p
-          v-if="!filtered.length"
-          class="text-sm text-muted-foreground"
+          使用
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          :disabled="blocked"
+          @click="persist({ ...presets, defaultId: item.id === presets.defaultId ? null : item.id })"
         >
-          没有匹配的配置。
-        </p>
-        <p
-          v-if="error"
-          class="text-sm text-destructive"
-          role="alert"
+          {{ item.id === presets.defaultId ? '取消默认' : '设为默认' }}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          :disabled="blocked"
+          @click="edit(item, 'rename')"
         >
-          {{ error }}
-        </p>
-        <DialogClose as-child>
-          <Button
-            type="button"
-            variant="outline"
-            :disabled="busy"
-          >
-            关闭
-          </Button>
-        </DialogClose>
-      </DialogContent>
-    </DialogPortal>
-  </DialogRoot>
+          重命名
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          :disabled="blocked"
+          @click="edit(item, 'delete')"
+        >
+          删除
+        </Button>
+      </div>
+      <p
+        v-if="!filtered.length"
+        class="text-sm text-muted-foreground"
+      >
+        没有匹配的配置。
+      </p>
+      <p
+        v-if="error"
+        class="text-sm text-destructive"
+        role="alert"
+      >
+        {{ error }}
+      </p>
+      <DialogClose as-child>
+        <Button
+          type="button"
+          variant="outline"
+          :disabled="busy"
+        >
+          关闭
+        </Button>
+      </DialogClose>
+    </DialogContent>
+  </Dialog>
 
   <ConfirmAction
     v-if="dialog"

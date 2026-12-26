@@ -184,7 +184,8 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
         <Textarea
           id="narration-text"
           v-model="form.text"
-          class="min-h-64 leading-relaxed"
+          class="min-h-80 leading-relaxed"
+          rows="12"
           :maxlength="30000"
           :disabled="!ready || busy || !!running || disabled"
           placeholder="填写要逐字朗读的内容，建议用句号、逗号安排自然停顿。"

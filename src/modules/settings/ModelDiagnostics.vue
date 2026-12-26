@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { modelCalls, clearModelCalls, setModelCallRetention, type ModelCallPage } from '../../services/maintenance'
 import { errorMessage } from '../../services/verification'
 import AppIcon from '../../components/AppIcon.vue'
@@ -82,19 +86,26 @@ onMounted(() => {
 onBeforeUnmount(() => { disposed = true; globalThis.clearInterval(timer) })
 </script>
 <template>
-  <section
-    class="panel model-diagnostics"
+  <Card
+    as="section"
+    class="model-diagnostics gap-4 p-6 max-[600px]:p-4"
     aria-label="模型调用诊断"
     :aria-busy="busy"
   >
-    <div class="diagnostics-heading">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2>
-          <AppIcon name="clock" />模型调用诊断<span
+        <h2 class="m-0 flex flex-wrap items-center gap-2 text-base font-semibold">
+          <AppIcon
+            name="clock"
+            class="text-primary"
+          />模型调用诊断<Badge
             v-if="running"
-            class="diagnostics-running"
-          >{{ running }} 条请求进行中</span>
-        </h2><p class="muted">
+            variant="success"
+            class="rounded-full font-normal tabular-nums"
+          >
+            {{ running }} 条请求进行中
+          </Badge>
+        </h2><p class="muted mt-1 mb-0 text-xs">
           调用记录保存在本机，按页查看响应时间与实际 Token 用量。
         </p>
       </div><Button
@@ -105,9 +116,12 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearInterval(timer) })
         {{ busy ? '处理中…' : '刷新调用记录' }}
       </Button>
     </div>
-    <div class="diagnostics-maintenance">
-      <div class="diagnostics-retention">
-        <label for="model-call-retention">自动清理</label>
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-terminal/50 p-3.5 max-[700px]:p-3">
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <label
+          for="model-call-retention"
+          class="m-0"
+        >自动清理</label>
         <Select
           v-model="retention"
           :disabled="locked || !result"
@@ -145,99 +159,119 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearInterval(timer) })
       </Button>
       <p
         id="model-call-retention-hint"
-        class="muted"
+        class="muted m-0 basis-full text-xs leading-5"
       >
         默认全部保留。启用后立即清理，之后在应用启动时及运行期间每小时检查；正在请求中的记录始终保留。
       </p>
     </div>
-    <p class="muted">
+    <p class="muted m-0 text-xs leading-5">
       首响应是收到服务响应头的时间，总耗时包含接收完整响应。Token 仅显示服务实际返回的值，“—”表示未返回。响应完成不代表内容已通过业务校验或已采用。
     </p>
-    <p
+    <Alert
       v-if="error && !pending"
-      role="alert"
-      class="notice"
+      variant="warning"
+      class="block"
     >
       {{ error }}
-    </p>
+    </Alert>
     <p
       v-if="message"
       role="status"
-      class="diagnostics-message"
+      class="m-0 text-xs text-primary"
     >
       {{ message }}
     </p>
     <p
       v-if="busy && !result"
       role="status"
+      class="m-0 text-sm text-muted-foreground"
     >
       正在读取调用记录…
     </p>
-    <p v-else-if="result && !rows.length && !error">
+    <p
+      v-else-if="result && !rows.length && !error"
+      class="m-0 text-sm text-muted-foreground"
+    >
       还没有调用记录，新发起的请求将在这里显示。
     </p>
     <div
       v-if="rows.length"
       ref="tableContainer"
-      class="diagnostics-table"
+      class="max-h-[520px] overflow-auto rounded-lg border border-border [scrollbar-gutter:stable] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       role="region"
       aria-label="模型调用记录表"
       tabindex="0"
     >
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">
+      <Table class="min-w-[740px] font-mono text-xs">
+        <TableHeader class="sticky top-0 z-10 bg-card">
+          <TableRow class="hover:bg-transparent">
+            <TableHead scope="col">
               时间 / 书籍
-            </th><th scope="col">
+            </TableHead>
+            <TableHead scope="col">
               服务 / 模型 / 阶段
-            </th><th scope="col">
+            </TableHead>
+            <TableHead scope="col">
               结果
-            </th><th scope="col">
+            </TableHead>
+            <TableHead scope="col">
               首响应 / 总耗时
-            </th><th scope="col">
+            </TableHead>
+            <TableHead
+              scope="col"
+              class="text-right"
+            >
               输入 / 输出 / 总 Token
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow
             v-for="row in rows"
             :key="row.id"
-            class="border-t align-top"
           >
-            <td class="p-3">
-              {{ new Date(row.startedAt).toLocaleString() }}<span class="diagnostic-secondary">{{ row.title || '模型连接检查' }}</span>
-            </td><td class="p-3 break-all">
-              <span class="block">{{ row.providerName ?? '未记录' }}</span>
-              <strong class="diagnostic-model">{{ row.model }}</strong><span class="diagnostic-secondary">{{ stages[row.stage] || row.stage }}</span>
-            </td><td class="p-3">
-              <span
-                class="diagnostic-status"
-                :data-status="row.status"
-              >{{ statuses[row.status] || row.status }}</span><span class="diagnostic-secondary">{{ row.errorCode || '' }}</span>
-            </td><td class="p-3">
+            <TableCell class="whitespace-nowrap">
+              {{ new Date(row.startedAt).toLocaleString() }}<span class="diagnostic-secondary mt-0.5 block font-sans text-xs leading-[18px] text-muted-foreground">{{ row.title || '模型连接检查' }}</span>
+            </TableCell>
+            <TableCell class="break-all">
+              <span class="block font-sans">{{ row.providerName ?? '未记录' }}</span>
+              <strong class="diagnostic-model font-semibold text-info">{{ row.model }}</strong><span class="diagnostic-secondary mt-0.5 block font-sans text-xs leading-[18px] text-muted-foreground">{{ stages[row.stage] || row.stage }}</span>
+            </TableCell>
+            <TableCell>
+              <Badge
+                :variant="row.status === 'succeeded' || row.status === 'running' ? 'success' : row.status === 'failed' ? 'destructive' : row.status === 'interrupted' || row.status === 'cancelled' ? 'warning' : 'secondary'"
+                class="font-sans text-[11px]"
+              >
+                {{ statuses[row.status] || row.status }}
+              </Badge>
+              <span class="diagnostic-secondary mt-0.5 block font-sans text-xs leading-[18px] text-muted-foreground">{{ row.errorCode || '' }}</span>
+            </TableCell>
+            <TableCell class="whitespace-nowrap tabular-nums">
               {{ duration(row.firstResponseMs) }} / {{ duration(row.elapsedMs) }}
-            </td><td class="p-3">
+            </TableCell>
+            <TableCell class="whitespace-nowrap text-right tabular-nums">
               {{ row.inputTokens ?? '—' }} / {{ row.outputTokens ?? '—' }} / {{ row.totalTokens ?? '—' }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
     </div>
     <footer
       v-if="result"
-      class="diagnostics-pagination"
+      class="flex flex-wrap items-center gap-3 pt-2 font-sans text-xs tabular-nums"
     >
       <p
-        class="diagnostics-count"
+        class="diagnostics-count m-0 mr-auto text-muted-foreground"
         role="status"
         aria-live="polite"
       >
         共 {{ total }} 条<span v-if="total"> · 第 {{ (page - 1) * pageSize + 1 }}–{{ Math.min(page * pageSize, total) }} 条</span>
       </p>
-      <div class="diagnostics-page-size">
-        <label for="model-call-page-size">每页</label>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <label
+          for="model-call-page-size"
+          class="m-0"
+        >每页</label>
         <Select
           :model-value="String(pageSize)"
           :disabled="locked"
@@ -258,7 +292,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearInterval(timer) })
         </Select>
       </div>
       <nav
-        class="diagnostics-pages"
+        class="ml-auto flex flex-wrap items-center justify-end gap-2 max-[700px]:basis-full max-[700px]:justify-center"
         aria-label="调用记录分页"
       >
         <Button
@@ -277,7 +311,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearInterval(timer) })
         >
           上一页
         </Button>
-        <span>第 {{ page }} / {{ pages }} 页</span>
+        <span class="whitespace-nowrap text-muted-foreground">第 {{ page }} / {{ pages }} 页</span>
         <Button
           variant="outline"
           size="sm"
@@ -312,45 +346,13 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearInterval(timer) })
         将保留最近 {{ retention }} 天的记录，并立即清除更早的已结束记录。此后在应用启动时及运行期间每小时自动检查。
       </p>
       <p>仅删除响应时间、Token 用量等诊断记录，不影响书籍、创作内容、素材或任务。清除后无法撤销。</p>
-      <p
+      <Alert
         v-if="error"
-        role="alert"
-        class="notice"
+        variant="warning"
+        class="block"
       >
         {{ error }}
-      </p>
+      </Alert>
     </ConfirmAction>
-  </section>
+  </Card>
 </template>
-
-<style scoped>
-.diagnostics-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
-.diagnostics-heading h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; font-size: 16px; }
-.diagnostics-heading h2 > .app-icon { color: var(--primary); }
-.diagnostics-heading p { margin: 4px 0 0; font-size: 12px; }
-.diagnostics-running { padding: 2px 8px; border: 1px solid var(--active-border); border-radius: 6px; color: var(--primary); background: var(--accent); font: 400 10px/15px var(--font-mono); }
-.diagnostics-maintenance { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 20px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--terminal) 50%, transparent); }
-.diagnostics-retention, .diagnostics-page-size { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
-.diagnostics-maintenance > p { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 20px; }
-.model-diagnostics > .muted { font: 400 12px/20px var(--font-mono); margin-block: 16px; }
-.diagnostics-message { color: var(--primary); font-size: 12px; }
-.diagnostics-table { max-height: 520px; overflow: auto; border: 1px solid var(--border); border-radius: 12px; scrollbar-gutter: stable; }
-.diagnostics-table:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-table { width: 100%; min-width: 740px; text-align: left; font: 400 12px/18px var(--font-mono); }
-th { position: sticky; top: 0; z-index: 1; padding: 12px; color: var(--muted-foreground); background: var(--card); border-bottom: 1px solid var(--border); font-weight: 500; white-space: nowrap; }
-td { color: var(--editor-foreground); }
-td:first-child { white-space: nowrap; }
-th:last-child, td:last-child { text-align: right; white-space: nowrap; }
-tr:hover td { background: color-mix(in srgb, var(--secondary) 30%, transparent); }
-.diagnostic-secondary { display: block; color: var(--muted-foreground); font-size: 12px; margin-top: 2px; }
-.diagnostic-model { color: var(--info); font-weight: 700; }
-.diagnostic-status { display: inline-block; white-space: nowrap; padding: 2px 8px; border-radius: 6px; color: var(--muted-foreground); background: var(--secondary); font-size: 10px; }
-.diagnostic-status[data-status='succeeded'], .diagnostic-status[data-status='running'] { color: var(--primary); background: var(--accent); }
-.diagnostic-status[data-status='failed'] { color: var(--destructive); background: var(--error-surface); }
-.diagnostic-status[data-status='interrupted'], .diagnostic-status[data-status='cancelled'] { color: var(--warning); background: var(--warning-surface); }
-.diagnostics-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding-top: 16px; font: 400 12px/20px var(--font-mono); }
-.diagnostics-count { margin: 0; margin-right: auto; color: var(--muted-foreground); }
-.diagnostics-pages { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.diagnostics-pages > span { white-space: nowrap; color: var(--muted-foreground); }
-@media (max-width: 700px) { .diagnostics-pages { flex-basis: 100%; justify-content: center; } .diagnostics-maintenance { padding: 12px; } }
-</style>

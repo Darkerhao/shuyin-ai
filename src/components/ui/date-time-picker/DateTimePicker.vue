@@ -44,7 +44,7 @@ function setTime(part: 'hour' | 'minute', time: number) {
         v-bind="$attrs"
         type="button"
         variant="outline"
-        class="date-time-trigger h-[42px] w-full min-w-0 justify-between font-mono text-xs"
+        class="date-time-trigger h-9 w-full min-w-0 justify-between font-sans text-sm tabular-nums"
         :disabled="disabled"
       >
         <span :class="{ 'text-muted-foreground': !modelValue }">{{ modelValue ? modelValue.replace('T', ' ') : '请选择日期和时间' }}</span>
@@ -55,7 +55,7 @@ function setTime(part: 'hour' | 'minute', time: number) {
       align="start"
       :side-offset="8"
       :collision-padding="12"
-      class="date-time-panel z-50 max-h-(--reka-popover-content-available-height) w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-info/40 bg-popover p-3 font-mono text-xs text-popover-foreground shadow-[var(--overlay-shadow)]"
+      class="date-time-panel z-50 max-h-(--reka-popover-content-available-height) w-72 max-w-[calc(100vw-24px)] overflow-y-auto rounded-lg border border-border bg-popover p-3 font-sans text-xs tabular-nums text-popover-foreground shadow-[var(--overlay-shadow)]"
       aria-label="选择日期和时间"
     >
       <DatePickerCalendar v-slot="{ grid, weekDays }">

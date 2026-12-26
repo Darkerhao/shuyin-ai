@@ -66,8 +66,8 @@ onBeforeUnmount(() => { disposed = true; if (taskId.value) void cancelGeneration
       <AlertDialogTitle class="text-lg font-semibold">
         重新生成第 {{ input.sceneIndex + 1 }} 镜
       </AlertDialogTitle>
-      <div class="scene-revision-body">
-        <p class="muted">
+      <div class="grid min-h-0 gap-4 overflow-y-auto">
+        <p class="muted m-0">
           固定字幕 {{ original.first + 1 }}—{{ original.last + 1 }}。先对照候选再采用；采用后自动暂存，正式保存和试片仍需主动操作。
         </p>
         <p
@@ -76,8 +76,11 @@ onBeforeUnmount(() => { disposed = true; if (taskId.value) void cancelGeneration
         >
           这一镜使用关键图片。图片、裁切和来源原样保留，本次只调整标题、构图、场景与景别。
         </p>
-        <div class="video-field">
-          <label for="scene-revision-provider">本次文本模型</label>
+        <div class="grid min-w-0 content-start gap-2">
+          <label
+            for="scene-revision-provider"
+            class="m-0"
+          >本次文本模型</label>
           <Select
             v-model="providerId"
             :disabled="busy"
@@ -98,8 +101,11 @@ onBeforeUnmount(() => { disposed = true; if (taskId.value) void cancelGeneration
             </SelectContent>
           </Select>
         </div>
-        <div class="video-field">
-          <label for="scene-revision-instruction">这一镜的修改要求</label>
+        <div class="grid min-w-0 content-start gap-2">
+          <label
+            for="scene-revision-instruction"
+            class="m-0"
+          >这一镜的修改要求</label>
           <Textarea
             id="scene-revision-instruction"
             v-model="instruction"
@@ -133,25 +139,30 @@ onBeforeUnmount(() => { disposed = true; if (taskId.value) void cancelGeneration
           候选已就绪，请核对画面和字幕锚点，再采用。
         </p>
         <div
-          class="scene-comparison"
-          :class="{ 'has-candidate': candidate }"
+          class="grid min-w-0 gap-4"
+          :class="candidate ? 'grid-cols-1 min-[701px]:grid-cols-2' : undefined"
         >
           <section
             v-for="entry in comparisons"
             :key="entry.label"
             :aria-label="entry.label"
-            class="scene-candidate"
+            class="grid min-w-0 content-start gap-2.5 break-words rounded-lg border border-border p-4"
           >
-            <h3>{{ entry.label }}</h3><strong>{{ entry.scene.title }}</strong>
-            <p class="muted">
+            <h3 class="m-0">
+              {{ entry.label }}
+            </h3><strong>{{ entry.scene.title }}</strong>
+            <p class="muted m-0">
               {{ visualCatalog.kinds[entry.scene.kind as keyof typeof visualCatalog.kinds] }} · {{ visualCatalog.environments[entry.scene.environment ?? 'plain'] }} · {{ visualCatalog.framings[entry.scene.framing ?? 'reference'] }}
             </p>
-            <p v-if="entry.scene.image">
+            <p
+              v-if="entry.scene.image"
+              class="m-0"
+            >
               保留当前关键图片及裁切
             </p>
             <ol
               v-else
-              class="scene-candidate-beats"
+              class="m-0 grid gap-3 pl-5"
             >
               <li
                 v-for="(beat, index) in entry.scene.beats"
@@ -166,7 +177,7 @@ onBeforeUnmount(() => { disposed = true; if (taskId.value) void cancelGeneration
           </section>
         </div>
       </div>
-      <div class="actions wrap scene-revision-actions">
+      <div class="actions wrap mt-0 shrink-0 border-t border-border pt-4">
         <Button
           v-if="candidate"
           :disabled="busy"
@@ -201,13 +212,3 @@ onBeforeUnmount(() => { disposed = true; if (taskId.value) void cancelGeneration
     </AlertDialogContent>
   </AlertDialog>
 </template>
-
-<style scoped>
-.scene-revision-body { display: grid; gap: 1rem; min-height: 0; overflow-y: auto; }
-.scene-revision-actions { flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 1rem; }
-.scene-comparison { display: grid; gap: 1rem; min-width: 0; }
-.scene-comparison.has-candidate { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.scene-candidate { display: grid; align-content: start; gap: .6rem; padding: 1rem; border: 1px solid var(--border); border-radius: .75rem; overflow-wrap: anywhere; min-width: 0; }
-.scene-candidate-beats { display: grid; gap: .75rem; margin: 0; padding-left: 1.2rem; }
-@media (max-width: 700px) { .scene-comparison.has-candidate { grid-template-columns: 1fr; } }
-</style>

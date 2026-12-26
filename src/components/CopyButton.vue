@@ -12,23 +12,25 @@ const emit = defineEmits<{ click: [] }>()
     :size="compact ? 'sm' : 'default'"
     :disabled="disabled"
     :aria-label="label"
-    :class="[{ 'bg-accent text-primary': copied }, compact ? 'copy-compact' : '']"
+    :class="[
+      { 'bg-accent text-primary': copied },
+      compact ? 'h-4 p-0 font-mono text-xs leading-4 font-normal text-muted-foreground hover:bg-transparent hover:text-info' : '',
+    ]"
     @click="emit('click')"
   >
     <AppIcon :name="copied ? 'check' : 'copy'" />
     <span
-      class="copy-label"
+      class="inline-grid"
       aria-hidden="true"
     >
-      <span :style="{ visibility: copied ? 'hidden' : 'visible' }">{{ label }}</span>
-      <span v-if="copied">已复制</span>
+      <span
+        class="[grid-area:1/1]"
+        :style="{ visibility: copied ? 'hidden' : 'visible' }"
+      >{{ label }}</span>
+      <span
+        v-if="copied"
+        class="[grid-area:1/1]"
+      >已复制</span>
     </span>
   </Button>
 </template>
-
-<style scoped>
-.copy-compact { height: 16px; padding: 0; color: var(--muted-foreground); font: 400 12px/16px var(--font-mono); }
-.copy-compact:hover { color: var(--info); background: transparent; }
-.copy-label { display: inline-grid; }
-.copy-label > span { grid-area: 1 / 1; }
-</style>

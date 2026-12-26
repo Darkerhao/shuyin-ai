@@ -70,14 +70,17 @@ onBeforeUnmount(() => emit('working', false))
 </script>
 
 <template>
-  <div class="static-settings">
+  <div class="grid gap-3.5">
     <OperationFeedback
       :error="error"
       :message="message"
     />
-    <div class="static-controls">
-      <div>
-        <label :for="`${prefix}-background`">背景图</label>
+    <div class="flex flex-wrap items-end gap-4">
+      <div class="min-w-[180px] flex-1">
+        <label
+          :for="`${prefix}-background`"
+          class="mb-2 block"
+        >背景图</label>
         <Select
           :model-value="modelValue.background.assetId || undefined"
           :disabled="disabled || busy"
@@ -104,8 +107,11 @@ onBeforeUnmount(() => emit('working', false))
       >
         选择本地背景图
       </Button>
-      <div>
-        <label :for="`${prefix}-fit`">图片适配</label>
+      <div class="min-w-[180px] flex-1">
+        <label
+          :for="`${prefix}-fit`"
+          class="mb-2 block"
+        >图片适配</label>
         <Select
           :model-value="modelValue.background.fit"
           :disabled="disabled || busy"
@@ -173,10 +179,3 @@ onBeforeUnmount(() => emit('working', false))
     />
   </div>
 </template>
-
-<style scoped>
-.static-settings { display: grid; gap: 14px; }
-.static-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; }
-.static-controls > div { min-width: 180px; flex: 1; }
-.static-controls label { display: block; margin: 0 0 8px; }
-</style>

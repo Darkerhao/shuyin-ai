@@ -2,10 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { chapterQuery } from '../../types/chapter'
+import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import AppIcon from '../../components/AppIcon.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import OperationFeedback from '../../components/OperationFeedback.vue'
 import { useOperation } from '../../composables/useOperation'
 import { useQueryState } from '../../composables/useQueryState'
@@ -42,7 +45,7 @@ onMounted(() => { if (desktop) void load() })
       >
         <AppIcon name="back" />返回我的书籍
       </RouterLink>
-      <span class="queue-reminder"><AppIcon name="shield" />检查后亲自发布</span>
+      <span class="flex items-center gap-1.5 font-sans text-xs font-medium text-info max-[600px]:text-[11px]"><AppIcon name="shield" />检查后亲自发布</span>
     </div>
     <header class="page-heading">
       <div>
@@ -63,21 +66,22 @@ onMounted(() => { if (desktop) void load() })
         />{{ busy ? '读取中…' : '刷新任务' }}
       </Button>
     </header>
-    <p
+    <Alert
       v-if="!desktop"
-      class="notice"
+      variant="warning"
       role="status"
+      class="mb-5 block"
     >
       请在桌面应用中查看发布任务。
-    </p>
+    </Alert>
     <OperationFeedback
       :error="error"
       :message="message"
       @dismiss="message = ''"
     />
-    <div class="queue-toolbar">
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card p-3">
       <div
-        class="queue-filters"
+        class="flex flex-wrap gap-1"
         aria-label="发布任务筛选"
       >
         <Button
@@ -89,12 +93,20 @@ onMounted(() => { if (desktop) void load() })
           :aria-pressed="status === filter"
           :data-status="filter"
           :disabled="!desktop"
+          class="rounded-md border border-transparent text-[13px] text-muted-foreground"
+          :class="status === filter
+            ? filter === 'draft'
+              ? 'border-[var(--cover-border)] bg-[var(--warning-surface)] text-warning hover:bg-[var(--warning-surface)] hover:text-warning'
+              : filter === 'published'
+                ? 'border-[var(--active-border)] bg-accent text-primary hover:bg-accent hover:text-primary'
+                : 'border-info/30 bg-info/10 text-info hover:bg-info/10 hover:text-info'
+            : undefined"
           @click="status = filter"
         >
           {{ publishStatuses[filter] }} <span class="text-xs tabular-nums">{{ tasks.filter(task => task.status === filter).length }}</span>
         </Button>
       </div>
-      <div class="relative w-64 max-w-full">
+      <div class="relative w-64 max-w-full max-[600px]:w-full">
         <label
           for="publish-search"
           class="sr-only"
@@ -127,13 +139,10 @@ onMounted(() => { if (desktop) void load() })
         </Button>
       </div>
     </div>
-    <p
-      v-if="busy && !loaded"
-      class="loading-state"
-      role="status"
-    >
-      正在读取发布任务…
-    </p>
+    <PageLoading
+      :open="busy && !loaded"
+      label="正在读取发布任务…"
+    />
     <template v-if="loaded">
       <p
         class="mb-4 text-xs text-muted-foreground"
@@ -141,9 +150,10 @@ onMounted(() => { if (desktop) void load() })
       >
         共 {{ visible.length }} 项{{ publishStatuses[status] }}任务 · 按创建时间先后排列
       </p>
-      <section
+      <Card
         v-if="!visible.length"
-        class="panel empty-state"
+        as="section"
+        class="empty-state block"
       >
         <AppIcon :name="search ? 'search' : 'upload'" />
         <h2>{{ search ? '没有匹配的任务' : status === 'ready' ? '作品就绪后，在这里开始发布' : status === 'draft' ? '还没有发布草稿' : '还没有发布记录' }}</h2>
@@ -173,59 +183,66 @@ onMounted(() => { if (desktop) void load() })
             前往我的书籍
           </RouterLink>
         </div>
-      </section>
-      <article
+      </Card>
+      <Card
         v-for="task in visible"
         :key="task.id"
-        class="panel queue-task"
+        as="article"
+        class="mb-4 gap-3 p-6 transition-colors max-[600px]:p-4"
+        :class="task.status === 'draft' ? 'hover:border-[var(--cover-border)]' : task.status === 'published' ? 'hover:border-[var(--active-border)]' : 'hover:border-info/40'"
         :data-status="task.status"
       >
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="min-w-0 flex-1">
-            <p class="mb-2 text-sm text-muted-foreground">
+            <p class="m-0 mb-2 font-sans text-xs tabular-nums text-muted-foreground">
               {{ publishPlatforms[task.platform ?? 'douyin'] }} · {{ task.projectTitle }}
             </p>
-            <h2 class="break-words">
+            <h2 class="m-0 break-words text-lg leading-[26px] font-bold text-heading">
               {{ task.title || (task.platform === 'kuaishou' && task.description.slice(0, 30)) || '未填写发布标题' }}
             </h2>
-            <p class="muted">
+            <p class="muted mt-2 mb-0 font-sans text-xs tabular-nums">
               {{ task.record ? '发布于 ' + new Date(task.record.publishedAt).toLocaleString() : '创建于 ' + new Date(task.createdAt).toLocaleString() }}
             </p>
           </div>
-          <Badge variant="secondary">
+          <Badge
+            :variant="task.status === 'published' ? 'success' : task.status === 'draft' ? 'warning' : 'info'"
+            class="shrink-0 rounded-full px-2.5"
+          >
             {{ publishStatuses[task.status] }}
           </Badge>
         </div>
-        <p
+        <Alert
           v-if="task.status === 'draft'"
-          class="queue-pending"
+          variant="warning"
+          role=""
+          class="block border-[var(--cover-border)] px-3 py-2.5 text-xs"
         >
           待完成：{{ task.checklist.filter(item => !item.passed).map(item => item.label).join('；') || '重新生成有效任务包' }}
-        </p>
+        </Alert>
         <template v-if="task.record">
           <p
             v-if="task.record.postUrl"
-            class="file-path select-text"
+            class="file-path m-0 select-text"
           >
             {{ task.record.postUrl }}
           </p>
           <p
             v-else
-            class="muted"
+            class="muted m-0 font-sans text-xs"
           >
             未填写作品链接。
           </p>
           <p
             v-if="task.record.notes"
-            class="whitespace-pre-wrap text-sm"
+            class="m-0 whitespace-pre-wrap font-sans text-sm"
           >
             {{ task.record.notes }}
           </p>
         </template>
-        <div class="actions queue-task-actions">
+        <div class="actions mt-1 justify-end border-t border-border pt-4 max-[600px]:justify-start">
           <RouterLink
             :to="{ path: '/projects/' + task.projectId + '/publishing', query: { ...chapterQuery(task.chapterId ?? null), task: task.id } }"
-            :class="buttonVariants({ variant: 'outline' })"
+            :class="[buttonVariants({ variant: 'outline' }), task.status === 'draft' ? 'border-[var(--cover-border)] text-warning' : 'border-info/40 text-info']"
           >
             {{ task.status === 'published' ? '查看发布记录' : task.status === 'ready' ? '处理这篇' : '完善发布准备' }}
           </RouterLink>
@@ -238,33 +255,7 @@ onMounted(() => { if (desktop) void load() })
             复制作品链接
           </Button>
         </div>
-      </article>
+      </Card>
     </template>
   </div>
 </template>
-
-<style scoped>
-.queue-reminder { display: flex; align-items: center; gap: 6px; color: var(--info); font: 400 12px/16px var(--font-mono); }
-.queue-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
-.queue-filters { display: flex; flex-wrap: wrap; gap: 4px; }
-.queue-filters button { border: 1px solid transparent; border-radius: 12px; font-size: 12px; color: var(--muted-foreground); }
-.queue-filters button[aria-pressed='true'] { color: var(--info); background: color-mix(in srgb, var(--info) 10%, transparent); border-color: color-mix(in srgb, var(--info) 30%, transparent); box-shadow: var(--info-glow); }
-.queue-filters button[data-status='draft'][aria-pressed='true'] { color: var(--warning); background: var(--warning-surface); border-color: var(--cover-border); box-shadow: none; }
-.queue-filters button[data-status='published'][aria-pressed='true'] { color: var(--primary); background: var(--accent); border-color: var(--active-border); box-shadow: var(--primary-glow); }
-.queue-task { padding: 24px; margin-bottom: 16px; box-shadow: var(--panel-shadow); transition: border-color 180ms; }
-.queue-task:hover { border-color: color-mix(in srgb, var(--info) 40%, transparent); }
-.queue-task[data-status='draft']:hover { border-color: var(--cover-border); }
-.queue-task[data-status='published']:hover { border-color: var(--active-border); }
-.queue-task h2 { margin: 0; color: var(--heading); font-size: 20px; line-height: 28px; letter-spacing: .3px; }
-.queue-task p { font-family: var(--font-mono); font-size: 12px; }
-.queue-task > div:first-child > div > p:first-child { margin: 0 0 8px; }
-.queue-task :deep([data-slot='badge']) { flex-shrink: 0; padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--info) 40%, transparent); border-radius: 999px; color: var(--info); background: color-mix(in srgb, var(--info) 15%, transparent); }
-.queue-task[data-status='draft'] :deep([data-slot='badge']) { color: var(--warning); background: var(--warning-surface); border-color: var(--cover-border); }
-.queue-task[data-status='published'] :deep([data-slot='badge']) { color: var(--primary); background: var(--accent); border-color: var(--active-border); }
-.queue-pending { padding: 12px; border-radius: 12px; border: 1px solid var(--cover-border); color: var(--warning); background: var(--warning-surface); }
-.queue-task-actions { justify-content: flex-end; padding-top: 16px; border-top: 1px solid var(--border); margin-top: 16px; }
-.queue-task-actions a { color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, transparent); }
-.queue-task[data-status='draft'] .queue-task-actions a { color: var(--warning); border-color: var(--cover-border); }
-@media (prefers-reduced-transparency: reduce) { .queue-toolbar { backdrop-filter: none; background: var(--card); } }
-@media (max-width: 600px) { .queue-reminder { font-size: 11px; } .queue-toolbar > div:last-child { width: 100%; } .queue-task { padding: 16px; } .queue-task h2 { font-size: 18px; line-height: 26px; } .queue-task-actions { justify-content: flex-start; } }
-</style>

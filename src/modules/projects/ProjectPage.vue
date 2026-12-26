@@ -13,6 +13,7 @@ import { appendNote, chooseNote, importNote, type ImportedNote } from '../../ser
 import { emptyProject, projectInput, type Asset, type Project, type ProjectInput } from '../../types/project'
 import { useOperation } from '../../composables/useOperation'
 import AppIcon from '../../components/AppIcon.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
 import AutomationSetup from '../../components/AutomationSetup.vue'
 import ProjectChapters from './ProjectChapters.vue'
@@ -229,13 +230,10 @@ onBeforeUnmount(() => { disposed = true; unlistenSourceDrop?.() })
   >
     重新读取项目
   </Button>
-  <p
-    v-if="!ready && busy"
-    class="loading-state"
-    role="status"
-  >
-    正在读取书籍…
-  </p>
+  <PageLoading
+    :open="!ready && busy"
+    label="正在读取书籍资料…"
+  />
   <div
     v-if="ready && !route.query.chapter"
     class="book-form-layout"
@@ -381,7 +379,8 @@ onBeforeUnmount(() => { disposed = true; unlistenSourceDrop?.() })
         <Textarea
           id="notes"
           v-model="form.sourceNotes"
-          rows="4"
+          class="min-h-44"
+          rows="7"
           placeholder="粘贴书籍简介、读书笔记，或写下这一期想重点讲的内容。"
         />
         <section
@@ -394,7 +393,8 @@ onBeforeUnmount(() => { disposed = true; unlistenSourceDrop?.() })
           </p>
           <Textarea
             :model-value="imported.text"
-            rows="8"
+            class="min-h-56"
+            rows="10"
             readonly
             aria-label="导入资料预览"
           />

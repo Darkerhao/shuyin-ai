@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -36,12 +37,12 @@ function pick(key: VideoThemeKey) {
 </script>
 
 <template>
-  <DialogRoot v-model:open="open">
+  <Dialog v-model:open="open">
     <div
       v-if="!compact"
-      class="theme-picker"
+      class="grid min-w-0 gap-2"
     >
-      <div class="theme-picker-row">
+      <div class="flex min-w-0 items-center gap-2 max-[520px]:flex-col max-[520px]:items-stretch">
         <Select
           v-model="theme"
           :disabled="disabled"
@@ -67,7 +68,7 @@ function pick(key: VideoThemeKey) {
             type="button"
             variant="outline"
             size="sm"
-            class="theme-browse-trigger"
+            class="h-9 shrink-0 px-3"
             :disabled="disabled"
           >
             <AppIcon name="palette" />浏览风格
@@ -76,24 +77,33 @@ function pick(key: VideoThemeKey) {
       </div>
       <div
         v-if="!displayLabel || displayLabel === videoThemes[theme]"
-        class="theme-selected-preview"
+        class="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-border bg-input-surface/72 px-2.5 py-2 text-xs leading-normal"
       >
         <span
-          class="theme-swatches"
+          class="inline-flex shrink-0 items-center gap-[3px]"
           aria-hidden="true"
         >
           <i
             v-for="(color, index) in currentMeta.palette"
             :key="index"
+            class="inline-block size-[11px] rounded-full border border-foreground/20"
             :style="{ backgroundColor: color }"
           />
         </span>
-        <span class="theme-category-pill">{{ videoThemeCategoryLabels[currentMeta.category] }}</span>
-        <span
+        <Badge
+          variant="secondary"
+          class="rounded-full px-1.5 py-0 text-[11px] font-medium text-[var(--text-secondary)]"
+        >
+          {{ videoThemeCategoryLabels[currentMeta.category] }}
+        </Badge>
+        <Badge
           v-if="currentMeta.badge"
-          class="theme-capability-pill"
-        >{{ currentMeta.badge }}</span>
-        <span class="theme-selected-summary">{{ currentMeta.summary }}</span>
+          variant="outline"
+          class="rounded-full border-[var(--video-border)] bg-[var(--video-surface)] px-1.5 py-0 text-[11px] font-semibold text-[var(--video-accent)]"
+        >
+          {{ currentMeta.badge }}
+        </Badge>
+        <span class="min-w-0 flex-[1_1_180px] text-muted-foreground">{{ currentMeta.summary }}</span>
       </div>
     </div>
     <DialogTrigger
@@ -103,168 +113,130 @@ function pick(key: VideoThemeKey) {
       <Button
         type="button"
         variant="outline"
-        class="theme-compact-trigger"
         :disabled="disabled"
       >
         <AppIcon name="palette" />{{ compactLabel }}
       </Button>
     </DialogTrigger>
-    <DialogPortal>
-      <DialogOverlay class="theme-dialog-overlay" />
-      <DialogContent class="theme-dialog">
-        <div class="theme-dialog-header">
-          <div>
-            <DialogTitle class="theme-dialog-title">
-              选择视频画面风格（42 套）
-            </DialogTitle>
-            <DialogDescription class="theme-dialog-description">
-              按分类筛选或搜索关键词，点击卡片立即选中；试片与成片将固定使用所选风格。
-            </DialogDescription>
-          </div>
-          <DialogClose as-child>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="关闭风格选择"
-            >
-              <AppIcon name="close" />
-            </Button>
-          </DialogClose>
+    <DialogContent class="flex max-h-[calc(100dvh-3rem)] w-[min(920px,calc(100vw-2rem))] max-w-none flex-col gap-4 p-5 max-[520px]:p-4">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <DialogTitle class="text-lg font-semibold text-foreground">
+            选择视频画面风格（42 套）
+          </DialogTitle>
+          <DialogDescription class="mt-1">
+            按分类筛选或搜索关键词，点击卡片立即选中；试片与成片将固定使用所选风格。
+          </DialogDescription>
         </div>
-        <div class="theme-dialog-toolbar">
-          <div class="theme-search-box">
-            <AppIcon name="search" />
-            <Input
-              v-model="keyword"
-              type="search"
-              placeholder="搜索风格名称、类型或特性（如：3D、漫画、水墨、黑板）"
-              aria-label="搜索视频画面风格"
-            />
-          </div>
-          <div
-            class="theme-categories"
-            role="group"
-            aria-label="按风格分类筛选"
+        <DialogClose as-child>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="关闭风格选择"
           >
-            <Button
-              type="button"
-              size="sm"
-              :variant="category === 'all' ? 'default' : 'outline'"
-              :aria-pressed="category === 'all'"
-              @click="category = 'all'"
-            >
-              全部 ({{ Object.keys(videoThemes).length }})
-            </Button>
-            <Button
-              v-for="item in videoThemeCategories"
-              :key="item.key"
-              type="button"
-              size="sm"
-              :variant="category === item.key ? 'default' : 'outline'"
-              :aria-pressed="category === item.key"
-              @click="category = item.key"
-            >
-              {{ item.label }} ({{ categoryCounts[item.key] }})
-            </Button>
-          </div>
+            <AppIcon name="close" />
+          </Button>
+        </DialogClose>
+      </div>
+      <div class="grid gap-3">
+        <div class="relative flex items-center">
+          <AppIcon
+            name="search"
+            class="pointer-events-none absolute left-3 size-[15px] text-muted-foreground"
+          />
+          <Input
+            v-model="keyword"
+            type="search"
+            class="pl-9"
+            placeholder="搜索风格名称、类型或特性（如：3D、漫画、水墨、黑板）"
+            aria-label="搜索视频画面风格"
+          />
         </div>
-        <div class="theme-grid-wrap">
-          <div
-            v-if="filtered.length"
-            class="theme-grid"
+        <div
+          class="flex flex-wrap gap-2"
+          role="group"
+          aria-label="按风格分类筛选"
+        >
+          <Button
+            type="button"
+            size="sm"
+            :variant="category === 'all' ? 'default' : 'outline'"
+            :aria-pressed="category === 'all'"
+            @click="category = 'all'"
           >
-            <button
-              v-for="item in filtered"
-              :key="item.key"
-              type="button"
-              class="theme-card"
-              :class="{ 'is-selected': theme === item.key }"
-              :aria-pressed="theme === item.key"
-              @click="pick(item.key)"
+            全部 ({{ Object.keys(videoThemes).length }})
+          </Button>
+          <Button
+            v-for="item in videoThemeCategories"
+            :key="item.key"
+            type="button"
+            size="sm"
+            :variant="category === item.key ? 'default' : 'outline'"
+            :aria-pressed="category === item.key"
+            @click="category = item.key"
+          >
+            {{ item.label }} ({{ categoryCounts[item.key] }})
+          </Button>
+        </div>
+      </div>
+      <div class="min-h-0 overflow-y-auto p-0.5">
+        <div
+          v-if="filtered.length"
+          class="grid grid-cols-1 gap-3 min-[521px]:grid-cols-2 min-[781px]:grid-cols-3"
+        >
+          <button
+            v-for="item in filtered"
+            :key="item.key"
+            type="button"
+            class="theme-card grid content-start overflow-hidden rounded-lg border p-0 text-left text-inherit transition-[border-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-info motion-safe:hover:-translate-y-px"
+            :class="theme === item.key ? 'is-selected border-primary bg-accent' : 'border-border bg-input-surface hover:border-[var(--active-border)]'"
+            :aria-pressed="theme === item.key"
+            @click="pick(item.key)"
+          >
+            <div
+              class="relative h-[54px] overflow-hidden border-b border-border/60"
+              :style="{ background: `linear-gradient(135deg, ${item.meta.palette[0]} 0%, ${item.meta.palette[0]} 58%, ${item.meta.palette[1]} 100%)` }"
+              aria-hidden="true"
             >
-              <div
-                class="theme-card-stage"
-                :style="{ background: `linear-gradient(135deg, ${item.meta.palette[0]} 0%, ${item.meta.palette[0]} 58%, ${item.meta.palette[1]} 100%)` }"
-                aria-hidden="true"
-              >
-                <span
-                  class="theme-card-accent"
-                  :style="{ backgroundColor: item.meta.palette[2] }"
-                />
-                <span
-                  class="theme-card-ink"
-                  :style="{ backgroundColor: item.meta.palette[1] }"
-                />
-                <span
-                  v-if="item.meta.badge"
-                  class="theme-card-badge"
-                >{{ item.meta.badge }}</span>
-                <span
-                  v-if="theme === item.key"
-                  class="theme-card-check"
-                ><AppIcon name="check" /></span>
+              <span
+                class="absolute bottom-2.5 left-3 h-2 w-[34px] rounded-full shadow-[0_2px_6px_#00000033]"
+                :style="{ backgroundColor: item.meta.palette[2] }"
+              />
+              <span
+                class="absolute bottom-2.5 left-[52px] h-2 w-[18px] rounded-full opacity-75"
+                :style="{ backgroundColor: item.meta.palette[1] }"
+              />
+              <span
+                v-if="item.meta.badge"
+                class="absolute top-2 left-2.5 rounded-full bg-slate-950/80 px-1.5 py-px text-[10px] font-semibold text-slate-50"
+              >{{ item.meta.badge }}</span>
+              <span
+                v-if="theme === item.key"
+                class="absolute top-2 right-2 grid size-[22px] place-items-center rounded-full bg-primary text-primary-foreground"
+              ><AppIcon
+                name="check"
+                class="size-[13px] stroke-[2.5]"
+              /></span>
+            </div>
+            <div class="grid gap-1 px-3 pt-2.5 pb-3">
+              <div class="flex items-baseline justify-between gap-2">
+                <strong class="text-[13px] font-bold text-heading">{{ item.name }}</strong>
+                <span class="whitespace-nowrap text-[11px] text-muted-foreground">{{ videoThemeCategoryLabels[item.meta.category] }}</span>
               </div>
-              <div class="theme-card-body">
-                <div class="theme-card-heading">
-                  <strong>{{ item.name }}</strong>
-                  <span>{{ videoThemeCategoryLabels[item.meta.category] }}</span>
-                </div>
-                <p>{{ item.meta.summary }}</p>
-              </div>
-            </button>
-          </div>
-          <p
-            v-else
-            class="theme-empty"
-          >
-            没有匹配的画面风格，换个关键词或切换「全部」查看。
-          </p>
+              <p class="m-0 text-xs leading-[1.55] text-muted-foreground">
+                {{ item.meta.summary }}
+              </p>
+            </div>
+          </button>
         </div>
-      </DialogContent>
-    </DialogPortal>
-  </DialogRoot>
+        <p
+          v-else
+          class="m-0 px-4 py-9 text-center text-[13px] text-muted-foreground"
+        >
+          没有匹配的画面风格，换个关键词或切换「全部」查看。
+        </p>
+      </div>
+    </DialogContent>
+  </Dialog>
 </template>
-
-<style scoped>
-.theme-picker { display: grid; gap: 8px; min-width: 0; }
-.theme-picker-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.theme-browse-trigger { flex-shrink: 0; height: 38px; padding-inline: 12px; }
-.theme-selected-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--input-surface) 72%, transparent); font-size: 12px; line-height: 1.5; }
-.theme-swatches { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
-.theme-swatches i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--foreground) 20%, transparent); }
-.theme-category-pill { padding: 1px 7px; border-radius: 999px; background: var(--secondary); color: var(--text-secondary); font-size: 11px; font-weight: 500; }
-.theme-capability-pill { padding: 1px 7px; border-radius: 999px; border: 1px solid var(--video-border); background: var(--video-surface); color: var(--video-accent); font-size: 11px; font-weight: 600; }
-.theme-selected-summary { color: var(--muted-foreground); min-width: 0; flex: 1 1 180px; }
-.theme-dialog-overlay { position: fixed; inset: 0; z-index: 50; background: #020617b3; backdrop-filter: blur(4px); }
-.theme-dialog { position: fixed; z-index: 50; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 16px; width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 20px; border: 1px solid var(--input-border); border-radius: 16px; background: var(--card); color: var(--foreground); box-shadow: var(--overlay-shadow); }
-.theme-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.theme-dialog-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--heading); }
-.theme-dialog-description { margin: 4px 0 0; font-size: 12px; color: var(--muted-foreground); }
-.theme-dialog-toolbar { display: grid; gap: 12px; }
-.theme-search-box { position: relative; display: flex; align-items: center; }
-.theme-search-box > .app-icon { position: absolute; left: 12px; width: 15px; height: 15px; color: var(--muted-foreground); pointer-events: none; }
-.theme-search-box :deep(input) { padding-left: 36px; }
-.theme-categories { display: flex; flex-wrap: wrap; gap: 8px; }
-.theme-grid-wrap { min-height: 0; overflow-y: auto; padding: 2px; }
-.theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.theme-card { display: grid; align-content: start; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--input-surface); color: inherit; text-align: left; overflow: hidden; transition: border-color 160ms, transform 160ms, box-shadow 160ms; }
-.theme-card:hover { border-color: var(--video-border); transform: translateY(-1px); }
-.theme-card.is-selected { border-color: var(--video-accent); box-shadow: var(--video-glow); background: color-mix(in srgb, var(--video-surface) 55%, var(--card)); }
-.theme-card:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
-.theme-card-stage { position: relative; height: 54px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); overflow: hidden; }
-.theme-card-accent { position: absolute; left: 12px; bottom: 10px; width: 34px; height: 8px; border-radius: 999px; box-shadow: 0 2px 6px #00000033; }
-.theme-card-ink { position: absolute; left: 52px; bottom: 10px; width: 18px; height: 8px; border-radius: 999px; opacity: .75; }
-.theme-card-badge { position: absolute; left: 10px; top: 8px; padding: 1px 7px; border-radius: 999px; background: #020617cc; color: #f8fafc; font-size: 10px; font-weight: 600; }
-.theme-card-check { position: absolute; right: 8px; top: 8px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--video-accent); color: #020617; }
-.theme-card-check .app-icon { width: 13px; height: 13px; stroke-width: 2.5; }
-.theme-card-body { display: grid; gap: 4px; padding: 10px 12px 12px; }
-.theme-card-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.theme-card-heading strong { font-size: 13px; font-weight: 700; color: var(--heading); }
-.theme-card-heading span { font-size: 11px; color: var(--muted-foreground); white-space: nowrap; }
-.theme-card-body p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted-foreground); }
-.theme-empty { padding: 36px 16px; text-align: center; color: var(--muted-foreground); font-size: 13px; }
-@media (max-width: 780px) { .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 520px) { .theme-picker-row { flex-direction: column; align-items: stretch; } .theme-grid { grid-template-columns: minmax(0, 1fr); } .theme-dialog { padding: 16px; } }
-@media (prefers-reduced-motion: reduce) { .theme-card { transition: none; } .theme-card:hover { transform: none; } }
-</style>
