@@ -45,6 +45,8 @@ fn main() {
             "open_publish_item",
             "open_kuaishou_window",
             "start_kuaishou_task",
+            "kuaishou_publish_defaults",
+            "save_kuaishou_publish_preset",
             "open_douyin_window",
             "inspect_douyin_window",
             "upload_douyin_video",

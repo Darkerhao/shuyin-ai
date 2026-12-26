@@ -536,6 +536,8 @@ mod tests {
                 title_confirmed: true,
                 covers_confirmed: true,
                 allow_download: true,
+                kuaishou_allow_duet: true,
+                kuaishou_show_nearby: true,
                 scheduled_at: None,
                 kuaishou_collection: None,
             },

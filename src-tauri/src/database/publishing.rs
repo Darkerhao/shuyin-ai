@@ -64,6 +64,10 @@ pub struct PublishInput {
     pub covers_confirmed: bool,
     #[serde(default = "default_allow_download")]
     pub allow_download: bool,
+    #[serde(default = "default_allow_download", skip_serializing_if = "is_true")]
+    pub kuaishou_allow_duet: bool,
+    #[serde(default = "default_allow_download", skip_serializing_if = "is_true")]
+    pub kuaishou_show_nearby: bool,
     #[serde(default)]
     pub scheduled_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,6 +96,45 @@ fn default_allow_download() -> bool {
     true
 }
 
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KuaishouPublishPreset {
+    pub visibility: String,
+    pub allow_download: bool,
+    pub kuaishou_allow_duet: bool,
+    pub kuaishou_show_nearby: bool,
+    #[serde(default)]
+    pub kuaishou_collection: Option<String>,
+    pub publish_mode: String,
+    #[serde(default)]
+    pub scheduled_time: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KuaishouPublishDefaults {
+    pub preset: Option<KuaishouPublishPreset>,
+    pub last_scheduled_at: Option<String>,
+}
+
+fn validate_hh_mm(value: &str) -> Result<(), String> {
+    let bytes = value.as_bytes();
+    let valid = bytes.len() == 5
+        && bytes[2] == b':'
+        && bytes[..2].iter().all(u8::is_ascii_digit)
+        && bytes[3..].iter().all(u8::is_ascii_digit)
+        && value[..2].parse::<u32>().is_ok_and(|h| h <= 23)
+        && value[3..].parse::<u32>().is_ok_and(|m| m <= 59);
+    if !valid {
+        return Err("默认定时发布时间格式无效，请使用 HH:mm。".into());
+    }
+    Ok(())
+}
+
 pub(super) fn validate_schedule(
     c: &Connection,
     scheduled_at: Option<&str>,
@@ -101,25 +144,31 @@ pub(super) fn validate_schedule(
     let Some(value) = scheduled_at else {
         return Ok(());
     };
-    let (canonical, seconds): (Option<String>, Option<i64>) = c.query_row(
-        "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00',?1,'+8 hours'), unixepoch(?1)-unixepoch('now')",
-        [value], |r| Ok((r.get(0)?, r.get(1)?)),
-    ).map_err(|e| e.to_string())?;
+    let (canonical, seconds, exceeds_max_date): (Option<String>, Option<i64>, Option<bool>) = c
+        .query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:00+08:00',?1,'+8 hours'),
+                    unixepoch(?1)-unixepoch('now'),
+                    date(?1,'+8 hours') > date('now','+8 hours','+12 days')",
+            [value],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|e| e.to_string())?;
     if canonical.as_deref() != Some(value) || seconds.is_none() {
         return Err("请选择有效的定时发布时间（北京时间，精确到分钟）。".into());
     }
-    let minimum = if platform == "kuaishou" {
-        1
-    } else {
-        2 * 60 * 60
-    };
-    if require_future && seconds.is_some_and(|s| s < minimum) {
-        return Err(if platform == "kuaishou" {
-            "定时发布时间必须晚于当前时间，具体范围请在快手页面核对。"
-        } else {
-            "定时发布时间至少需要在当前时间两小时后。"
+    if require_future {
+        if let Some(seconds) = seconds {
+            if platform == "kuaishou" {
+                if seconds < 60 * 60 {
+                    return Err("快手定时发布时间至少需要在当前时间 1 小时后。".into());
+                }
+                if exceeds_max_date == Some(true) {
+                    return Err("快手定时发布日期不能超过今天起 12 天内，请调整日期。".into());
+                }
+            } else if seconds < 2 * 60 * 60 {
+                return Err("定时发布时间至少需要在当前时间两小时后。".into());
+            }
         }
-        .into());
     }
     Ok(())
 }
@@ -303,8 +352,8 @@ fn cover_in_scope(
 }
 
 fn load(c: &Connection, id: &str) -> Result<PublishTask, String> {
-    let mut task = c.query_row("SELECT id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,task_directory,created_at,updated_at,writing_version_id,allow_download,scheduled_at,chapter_id,platform,visibility,kuaishou_collection FROM publish_tasks WHERE id=?1", [id], |r| Ok(PublishTask {
-        id: r.get(0)?, input: PublishInput { chapter_id:r.get(18)?, platform:r.get(19)?, visibility:r.get(20)?, project_id:r.get(1)?, title:r.get(2)?, description:r.get(3)?, tags:r.get(4)?, video_asset_id:r.get(5)?, audio_asset_id:r.get(6)?, landscape_cover_id:r.get(7)?, portrait_cover_id:r.get(8)?, title_confirmed:r.get(9)?, covers_confirmed:r.get(10)?, writing_version_id:r.get(15)?, allow_download:r.get(16)?, scheduled_at:r.get(17)?, kuaishou_collection:r.get(21)? }, status:r.get(11)?, task_directory:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, checklist:Vec::new(), record:None, douyin_collection:None, content_check_warnings:Vec::new()
+    let mut task = c.query_row("SELECT id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,task_directory,created_at,updated_at,writing_version_id,allow_download,scheduled_at,chapter_id,platform,visibility,kuaishou_collection,kuaishou_allow_duet,kuaishou_show_nearby FROM publish_tasks WHERE id=?1", [id], |r| Ok(PublishTask {
+        id: r.get(0)?, input: PublishInput { chapter_id:r.get(18)?, platform:r.get(19)?, visibility:r.get(20)?, project_id:r.get(1)?, title:r.get(2)?, description:r.get(3)?, tags:r.get(4)?, video_asset_id:r.get(5)?, audio_asset_id:r.get(6)?, landscape_cover_id:r.get(7)?, portrait_cover_id:r.get(8)?, title_confirmed:r.get(9)?, covers_confirmed:r.get(10)?, writing_version_id:r.get(15)?, allow_download:r.get(16)?, kuaishou_allow_duet:r.get(22)?, kuaishou_show_nearby:r.get(23)?, scheduled_at:r.get(17)?, kuaishou_collection:r.get(21)? }, status:r.get(11)?, task_directory:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, checklist:Vec::new(), record:None, douyin_collection:None, content_check_warnings:Vec::new()
     })).optional().map_err(|e| e.to_string())?.ok_or("发布任务不存在。")?;
     let warnings_json: Option<String> = c
         .query_row(
@@ -441,7 +490,32 @@ fn text_files(m: &Manifest) -> Vec<(&'static str, String)> {
             .filter(|name| !name.is_empty())
             .map(|name| format!("加入合集：{name}\n"))
             .unwrap_or_default();
-        files.push(("publish-settings.txt", format!("话题：{}\n发布时间：{}\n可见范围：{}\n{collection_line}\n请在快手页面手动设置并核对。提交后到作品管理回查；审核中或定时等待中不记录已发布。\n",
+        let interaction_line = if !m.input.allow_download
+            || !m.input.kuaishou_allow_duet
+            || !m.input.kuaishou_show_nearby
+        {
+            format!(
+                "互动设置：{}拍同框 / {}下载 / {}同城页\n",
+                if m.input.kuaishou_allow_duet {
+                    "允许"
+                } else {
+                    "禁止"
+                },
+                if m.input.allow_download {
+                    "允许"
+                } else {
+                    "禁止"
+                },
+                if m.input.kuaishou_show_nearby {
+                    "展示"
+                } else {
+                    "不展示"
+                },
+            )
+        } else {
+            String::new()
+        };
+        files.push(("publish-settings.txt", format!("话题：{}\n发布时间：{}\n可见范围：{}\n{collection_line}{interaction_line}\n请在快手页面手动设置并核对。提交后到作品管理回查；审核中或定时等待中不记录已发布。\n",
             m.input.tags,
             m.input.scheduled_at.as_deref().unwrap_or("立即发布"),
             match m.input.visibility.as_str() { "friends" => "好友可见", "private" => "私密", _ => "公开" })));
@@ -681,6 +755,94 @@ impl Database {
             json.map(|json| serde_json::from_str(&json).map_err(|error| error.to_string()))
                 .transpose()
                 .map(Option::unwrap_or_default)
+        })
+    }
+
+    pub fn kuaishou_publish_defaults(&self) -> Result<KuaishouPublishDefaults, String> {
+        self.with_connection(|c| {
+            let json: Option<String> = c
+                .query_row(
+                    "SELECT value FROM app_settings WHERE key='kuaishou_publish_preset'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|error| error.to_string())?;
+            let preset = json
+                .map(|json| {
+                    serde_json::from_str::<KuaishouPublishPreset>(&json)
+                        .map_err(|_| "快手默认发布设置无法读取。".to_string())
+                })
+                .transpose()?;
+            let last_scheduled_at: Option<String> = c
+                .query_row(
+                    "SELECT scheduled_at FROM publish_tasks
+                     WHERE platform='kuaishou' AND scheduled_at IS NOT NULL
+                     ORDER BY scheduled_at DESC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|error| error.to_string())?;
+            Ok(KuaishouPublishDefaults {
+                preset,
+                last_scheduled_at,
+            })
+        })
+    }
+
+    pub fn save_kuaishou_publish_preset(
+        &self,
+        preset: Option<KuaishouPublishPreset>,
+    ) -> Result<Option<KuaishouPublishPreset>, String> {
+        let Some(mut preset) = preset else {
+            self.with_connection(|c| {
+                c.execute(
+                    "DELETE FROM app_settings WHERE key='kuaishou_publish_preset'",
+                    [],
+                )
+                .map_err(|error| error.to_string())?;
+                Ok(())
+            })?;
+            return Ok(None);
+        };
+        if !matches!(preset.visibility.as_str(), "public" | "friends" | "private") {
+            return Err("默认可见范围无效。".into());
+        }
+        if !matches!(preset.publish_mode.as_str(), "immediate" | "scheduled") {
+            return Err("默认发布时间模式无效。".into());
+        }
+        preset.kuaishou_collection = preset
+            .kuaishou_collection
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        if let Some(collection) = &preset.kuaishou_collection {
+            normalize_collection_name(collection)?;
+        }
+        if preset.publish_mode == "immediate" {
+            preset.scheduled_time = None;
+        } else {
+            preset.scheduled_time = preset
+                .scheduled_time
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            if let Some(time) = &preset.scheduled_time {
+                validate_hh_mm(time)?;
+            }
+        }
+        let json = serde_json::to_string(&preset).map_err(|error| error.to_string())?;
+        self.with_connection(|c| {
+            c.execute(
+                "INSERT INTO app_settings(key,value) VALUES('kuaishou_publish_preset',?1)
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                [json],
+            )
+            .map_err(|error| error.to_string())?;
+            Ok(Some(preset))
         })
     }
 
@@ -936,6 +1098,10 @@ impl Database {
         if input.platform == "douyin" && input.kuaishou_collection.is_some() {
             return Err("只有快手任务支持设置快手合集。".into());
         }
+        if input.platform == "douyin" && (!input.kuaishou_allow_duet || !input.kuaishou_show_nearby)
+        {
+            return Err("只有快手任务支持设置拍同框与同城展示。".into());
+        }
         if let Some(collection) = &input.kuaishou_collection {
             normalize_collection_name(collection)?;
         }
@@ -959,7 +1125,7 @@ impl Database {
             } else { new_id(&tx)? };
             tx.execute(&format!("INSERT INTO publish_tasks(id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,created_at,updated_at,platform,visibility) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'draft',{NOW},{NOW},?12,?13) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,tags=excluded.tags,video_asset_id=excluded.video_asset_id,audio_asset_id=excluded.audio_asset_id,landscape_cover_id=excluded.landscape_cover_id,portrait_cover_id=excluded.portrait_cover_id,title_confirmed=excluded.title_confirmed,covers_confirmed=excluded.covers_confirmed,status='draft',task_directory=NULL,updated_at=excluded.updated_at,visibility=excluded.visibility"),params![id,input.project_id,input.title,input.description,input.tags,input.video_asset_id,input.audio_asset_id,input.landscape_cover_id,input.portrait_cover_id,input.title_confirmed,input.covers_confirmed,input.platform,input.visibility]).map_err(|e|e.to_string())?;
             tx.execute(&format!("UPDATE book_projects SET updated_at={NOW} WHERE id=?1"),[&input.project_id]).map_err(|e|e.to_string())?;
-            tx.execute("UPDATE publish_tasks SET writing_version_id=?1,allow_download=?2,scheduled_at=?3,chapter_id=?5,kuaishou_collection=?6 WHERE id=?4",params![input.writing_version_id,input.allow_download,input.scheduled_at,id,input.chapter_id,input.kuaishou_collection]).map_err(|e|e.to_string())?;
+            tx.execute("UPDATE publish_tasks SET writing_version_id=?1,allow_download=?2,scheduled_at=?3,chapter_id=?5,kuaishou_collection=?6,kuaishou_allow_duet=?7,kuaishou_show_nearby=?8 WHERE id=?4",params![input.writing_version_id,input.allow_download,input.scheduled_at,id,input.chapter_id,input.kuaishou_collection,input.kuaishou_allow_duet,input.kuaishou_show_nearby]).map_err(|e|e.to_string())?;
             if let Some(binding) = binding {
                 super::automation::bind(&tx,binding,&input.project_id,&id)?;
                 tx.execute("UPDATE automation_runs SET publish_input_json=?1 WHERE id=?2",params![serde_json::to_string(&input).map_err(|e|e.to_string())?,binding.id]).map_err(|e|e.to_string())?;

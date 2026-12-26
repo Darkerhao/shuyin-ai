@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
@@ -18,7 +19,7 @@ import { getChapter, getProject, isDesktop, listAssets, openAsset, videoAssetMet
 import { listVersions } from '../../services/ai'
 import { listCovers, readCoverExport } from '../../services/covers'
 import { listJobs as listVideoJobs } from '../../services/video'
-import { publishInput, publishScheduleError, publishTagsError, publishStatuses, publishPlatforms, type PublishInput, type PublishQueueItem, type PublishTask } from '../../types/publishing'
+import { nextKuaishouScheduledAt, publishInput, publishScheduleDateRange, publishScheduleError, publishTagsError, publishStatuses, publishPlatforms, type KuaishouPublishPreset, type PublishInput, type PublishQueueItem, type PublishTask } from '../../types/publishing'
 import type { Asset } from '../../types/project'
 import type { CoverVersion } from '../../types/cover'
 import type { WritingVersion } from '../../types/ai'
@@ -57,16 +58,44 @@ const selected = ref<PublishTask | null>(null)
 const assets = ref<Asset[]>([])
 const covers = ref<CoverVersion[]>([])
 const writing = ref<WritingVersion[]>([])
-const draft = ref<PublishInput>({ projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: null, audioAssetId: null, landscapeCoverId: null, portraitCoverId: null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, scheduledAt: null, kuaishouCollection: null })
+const draft = ref<PublishInput>({ projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: null, audioAssetId: null, landscapeCoverId: null, portraitCoverId: null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, kuaishouAllowDuet: true, kuaishouShowNearby: true, scheduledAt: null, kuaishouCollection: null })
 const original = ref(JSON.stringify(draft.value))
 const dirty = computed(() => JSON.stringify(draft.value) !== original.value)
 const platform = computed(() => draft.value.platform ?? 'douyin')
 const platformLabel = computed(() => publishPlatforms[platform.value])
 const isKuaishou = computed(() => platform.value === 'kuaishou')
 const published = computed(() => selected.value?.status === 'published')
+const kuaishouPreset = ref<KuaishouPublishPreset | null>(null)
+const kuaishouLastScheduledAt = ref<string | null>(null)
+async function loadKuaishouDefaults() {
+  try {
+    const data = await api.kuaishouPublishDefaults()
+    if (!data) return
+    kuaishouPreset.value = data.preset ?? null
+    kuaishouLastScheduledAt.value = data.lastScheduledAt ?? null
+  } catch { /* keep existing preset state when unavailable */ }
+}
+function kuaishouNewTaskFields(now = Date.now()) {
+  const preset = kuaishouPreset.value
+  if (!preset) {
+    return { visibility: 'public' as const, allowDownload: true, kuaishouAllowDuet: true, kuaishouShowNearby: true, kuaishouCollection: null, scheduledAt: null }
+  }
+  return {
+    visibility: preset.visibility,
+    allowDownload: preset.allowDownload,
+    kuaishouAllowDuet: preset.kuaishouAllowDuet,
+    kuaishouShowNearby: preset.kuaishouShowNearby,
+    kuaishouCollection: preset.kuaishouCollection,
+    scheduledAt: preset.publishMode === 'scheduled'
+      ? nextKuaishouScheduledAt({ scheduledTime: preset.scheduledTime, lastScheduledAt: kuaishouLastScheduledAt.value }, now)
+      : null,
+  }
+}
 const defaultScheduledAt = (targetPlatform = platform.value) => {
-  const leadMs = targetPlatform === 'kuaishou' ? 5 * 60_000 : (2 * 60 + 5) * 60_000
-  return new Date(Date.now() + leadMs + 8 * 3600000).toISOString().slice(0, 16) + ':00+08:00'
+  if (targetPlatform === 'kuaishou') {
+    return nextKuaishouScheduledAt({ scheduledTime: kuaishouPreset.value?.scheduledTime ?? null, lastScheduledAt: kuaishouLastScheduledAt.value })
+  }
+  return new Date(Date.now() + (2 * 60 + 5) * 60_000 + 8 * 3600000).toISOString().slice(0, 16) + ':00+08:00'
 }
 const publishMode = computed({
   get: () => draft.value.scheduledAt === null ? 'immediate' : 'scheduled',
@@ -77,6 +106,12 @@ const scheduledTime = computed({
   set: (value: string | number) => { draft.value.scheduledAt = value ? `${value}:00+08:00` : '' },
 })
 const scheduleError = computed(() => published.value ? '' : publishScheduleError(draft.value.scheduledAt, Date.now(), platform.value))
+const scheduleDateRange = computed(() => {
+  void publishMode.value
+  void draft.value.scheduledAt
+  return published.value ? { minDate: undefined, maxDate: undefined } : publishScheduleDateRange(platform.value, Date.now())
+})
+const recordTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai'
 const tagsError = computed(() => published.value ? '' : publishTagsError(draft.value.tags))
 const videos = computed(() => assets.value.filter(a => a.assetType === 'video'))
 const audios = computed(() => assets.value.filter(a => a.assetType === 'audio'))
@@ -114,6 +149,14 @@ const materialsHelp = computed(() => isKuaishou.value ? '请填写作品描述�
 const kuaishouAccount = ref<api.KuaishouAccount | null>(null)
 const kuaishouStatus = ref('')
 const kuaishouCover = ref<api.KuaishouCover>('frame')
+const kuaishouAllowDuet = computed({
+  get: () => draft.value.kuaishouAllowDuet ?? true,
+  set: (value: boolean) => { draft.value.kuaishouAllowDuet = value },
+})
+const kuaishouShowNearby = computed({
+  get: () => draft.value.kuaishouShowNearby ?? true,
+  set: (value: boolean) => { draft.value.kuaishouShowNearby = value },
+})
 const kuaishouCollection = computed({
   get: () => draft.value.kuaishouCollection ?? '',
   set: (value: string) => { draft.value.kuaishouCollection = value === '' ? null : value },
@@ -136,9 +179,34 @@ watch([draft, () => selected.value?.id], () => {
 }, { deep: true })
 function changePlatform(next: NonNullable<PublishInput['platform']>) {
   if (selected.value || next === platform.value) return
-  Object.assign(draft.value, { platform: next, scheduledAt: null, kuaishouCollection: null, visibility: 'public', allowDownload: true })
+  if (next === 'kuaishou') {
+    Object.assign(draft.value, { platform: next, ...kuaishouNewTaskFields() })
+  } else {
+    Object.assign(draft.value, { platform: next, scheduledAt: null, kuaishouCollection: null, visibility: 'public', allowDownload: true, kuaishouAllowDuet: true, kuaishouShowNearby: true })
+  }
   resetReview()
 }
+const saveKuaishouPreset = () => run(async () => {
+  normalizeKuaishouCollection()
+  const mode = draft.value.scheduledAt === null ? 'immediate' : 'scheduled'
+  const presetTime = mode === 'scheduled' && /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/.test(draft.value.scheduledAt ?? '')
+    ? draft.value.scheduledAt!.slice(11, 16)
+    : null
+  kuaishouPreset.value = await api.saveKuaishouPublishPreset({
+    visibility: draft.value.visibility ?? 'public',
+    allowDownload: draft.value.allowDownload,
+    kuaishouAllowDuet: kuaishouAllowDuet.value,
+    kuaishouShowNearby: kuaishouShowNearby.value,
+    kuaishouCollection: draft.value.kuaishouCollection ?? null,
+    publishMode: mode,
+    scheduledTime: presetTime,
+  })
+  message.value = '已保存快手默认发布设置；后续新建快手任务将自动套用，定时发布自动顺延至上一篇的下一天。'
+})
+const clearKuaishouPreset = () => run(async () => {
+  kuaishouPreset.value = await api.saveKuaishouPublishPreset(null)
+  message.value = '已清除快手默认发布设置。'
+})
 const recordOpen = ref(false)
 const assetsOpen = ref(false)
 const record = ref({ publishedAt: '', postUrl: '', notes: '' })
@@ -155,7 +223,7 @@ const taskLabel = (task: PublishTask) => `${task.title || (task.platform === 'ku
 const assetLabel = (asset: Asset) => `${asset.originalName}${asset.existsStatus !== 'available' ? '（文件不可用）' : ''}`
 
 function defaults(): PublishInput {
-  return { platform: 'douyin', visibility: 'public', projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: videos.value.find(v => v.existsStatus === 'available')?.id ?? null, audioAssetId: audios.value.find(v => v.existsStatus === 'available')?.id ?? null, landscapeCoverId: landscape.value[0]?.id ?? null, portraitCoverId: portrait.value[0]?.id ?? null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, scheduledAt: null, kuaishouCollection: null }
+  return { platform: 'douyin', visibility: 'public', projectId: props.id, ...scopeInput.value, writingVersionId: null, title: '', description: '', tags: '', videoAssetId: videos.value.find(v => v.existsStatus === 'available')?.id ?? null, audioAssetId: audios.value.find(v => v.existsStatus === 'available')?.id ?? null, landscapeCoverId: landscape.value[0]?.id ?? null, portraitCoverId: portrait.value[0]?.id ?? null, titleConfirmed: false, coversConfirmed: false, allowDownload: true, kuaishouAllowDuet: true, kuaishouShowNearby: true, scheduledAt: null, kuaishouCollection: null }
 }
 async function selectWriting(id: string | null) {
   if (id === draft.value.writingVersionId) return
@@ -209,6 +277,7 @@ const load = () => run(async () => {
   const target = props.taskId === 'new' ? null : props.taskId ? saved.find(task => task.id === props.taskId) : saved[0] ?? null
   if (props.taskId && props.taskId !== 'new' && !target) throw new Error('此任务不属于当前书籍或已不存在，请返回发布任务列表。')
   title.value = chapter ? `${project.title} · ${chapter.title}` : project.title; tasks.value = saved; assets.value = files; covers.value = exported; writing.value = versions
+  await loadKuaishouDefaults()
   await restoreDraft(target ?? null)
   if (props.taskId === 'new' && typeof route.query.videoJob === 'string') {
     const job = (await listVideoJobs(props.id, chapterId.value)).find(job => job.id === route.query.videoJob && job.status === 'succeeded')
@@ -265,7 +334,13 @@ async function newPlatformTask() {
     if (pending && !await requestConfirmation('已有未保存的新任务，使用当前素材替换这份暂存？', 'replace-new-publish-draft')) return
     accept(null)
     autosave.reset()
-    draft.value = { ...source, allowDownload: true, platform: source.platform === 'kuaishou' ? 'douyin' : 'kuaishou', kuaishouCollection: null, visibility: 'public', scheduledAt: null, titleConfirmed: false, coversConfirmed: false }
+    const nextPlatform = source.platform === 'kuaishou' ? 'douyin' : 'kuaishou'
+    if (nextPlatform === 'kuaishou') {
+      await loadKuaishouDefaults()
+      draft.value = { ...source, platform: nextPlatform, ...kuaishouNewTaskFields(), titleConfirmed: false, coversConfirmed: false }
+    } else {
+      draft.value = { ...source, allowDownload: true, kuaishouAllowDuet: true, kuaishouShowNearby: true, platform: nextPlatform, kuaishouCollection: null, visibility: 'public', scheduledAt: null, titleConfirmed: false, coversConfirmed: false }
+    }
     await syncTaskUrl(null)
   })
 }
@@ -286,6 +361,9 @@ async function persist() {
   if (!selected.value || dirty.value) {
     await autosave.flush()
     const saved = await api.savePublishTask(selected.value?.id ?? null, { ...draft.value })
+    if (saved.platform === 'kuaishou' && saved.scheduledAt && (!kuaishouLastScheduledAt.value || saved.scheduledAt > kuaishouLastScheduledAt.value)) {
+      kuaishouLastScheduledAt.value = saved.scheduledAt
+    }
     autosave.reset()
     update(saved)
   }
@@ -355,8 +433,10 @@ const uploadKuaishou = () => run(async () => {
   kuaishouAccount.value = null
   kuaishouStatus.value = '正在上传并填写作品，请在快手窗口查看进度。关闭快手窗口可中止辅助操作。'
   try {
-    await api.startKuaishouTask(task.id, account, kuaishouCover.value)
-    kuaishouStatus.value = '填写完成。话题已按纯文本 #话题 填入，如需官方话题关联请在快手编辑器中选择；核对转码、封面、可见范围、发布时间及作者声明后亲自发布。'
+    const notice = await api.startKuaishouTask(task.id, account, kuaishouCover.value)
+    kuaishouStatus.value = notice
+      ? `${notice} 话题已按纯文本 #话题 填入，如需官方话题关联请在快手编辑器中选择。`
+      : '填写完成。话题已按纯文本 #话题 填入，如需官方话题关联请在快手编辑器中选择；核对转码、封面、可见范围、发布时间及作者声明后亲自发布。'
   } catch (cause) {
     kuaishouStatus.value = '请在快手窗口检查当前作品。' + String(cause)
     throw cause
@@ -1036,12 +1116,46 @@ onMounted(() => { if (desktop) void loadTask() })
             class="gap-0 p-6 shadow-none min-[1101px]:col-span-2 max-[560px]:p-5"
             aria-labelledby="publish-settings-heading"
           >
-            <h2
-              id="publish-settings-heading"
-              class="m-0 mb-[18px] font-sans text-base font-semibold text-heading"
+            <div class="mb-[18px] flex flex-wrap items-center justify-between gap-3">
+              <h2
+                id="publish-settings-heading"
+                class="m-0 font-sans text-base font-semibold text-heading"
+              >
+                {{ platformLabel }}发布设置
+              </h2>
+              <div
+                v-if="isKuaishou && !published"
+                class="flex flex-wrap items-center gap-2"
+              >
+                <Button
+                  id="publish-kuaishou-save-preset"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  :disabled="busy || recordOpen"
+                  @click="saveKuaishouPreset"
+                >
+                  <AppIcon name="save" />{{ kuaishouPreset ? '更新默认设置' : '保存为默认设置' }}
+                </Button>
+                <Button
+                  v-if="kuaishouPreset"
+                  id="publish-kuaishou-clear-preset"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  :disabled="busy || recordOpen"
+                  @click="clearKuaishouPreset"
+                >
+                  清除默认
+                </Button>
+              </div>
+            </div>
+            <p
+              v-if="isKuaishou && kuaishouPreset && !published"
+              class="muted -mt-2 mb-4"
             >
-              {{ platformLabel }}发布设置
-            </h2>
+              已保存快手默认设置：新建快手任务自动套用当前配置{{ kuaishouPreset.publishMode === 'scheduled' ? `，定时时间自动顺延至上一篇的下一天${kuaishouPreset.scheduledTime ? ` ${kuaishouPreset.scheduledTime}` : ''}` : '' }}。
+            </p>
             <div class="form-grid">
               <div v-if="isKuaishou">
                 <label for="publish-visibility">可见范围</label>
@@ -1107,10 +1221,11 @@ onMounted(() => { if (desktop) void loadTask() })
                 </Select>
                 <template v-if="publishMode === 'scheduled'">
                   <label for="publish-scheduled-at">定时发布时间（北京时间）</label>
-                  <Input
+                  <DateTimePicker
                     id="publish-scheduled-at"
                     v-model="scheduledTime"
-                    type="datetime-local"
+                    :min-date="scheduleDateRange.minDate"
+                    :max-date="scheduleDateRange.maxDate"
                     :disabled="busy || published || recordOpen"
                     :aria-invalid="!!scheduleError"
                     aria-describedby="publish-schedule-help publish-schedule-error"
@@ -1128,7 +1243,7 @@ onMounted(() => { if (desktop) void loadTask() })
                   id="publish-schedule-help"
                   class="muted"
                 >
-                  {{ isKuaishou ? '辅助上传后请在快手核对设置。' : '设置随本次任务保存并填入官方页。' }}定时范围以当前{{ platformLabel }}账号为准；定时作品实际发布后再记录成功。
+                  {{ isKuaishou ? '快手定时发布支持北京时间 1 小时后至 12 天内；辅助上传后请在快手核对设置，定时作品实际发布后再记录成功。' : '设置随本次任务保存并填入官方页。定时范围以当前抖音账号为准；定时作品实际发布后再记录成功。' }}
                 </p>
               </div>
               <div v-if="isKuaishou">
@@ -1155,6 +1270,50 @@ onMounted(() => { if (desktop) void loadTask() })
                   class="muted"
                 >
                   留空表示不加入合集；请填写当前快手账号已有的合集完整名称，辅助上传时按名选中，无法唯一匹配会提示人工核对。
+                </p>
+              </div>
+              <div v-if="isKuaishou">
+                <label class="mb-2">互动设置</label>
+                <div class="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+                  <label
+                    class="check-label m-0"
+                    for="publish-kuaishou-duet"
+                  >
+                    <Checkbox
+                      id="publish-kuaishou-duet"
+                      v-model="kuaishouAllowDuet"
+                      :disabled="busy || published || recordOpen"
+                      aria-describedby="publish-kuaishou-interaction-help"
+                    />允许别人跟我拍同框
+                  </label>
+                  <label
+                    class="check-label m-0"
+                    for="publish-kuaishou-download"
+                  >
+                    <Checkbox
+                      id="publish-kuaishou-download"
+                      v-model="draft.allowDownload"
+                      :disabled="busy || published || recordOpen"
+                      aria-describedby="publish-kuaishou-interaction-help"
+                    />允许下载此作品
+                  </label>
+                  <label
+                    class="check-label m-0"
+                    for="publish-kuaishou-nearby"
+                  >
+                    <Checkbox
+                      id="publish-kuaishou-nearby"
+                      v-model="kuaishouShowNearby"
+                      :disabled="busy || published || recordOpen"
+                      aria-describedby="publish-kuaishou-interaction-help"
+                    />作品展示在同城页
+                  </label>
+                </div>
+                <p
+                  id="publish-kuaishou-interaction-help"
+                  class="muted"
+                >
+                  对应快手「互动设置」；若快手对超长视频禁用某项（如拍同框），辅助上传会自动跳过该项并提示核对。
                 </p>
               </div>
             </div>
@@ -1242,6 +1401,11 @@ onMounted(() => { if (desktop) void loadTask() })
               {{ draft.visibility === 'private' ? '私密' : draft.visibility === 'friends' ? '好友可见' : '公开' }}
             </dd><dd v-else>
               {{ draft.allowDownload ? '允许保存视频' : '不允许保存视频' }}
+            </dd>
+          </div>
+          <div v-if="isKuaishou">
+            <dt><AppIcon name="check" />互动设置</dt><dd>
+              {{ kuaishouAllowDuet ? '允许拍同框' : '不允许拍同框' }} · {{ draft.allowDownload ? '允许下载' : '不允许下载' }} · {{ kuaishouShowNearby ? '展示在同城页' : '不展示同城页' }}
             </dd>
           </div>
           <div>
@@ -1621,10 +1785,10 @@ onMounted(() => { if (desktop) void loadTask() })
           >
             <div class="publish-record-field">
               <label for="published-at">实际发布时间</label>
-              <Input
+              <DateTimePicker
                 id="published-at"
                 v-model="record.publishedAt"
-                type="datetime-local"
+                :time-zone="recordTimeZone"
                 :disabled="busy"
               />
             </div>

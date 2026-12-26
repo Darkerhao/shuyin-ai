@@ -17,8 +17,9 @@ import type { VideoJob } from '../src/types/video'
 import { emptyPublishing } from '../src/types/ai'
 import { emptyProject, type Asset } from '../src/types/project'
 import { newCover } from '../src/types/cover'
-import { publishScheduleError, type PublishTask } from '../src/types/publishing'
-vi.mock('../src/services/publishing', () => ({ listPublishTasks: vi.fn(), listPublishQueue: vi.fn(), savePublishTask: vi.fn(), preparePublishTask: vi.fn(), recordPublishSuccess: vi.fn(), openPublishItem: vi.fn(), openKuaishouWindow: vi.fn(), startKuaishouTask: vi.fn(), douyinCollectionOptions: vi.fn(), saveDouyinCollectionOptions: vi.fn() }))
+import { DateTimePicker } from '../src/components/ui/date-time-picker'
+import { nextKuaishouScheduledAt, publishScheduleDateRange, publishScheduleError, type PublishTask } from '../src/types/publishing'
+vi.mock('../src/services/publishing', () => ({ listPublishTasks: vi.fn(), listPublishQueue: vi.fn(), savePublishTask: vi.fn(), preparePublishTask: vi.fn(), recordPublishSuccess: vi.fn(), openPublishItem: vi.fn(), openKuaishouWindow: vi.fn(), startKuaishouTask: vi.fn(), douyinCollectionOptions: vi.fn(), saveDouyinCollectionOptions: vi.fn(), kuaishouPublishDefaults: vi.fn(), saveKuaishouPublishPreset: vi.fn() }))
 vi.mock('../src/services/projects', () => ({ isDesktop: vi.fn(), getChapter: vi.fn(), listChapters: vi.fn(), getProject: vi.fn(), listAssets: vi.fn(), videoAssetMetadata: vi.fn(), linkAsset: vi.fn(), chooseAsset: vi.fn(), unlinkAsset: vi.fn(), openAsset: vi.fn() }))
 vi.mock('../src/services/ai', () => ({ listVersions: vi.fn() }))
 vi.mock('../src/services/covers', () => ({ listCovers: vi.fn(), readCoverExport: vi.fn() }))
@@ -93,22 +94,98 @@ it('creates a separate Kuaishou task from current materials without changing the
   expect(api.savePublishTask).toHaveBeenCalledWith(null, expect.objectContaining({ platform: 'kuaishou', visibility: 'public', videoAssetId: 'a1', audioAssetId: 'a2', description: task.description, scheduledAt: null }))
 })
 
-it('validates Kuaishou future scheduling without inheriting Douyin two-hour restriction', () => {
-  const now = Date.parse('2026-12-16T12:00:00+08:00')
-  expect(publishScheduleError('2026-12-16T12:30:00+08:00', now, 'kuaishou')).toBe('')
-  expect(publishScheduleError('2026-12-16T12:30:00+08:00', now, 'douyin')).toContain('两小时')
-  expect(publishScheduleError('2026-12-16T12:00:00+08:00', now, 'kuaishou')).toContain('晚于当前时间')
+it('validates Kuaishou future scheduling within 1 hour to the end of day +12 without inheriting Douyin two-hour restriction', () => {
+  const now = Date.parse('2026-12-27T01:38:00+08:00')
+  expect(publishScheduleError('2026-12-27T02:38:00+08:00', now, 'kuaishou')).toBe('')
+  expect(publishScheduleError('2026-12-27T03:00:00+08:00', now, 'kuaishou')).toBe('')
+  expect(publishScheduleError('2026-12-27T03:00:00+08:00', now, 'douyin')).toContain('两小时')
+  expect(publishScheduleError('2026-12-27T02:37:00+08:00', now, 'kuaishou')).toContain('1 小时后')
+  expect(publishScheduleError('2027-01-08T20:30:00+08:00', now, 'kuaishou')).toBe('')
+  expect(publishScheduleError('2027-01-08T23:59:00+08:00', now, 'kuaishou')).toBe('')
+  expect(publishScheduleError('2027-01-09T00:00:00+08:00', now, 'kuaishou')).toContain('12 天')
+  expect(publishScheduleDateRange('kuaishou', now)).toEqual({ minDate: '2026-12-27', maxDate: '2027-01-08' })
+  expect(publishScheduleDateRange('douyin', now)).toEqual({ minDate: '2026-12-27' })
+})
+
+it('computes next Kuaishou scheduled time across days, years, lead-time shifts, max-day clamps, and default fallback', () => {
+  const now = Date.parse('2026-12-27T01:38:00+08:00')
+  expect(nextKuaishouScheduledAt({ scheduledTime: '20:30', lastScheduledAt: '2026-12-29T20:30:00+08:00' }, now)).toBe('2026-12-30T20:30:00+08:00')
+  expect(nextKuaishouScheduledAt({ scheduledTime: '20:30', lastScheduledAt: '2026-12-31T18:00:00+08:00' }, now)).toBe('2027-01-01T20:30:00+08:00')
+  expect(nextKuaishouScheduledAt({ scheduledTime: '20:30', lastScheduledAt: '2027-01-08T20:30:00+08:00' }, now)).toBe('2027-01-08T20:30:00+08:00')
+  expect(nextKuaishouScheduledAt({ scheduledTime: '20:30', lastScheduledAt: null }, Date.parse('2026-12-27T20:00:00+08:00'))).toBe('2026-12-28T20:30:00+08:00')
+  expect(nextKuaishouScheduledAt({ scheduledTime: '00:10', lastScheduledAt: null }, Date.parse('2026-12-27T23:50:00+08:00'))).toBe('2026-12-29T00:10:00+08:00')
+  expect(nextKuaishouScheduledAt({}, now)).toBe('2026-12-27T02:48:00+08:00')
+})
+
+it('saves a Kuaishou preset and applies it with next-day scheduling when creating a new Kuaishou task', async () => {
+  const preset = {
+    visibility: 'friends' as const,
+    allowDownload: false,
+    kuaishouAllowDuet: true,
+    kuaishouShowNearby: false,
+    kuaishouCollection: '三国演义',
+    publishMode: 'scheduled' as const,
+    scheduledTime: '20:30',
+  }
+  vi.mocked(api.kuaishouPublishDefaults).mockResolvedValue({ preset: null, lastScheduledAt: null })
+  vi.mocked(api.saveKuaishouPublishPreset).mockImplementation(async next => next)
+  const day = (days: number) => new Date(Date.now() + days * 24 * 3600000 + 8 * 3600000).toISOString().slice(0, 10)
+  const lastScheduledAt = `${day(2)}T20:30:00+08:00`
+  const expectedNext = `${day(3)}T20:30:00+08:00`
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{
+    ...task,
+    platform: 'kuaishou',
+    visibility: 'friends',
+    allowDownload: false,
+    kuaishouAllowDuet: true,
+    kuaishouShowNearby: false,
+    kuaishouCollection: '三国演义',
+    scheduledAt: lastScheduledAt,
+  }])
+  const { wrapper } = await render()
+  await wrapper.get('#publish-kuaishou-save-preset').trigger('click')
+  await flushPromises()
+  expect(api.saveKuaishouPublishPreset).toHaveBeenCalledWith(preset)
+  expect(wrapper.find('#publish-kuaishou-clear-preset').exists()).toBe(true)
+
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task }])
+  vi.mocked(api.kuaishouPublishDefaults).mockResolvedValue({ preset, lastScheduledAt })
+  const fromDouyin = await render()
+  await button(fromDouyin.wrapper, '用当前素材新建快手任务').trigger('click')
+  await flushPromises()
+  expect(fromDouyin.wrapper.get('#publish-visibility').text()).toContain('好友可见')
+  expect((fromDouyin.wrapper.get('#publish-collection').element as HTMLInputElement).value).toBe('三国演义')
+  expect(fromDouyin.wrapper.get('#publish-kuaishou-duet').attributes('data-state')).toBe('checked')
+  expect(fromDouyin.wrapper.get('#publish-kuaishou-download').attributes('data-state')).toBe('unchecked')
+  expect(fromDouyin.wrapper.get('#publish-kuaishou-nearby').attributes('data-state')).toBe('unchecked')
+  expect(fromDouyin.wrapper.get('#publish-scheduled-at').text()).toContain(expectedNext.slice(0, 16).replace('T', ' '))
+
+  await button(fromDouyin.wrapper, '保存发布草稿').trigger('click')
+  await flushPromises()
+  expect(api.savePublishTask).toHaveBeenCalledWith(null, expect.objectContaining({
+    platform: 'kuaishou',
+    visibility: 'friends',
+    allowDownload: false,
+    kuaishouAllowDuet: true,
+    kuaishouShowNearby: false,
+    kuaishouCollection: '三国演义',
+    scheduledAt: expectedNext,
+  }))
 })
 
 it('defaults scheduled time ahead of platform lead time with no immediate validation error', async () => {
   const { wrapper } = await render()
   await chooseSelect(wrapper, '#publish-mode', '定时发布')
   await flushPromises()
-  const douyinInput = wrapper.get('#publish-scheduled-at').element as HTMLInputElement
-  expect(douyinInput.type).toBe('datetime-local')
-  expect(douyinInput.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+  expect(wrapper.find('input[type="datetime-local"]').exists()).toBe(false)
+  const douyinPicker = wrapper.findAllComponents(DateTimePicker).find(component => component.props('id') === 'publish-scheduled-at')!
+  expect(douyinPicker.exists()).toBe(true)
+  expect(douyinPicker.props('minDate')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  expect(douyinPicker.props('maxDate')).toBeUndefined()
+  const douyinValue = douyinPicker.props('modelValue') as string
+  expect(douyinValue).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
   const nowBeijing = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16)
-  const douyinLead = Date.parse(`${douyinInput.value}Z`) - Date.parse(`${nowBeijing}Z`)
+  const douyinLead = Date.parse(`${douyinValue}Z`) - Date.parse(`${nowBeijing}Z`)
   expect(douyinLead).toBeGreaterThanOrEqual(2 * 3600000)
   expect(douyinLead).toBeLessThanOrEqual((2 * 60 + 10) * 60000)
   expect(wrapper.get('#publish-schedule-error').text()).toBe('')
@@ -117,11 +194,15 @@ it('defaults scheduled time ahead of platform lead time with no immediate valida
   const ks = await render()
   await chooseSelect(ks.wrapper, '#publish-mode', '定时发布')
   await flushPromises()
-  const ksInput = ks.wrapper.get('#publish-scheduled-at').element as HTMLInputElement
+  expect(ks.wrapper.find('input[type="datetime-local"]').exists()).toBe(false)
+  const ksPicker = ks.wrapper.findAllComponents(DateTimePicker).find(component => component.props('id') === 'publish-scheduled-at')!
+  expect(ksPicker.props('minDate')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  expect(ksPicker.props('maxDate')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  const ksValue = ksPicker.props('modelValue') as string
   const ksNowBeijing = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16)
-  const ksLead = Date.parse(`${ksInput.value}Z`) - Date.parse(`${ksNowBeijing}Z`)
-  expect(ksLead).toBeGreaterThan(0)
-  expect(ksLead).toBeLessThanOrEqual(10 * 60000)
+  const ksLead = Date.parse(`${ksValue}Z`) - Date.parse(`${ksNowBeijing}Z`)
+  expect(ksLead).toBeGreaterThanOrEqual(60 * 60000)
+  expect(ksLead).toBeLessThanOrEqual(80 * 60000)
   expect(ks.wrapper.get('#publish-schedule-error').text()).toBe('')
 })
 
@@ -142,6 +223,54 @@ it('saves the selected Kuaishou collection name with the task', async () => {
   await button(wrapper, '保存发布草稿').trigger('click')
   await flushPromises()
   expect(api.savePublishTask).toHaveBeenCalledWith('t1', expect.objectContaining({ platform: 'kuaishou', kuaishouCollection: '读书合集' }))
+})
+
+it('saves Kuaishou interaction settings, shows them in preflight, resets across platforms, and displays non-fatal upload notices', async () => {
+  const account = { name: '创作者', id: 'ks-test' }
+  vi.mocked(api.openKuaishouWindow).mockResolvedValue(account)
+  vi.mocked(api.startKuaishouTask).mockResolvedValue('填写完成，但快手当前不允许修改「允许别人跟我拍同框」，其余设置已填入；请核对预览和作者声明后亲自发布。')
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, platform: 'kuaishou', kuaishouAllowDuet: true, allowDownload: true, kuaishouShowNearby: true }])
+  const { wrapper } = await render()
+  expect(wrapper.get('#publish-kuaishou-duet').attributes('data-state')).toBe('checked')
+  expect(wrapper.get('#publish-kuaishou-download').attributes('data-state')).toBe('checked')
+  expect(wrapper.get('#publish-kuaishou-nearby').attributes('data-state')).toBe('checked')
+  expect(wrapper.get('#publish-preflight').text()).toContain('允许拍同框 · 允许下载 · 展示在同城页')
+
+  await wrapper.get('#publish-kuaishou-duet').trigger('click')
+  await wrapper.get('#publish-kuaishou-download').trigger('click')
+  await wrapper.get('#publish-kuaishou-nearby').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('#publish-preflight').text()).toContain('不允许拍同框 · 不允许下载 · 不展示同城页')
+
+  await button(wrapper, '保存发布草稿').trigger('click')
+  await flushPromises()
+  expect(api.savePublishTask).toHaveBeenCalledWith('t1', expect.objectContaining({
+    platform: 'kuaishou',
+    kuaishouAllowDuet: false,
+    allowDownload: false,
+    kuaishouShowNearby: false,
+  }))
+
+  const ksSaved = { ...task, platform: 'kuaishou' as const, kuaishouAllowDuet: false, allowDownload: false, kuaishouShowNearby: false }
+  vi.mocked(api.preparePublishTask).mockResolvedValue(ksSaved)
+  await wrapper.get('#publish-confirm').trigger('click')
+  await flushPromises()
+  await wrapper.get('#kuaishou-upload').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('快手当前不允许修改「允许别人跟我拍同框」')
+  expect(wrapper.text()).not.toContain('请在快手窗口检查当前作品。')
+
+  await button(wrapper, '用当前素材新建抖音任务').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('#publish-allow-download').attributes('data-state')).toBe('checked')
+  await button(wrapper, '保存发布草稿').trigger('click')
+  await flushPromises()
+  expect(api.savePublishTask).toHaveBeenLastCalledWith(null, expect.objectContaining({
+    platform: 'douyin',
+    allowDownload: true,
+    kuaishouAllowDuet: true,
+    kuaishouShowNearby: true,
+  }))
 })
 
 it('validates tag format before saving or starting assistance and resets title confirmation when editing description or tags', async () => {
@@ -241,15 +370,15 @@ describe('M4 publish preparation', () => {
     await chooseSelect(wrapper, '#publish-mode', '定时发布')
     expect(wrapper.get('#publish-schedule-error').text()).toBe('')
     expect(button(wrapper, '确认并开始辅助发布').element.disabled).toBe(false)
-    await wrapper.get('#publish-scheduled-at').setValue('2099-01-05T18:30'); await flushPromises()
+    await wrapper.findAllComponents(DateTimePicker).find(component => component.props('id') === 'publish-scheduled-at')!.vm.$emit('update:modelValue', '2099-01-05T18:30'); await flushPromises()
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(api.savePublishTask).toHaveBeenCalledWith('t1', expect.objectContaining({ allowDownload: false, scheduledAt: '2099-01-05T18:30:00+08:00' }))
-    expect((wrapper.get('#publish-scheduled-at').element as HTMLInputElement).value).toBe('2099-01-05T18:30')
+    expect(wrapper.get('#publish-scheduled-at').text()).toContain('2099-01-05 18:30')
     expect(douyin.startDouyinTask).not.toHaveBeenCalled()
     vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, allowDownload: false, scheduledAt: '2099-01-05T18:30:00+08:00' }])
     const restored = await render()
     expect(restored.wrapper.get('#publish-allow-download').attributes('data-state')).toBe('unchecked')
-    expect((restored.wrapper.get('#publish-scheduled-at').element as HTMLInputElement).value).toBe('2099-01-05T18:30')
+    expect(restored.wrapper.get('#publish-scheduled-at').text()).toContain('2099-01-05 18:30')
     await chooseSelect(wrapper, '#publish-mode', '立即发布')
     expect(wrapper.find('#publish-scheduled-at').exists()).toBe(false)
     await wrapper.get('form').trigger('submit'); await flushPromises()
@@ -258,7 +387,7 @@ describe('M4 publish preparation', () => {
   it('rejects expired schedule before saving or starting and preserves the current text', async () => {
     const { wrapper } = await render()
     await chooseSelect(wrapper, '#publish-mode', '定时发布')
-    await wrapper.get('#publish-scheduled-at').setValue('2020-01-01T12:00'); await flushPromises()
+    await wrapper.findAllComponents(DateTimePicker).find(component => component.props('id') === 'publish-scheduled-at')!.vm.$emit('update:modelValue', '2020-01-01T12:00'); await flushPromises()
     expect(wrapper.get('#publish-schedule-error').text()).toContain('两小时')
     expect(button(wrapper, '确认并开始辅助发布').element.disabled).toBe(true)
     expect(button(wrapper, '确认并导出任务包').element.disabled).toBe(true)
@@ -288,13 +417,14 @@ describe('M4 publish preparation', () => {
   it('requires a time before recording publication', async () => {
     const { wrapper } = await render()
     await button(wrapper, '记录发布成功').trigger('click'); await flushPromises()
-    const picker = dialog().get('#published-at')
-    expect((picker.element as HTMLInputElement).type).toBe('datetime-local')
-    await picker.setValue(''); await flushPromises()
+    const picker = wrapper.findAllComponents(DateTimePicker).find(component => component.props('id') === 'published-at')!
+    expect(picker.exists()).toBe(true)
+    expect(document.querySelector('input[type="datetime-local"]')).toBeNull()
+    picker.vm.$emit('update:modelValue', ''); await flushPromises()
     expect(button(wrapper, '确认已发布并保存').element.disabled).toBe(true)
     await dialog().get('form').trigger('submit'); await flushPromises()
     expect(api.recordPublishSuccess).not.toHaveBeenCalled()
-    await picker.setValue('2026-11-06T18:30'); await flushPromises()
+    picker.vm.$emit('update:modelValue', '2026-11-06T18:30'); await flushPromises()
     expect(button(wrapper, '确认已发布并保存').element.disabled).toBe(false)
   })
   it('validates real calendar dates and the exact instant independently of device timezone', () => {

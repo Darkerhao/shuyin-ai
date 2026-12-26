@@ -5,15 +5,21 @@
   }
   const visible = el => el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'
   const requireState = (ok, message) => { if (!ok) throw new Error(message) }
-  const account = () => {
-    if (location.origin !== 'https://cp.kuaishou.com' || location.pathname !== '/article/publish/video') return null
+  const readUser = () => {
+    if (location.origin !== 'https://cp.kuaishou.com') return null
     const badge = one(document, '.user-info-dpd')
     const name = badge?.innerText.trim()
+    if (!visible(badge) || !name) return null
     const id = one(document, '.user-kwai-id')?.textContent.trim()
-    if (!visible(badge) || !name || !id || name !== one(document, '.user-name')?.textContent.trim()) return null
-    return { id, name }
+    if (id && name === one(document, '.user-name')?.textContent.trim()) return { id, name }
+    return location.pathname === '/article/publish/video' ? null : { needsUploadPage: true }
   }
-  if (action === 'account') return account()
+  const account = () => {
+    if (location.pathname !== '/article/publish/video') return null
+    const user = readUser()
+    return user?.id && user?.name ? user : null
+  }
+  if (action === 'account') return readUser()
   const check = () => {
     const current = account()
     requireState(current && current.id === data.account.id && current.name === data.account.name, '快手账号或页面已变化，请重新核对。')
@@ -58,20 +64,42 @@
     if (!radio(label).checked) radio(label).click()
     await waitFor(() => radio(label).checked, '快手设置未生效，请手动核对。')
   }
+  const checkbox = label => {
+    const items = [...panel.querySelectorAll('input[type=checkbox]')].filter(el => clean(el.closest('label')?.innerText || '') === label)
+    return items.length === 1 ? items[0] : null
+  }
+  const interactionChecks = [
+    ['允许别人跟我拍同框', data.allowDuet],
+    ['允许下载此作品', data.allowDownload],
+    ['作品展示在同城页', data.showNearby],
+  ]
   const picker = () => one(panel, '.ant-picker-input input[placeholder="选择日期时间"]')
   const clean = s => s.replace(/\u200b/g, '').replace(/\u00a0/g, ' ').replace(/\r\n?/g, '\n').trim()
-  const normalizeDescription = s => clean(s).split('\n').map(line => line.trimEnd()).filter(line => line.length > 0).join('\n')
+  const normalizeDescription = s => clean(s).split('\n').map(line => {
+    const trimmed = line.trimEnd()
+    return /^(?:\s*#[\p{L}\p{N}_]+\s*)+$/u.test(trimmed) ? trimmed.trim().split(/\s+/).join(' ') : trimmed
+  }).filter(line => line.length > 0).join('\n')
   const collectionControl = () => {
     const byPlaceholder = [...panel.querySelectorAll('.ant-select')].find(el => (el.querySelector('.ant-select-selection-placeholder')?.textContent || '').includes('合集') || (el.querySelector('input')?.getAttribute('placeholder') || '').includes('合集'))
     if (byPlaceholder) return byPlaceholder
-    const item = [...panel.querySelectorAll('.ant-form-item, .ant-col')].find(el => el.innerText.includes('加入合集'))
+    const labels = [...panel.querySelectorAll('*')].filter(el => !el.querySelector('.ant-select') && clean(el.textContent || '') === '加入合集').reverse()
+    for (const label of labels) {
+      let node = label.parentElement
+      while (node && node !== panel) {
+        const selects = node.querySelectorAll('.ant-select')
+        if (selects.length === 1) return selects[0]
+        if (selects.length > 1) break
+        node = node.parentElement
+      }
+    }
+    const containers = [...panel.querySelectorAll('.ant-form-item, .ant-row, .ant-col')].reverse()
+    const item = containers.find(el => el.innerText.includes('加入合集') && el.querySelectorAll('.ant-select').length === 1)
     return item?.querySelector('.ant-select') || null
   }
   const collectionTitle = option => {
     const title = clean(option.getAttribute('title') || '')
-    if (title) return title
-    const content = option.querySelector('.ant-select-item-option-content')?.textContent || option.textContent || ''
-    return clean(content).replace(/\s*包含\s*\d+\s*个作品\s*$/, '').trim()
+    const content = clean(option.querySelector('.ant-select-item-option-content')?.textContent || option.textContent || '')
+    return (title || content).replace(/\s*包含\s*\d+\s*个作品\s*$/, '').trim()
   }
   const selectedCollection = control => {
     const item = control?.querySelector('.ant-select-selection-item')
@@ -152,6 +180,18 @@
     }
     return matchedElement
   }
+  const closePicker = async (popup, field) => {
+    if (visible(popup)) {
+      const target = field || popup
+      if (typeof KeyboardEvent === 'function') {
+        target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+      }
+      field?.blur?.()
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+  }
+  let skippedScheduleReason = ''
+  const skippedInteractions = []
   if (action === 'fill') {
     const description = editor()
     const value = clean(data.text)
@@ -168,43 +208,20 @@
     }
     requireState(normalizeDescription(description.innerText) === expectedDescription, '快手作品描述未完整写入，请检查字数及话题。')
     await select(data.visibility)
-    await select(useScheduled ? '定时发布' : '立即发布')
-    if (targetTime) {
-      const field = await waitFor(picker, '请在快手页面设置定时时间。')
-      if (field.value !== targetTime) {
-        field.focus()
-        field.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-        field.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
-        const popup = await waitFor(() => [...document.querySelectorAll('.ant-picker-dropdown')].find(visible), '请手动设置快手定时时间。')
-        const day = targetTime.slice(0, 10)
-        const dateCell = () => one(popup, '.ant-picker-cell[title="' + day + '"] .ant-picker-cell-inner')
-        let cell = dateCell()
-        for (let step = 0; !cell && step < 12; step++) {
-          const next = one(popup, '.ant-picker-header-next-btn')
-          requireState(next && !next.disabled, '快手日历无法切换到目标月份，请手动核对。')
-          next.click()
-          await new Promise(resolve => setTimeout(resolve, 150))
-          verify()
-          cell = dateCell()
-        }
-        if (!cell) cell = await waitFor(dateCell, '快手日历中未找到该日期，请手动核对。')
-        requireState(!cell.closest('.ant-picker-cell-disabled'), '该日期不可选，请在快手页面修改。')
-        cell.click()
-        for (const [index, part] of targetTime.slice(11).split(':').entries()) {
-          await new Promise(resolve => setTimeout(resolve, 150))
-          verify()
-          const column = popup.querySelectorAll('.ant-picker-time-panel-column')[index]
-          requireState(column, '快手时间选择列未就绪，请手动核对。')
-          const option = [...column.querySelectorAll('.ant-picker-time-panel-cell-inner')].find(el => el.textContent === part)
-          requireState(option && !option.closest('.ant-picker-time-panel-cell-disabled'), '快手限制了所选时间，请手动核对。')
-          option.click()
-        }
-        await waitFor(() => one(popup, '.ant-picker-cell-selected')?.title === day && [...popup.querySelectorAll('.ant-picker-time-panel-cell-selected')].map(el => el.innerText.trim()).join(':') === targetTime.slice(11), '日期或时分与任务不符，请手动核对。')
-        const ok = one(popup, '.ant-picker-ok button')
-        requireState(ok && !ok.disabled && ok.innerText.trim() === '确定', '请在快手日历中确认时间。')
-        ok.click()
-        await waitFor(() => !visible(popup) && picker()?.value === targetTime, '快手未确认定时时间，请检查。')
+    for (const [label, desired] of interactionChecks) {
+      if (typeof desired !== 'boolean') continue
+      const box = checkbox(label)
+      if (!box) {
+        skippedInteractions.push(`未找到「${label}」`)
+        continue
       }
+      if (box.checked === desired) continue
+      if (box.disabled) {
+        skippedInteractions.push(`快手当前不允许修改「${label}」`)
+        continue
+      }
+      box.click()
+      await waitFor(() => checkbox(label)?.checked === desired, `快手互动设置「${label}」未生效，请手动核对。`)
     }
     if (data.collection) {
       const control = collectionControl()
@@ -213,7 +230,11 @@
         const selector = control.querySelector('.ant-select-selector') || control
         selector.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
         selector.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
-        const dropdown = await waitFor(() => collectionDropdown(control), '请在快手页面手动选择合集。')
+        let dropdown = collectionDropdown(control)
+        if (!dropdown) {
+          selector.click?.()
+          dropdown = await waitFor(() => collectionDropdown(control), '请在快手页面手动选择合集。')
+        }
         const option = await findCollectionOption(dropdown, data.collection)
         requireState(option, '快手当前账号未找到该合集，请核对完整名称或手动选择。')
         requireState(!option.classList.contains('ant-select-item-option-disabled'), '快手该合集已不可选，请手动核对。')
@@ -221,9 +242,103 @@
         await waitFor(() => selectedCollection(control) === data.collection, '快手合集未选中，请手动核对。')
       }
     }
+    await select(useScheduled ? '定时发布' : '立即发布')
+    if (targetTime) {
+      const field = await waitFor(picker, '请在快手页面设置定时时间。')
+      if (field.value !== targetTime) {
+        field.focus()
+        field.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+        field.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+        const findPopup = () => [...document.querySelectorAll('.ant-picker-dropdown')].find(visible)
+        let popup = findPopup()
+        if (!popup) {
+          field.click?.()
+          popup = await waitFor(findPopup, '请手动设置快手定时时间。')
+        }
+        const day = targetTime.slice(0, 10)
+        const targetYM = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7))
+        const readHeaderYM = () => {
+          const view = popup.querySelector('.ant-picker-header-view')
+          const match = (view?.textContent || '').match(/(\d{4})\D+(\d{1,2})/)
+          return match ? Number(match[1]) * 12 + Number(match[2]) : null
+        }
+        const dateCell = () => one(popup, '.ant-picker-cell-in-view[title="' + day + '"] .ant-picker-cell-inner') || one(popup, '.ant-picker-cell[title="' + day + '"] .ant-picker-cell-inner')
+        let cell = dateCell()
+        for (let step = 0; !cell && step < 12; step++) {
+          const currentYM = readHeaderYM()
+          const goPrev = currentYM !== null && targetYM < currentYM
+          const btn = one(popup, goPrev ? '.ant-picker-header-prev-btn' : '.ant-picker-header-next-btn')
+          if (!btn || btn.disabled) {
+            skippedScheduleReason = '快手日历无法切换到目标月份，请手动核对。'
+            break
+          }
+          btn.click()
+          await new Promise(resolve => setTimeout(resolve, 150))
+          verify()
+          cell = dateCell()
+        }
+        if (!skippedScheduleReason && !cell) {
+          try {
+            cell = await waitFor(dateCell, '快手日历中未找到该日期，请手动核对。')
+          } catch (error) {
+            skippedScheduleReason = error.message
+          }
+        }
+        if (!skippedScheduleReason && cell.closest('.ant-picker-cell-disabled')) {
+          skippedScheduleReason = '该日期不可选，请在快手页面修改。'
+        }
+        if (!skippedScheduleReason) {
+          cell.click()
+          for (const [index, part] of targetTime.slice(11).split(':').entries()) {
+            await new Promise(resolve => setTimeout(resolve, 150))
+            verify()
+            const column = popup.querySelectorAll('.ant-picker-time-panel-column')[index]
+            requireState(column, '快手时间选择列未就绪，请手动核对。')
+            const option = [...column.querySelectorAll('.ant-picker-time-panel-cell-inner')].find(el => el.textContent.trim() === part)
+            if (!option || option.closest('.ant-picker-time-panel-cell-disabled')) {
+              skippedScheduleReason = '快手限制了所选时间，请手动核对。'
+              break
+            }
+            option.scrollIntoView?.({ block: 'center' })
+            option.click()
+          }
+        }
+        if (skippedScheduleReason) {
+          await closePicker(popup, field)
+        } else {
+          await waitFor(() => one(popup, '.ant-picker-cell-selected')?.title === day && [...popup.querySelectorAll('.ant-picker-time-panel-cell-selected')].map(el => el.innerText.trim()).join(':') === targetTime.slice(11), '日期或时分与任务不符，请手动核对。')
+          const ok = one(popup, '.ant-picker-ok button')
+          requireState(ok && !ok.disabled && ok.innerText.trim() === '确定', '请在快手日历中确认时间。')
+          ok.click()
+          await waitFor(() => !visible(popup) && picker()?.value === targetTime, '快手未确认定时时间，请检查。')
+        }
+      }
+    }
   }
   if (action === 'fill' || action === 'review') {
-    requireState(normalizeDescription(editor().innerText) === normalizeDescription(data.text) && radio(data.visibility).checked && radio(useScheduled ? '定时发布' : '立即发布').checked && (!targetTime || picker()?.value === targetTime) && (!data.collection || selectedCollection(collectionControl()) === data.collection), '作品描述、可见范围、定时或合集与任务不符，请手动核对。')
+    const checkSchedule = !skippedScheduleReason && Boolean(targetTime)
+    const mismatches = []
+    if (normalizeDescription(editor().innerText) !== normalizeDescription(data.text)) mismatches.push('作品描述')
+    if (!radio(data.visibility).checked) mismatches.push('可见范围')
+    if (!radio(useScheduled ? '定时发布' : '立即发布').checked) mismatches.push('发布时间模式')
+    if (checkSchedule && picker()?.value !== targetTime) mismatches.push(`定时发布时间（页面为「${picker()?.value || '空'}」）`)
+    if (data.collection) {
+      const actualCollection = selectedCollection(collectionControl())
+      if (actualCollection !== data.collection) mismatches.push(`合集（页面为「${actualCollection || '未选择'}」）`)
+    }
+    for (const [label, desired] of interactionChecks) {
+      if (typeof desired !== 'boolean') continue
+      const box = checkbox(label)
+      if (box && !box.disabled && box.checked !== desired) mismatches.push(`互动设置「${label}」`)
+    }
+    requireState(mismatches.length === 0, `${mismatches.join('、')}与任务不符，请手动核对。`)
+    if (action === 'fill' && (skippedScheduleReason || skippedInteractions.length)) {
+      return {
+        skippedSchedule: Boolean(skippedScheduleReason),
+        ...(skippedScheduleReason ? { reason: skippedScheduleReason } : {}),
+        ...(skippedInteractions.length ? { skippedInteractions } : {}),
+      }
+    }
     return true
   }
   const dialog = () => [...document.querySelectorAll('[role=dialog]')].find(el => visible(el) && el.innerText.includes('封面截取') && el.innerText.includes('上传封面'))

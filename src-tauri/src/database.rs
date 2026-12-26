@@ -145,6 +145,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0031_publish_platforms.sql"),
     include_str!("../migrations/0032_kuaishou_collection.sql"),
     include_str!("../migrations/0033_decouple_automation_publish.sql"),
+    include_str!("../migrations/0034_kuaishou_interaction_settings.sql"),
 ];
 
 impl Database {

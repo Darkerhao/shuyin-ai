@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 快手互动设置（2026-12-27，v34）
+
+`0034_kuaishou_interaction_settings.sql` 为 `publish_tasks` 增加两列：`kuaishou_allow_duet INTEGER NOT NULL DEFAULT 1`、`kuaishou_show_nearby INTEGER NOT NULL DEFAULT 1`；「允许下载此作品」复用已有 `allow_download` 列（默认 1）。三项开关随快手任务保存、`publish_snapshot` 读取与完整备份保留；默认全开时 `publish-settings.txt` 不追加互动行以兼容既有默认任务包，任意关闭一项时写入「互动设置」摘要。抖音任务禁止将 `kuaishou_allow_duet` 或 `kuaishou_show_nearby` 设为 `false`。快手默认发布配置复用 `app_settings` 表键 `kuaishou_publish_preset` 存储（无需新迁移），随备份保留。数据库版本为 v34。
+
 ## 生产队列与最终发布解耦（2026-12-26，v33）
 
 `0033_decouple_automation_publish.sql` 重建唯一索引 `automation_single_active`，仅约束 `status IN ('running','paused','waiting_user')`；`awaiting_publish` 不再占用单活动生产槽，可与后续 `running` / `paused` / `waiting_user` 制作任务共存。无表结构或列增删。

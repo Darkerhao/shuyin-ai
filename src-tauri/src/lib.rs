@@ -170,6 +170,8 @@ pub fn run() {
             publish_commands::list_publish_tasks,
             publish_commands::douyin_collection_options,
             publish_commands::save_douyin_collection_options,
+            publish_commands::kuaishou_publish_defaults,
+            publish_commands::save_kuaishou_publish_preset,
             publish_commands::list_publish_queue,
             publish_commands::save_publish_task,
             publish_commands::prepare_publish_task,
