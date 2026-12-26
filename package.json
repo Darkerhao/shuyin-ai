@@ -1,7 +1,7 @@
 {
   "name": "shuyin-ai",
   "private": true,
-  "version": "0.94.6",
+  "version": "0.95.0",
   "type": "module",
   "packageManager": "npm@10.9.4",
   "engines": {
