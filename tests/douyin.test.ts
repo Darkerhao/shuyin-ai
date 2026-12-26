@@ -200,4 +200,12 @@ describe('single host-owned Douyin workflow', () => {
     await button(w, '已核对官方页合集，人工确认').trigger('click'); await flushPromises()
     expect(api.continueDouyinTask).toHaveBeenCalledWith(1, { kind: 'collection', name: null, remember: false, manual: true })
   })
+
+  it('disables starting Douyin assistance when the desktop platform is unsupported', async () => {
+    const w = render({ supported: false }); await flushPromises()
+    expect(w.text()).toContain('仅支持 Windows')
+    expect(button(w, '开始抖音辅助发布').attributes('disabled')).toBeDefined()
+    await button(w, '开始抖音辅助发布').trigger('click'); await flushPromises()
+    expect(api.startDouyinTask).not.toHaveBeenCalled()
+  })
 })

@@ -81,15 +81,29 @@ it('validates Kuaishou future scheduling without inheriting Douyin two-hour rest
   expect(publishScheduleError('2026-12-16T12:00:00+08:00', now, 'kuaishou')).toContain('晚于当前时间')
 })
 
-it('uses a native datetime input for the schedule and defaults it to the current Beijing time', async () => {
+it('defaults scheduled time ahead of platform lead time with no immediate validation error', async () => {
   const { wrapper } = await render()
   await chooseSelect(wrapper, '#publish-mode', '定时发布')
   await flushPromises()
-  const input = wrapper.get('#publish-scheduled-at').element as HTMLInputElement
-  expect(input.type).toBe('datetime-local')
-  expect(input.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+  const douyinInput = wrapper.get('#publish-scheduled-at').element as HTMLInputElement
+  expect(douyinInput.type).toBe('datetime-local')
+  expect(douyinInput.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
   const nowBeijing = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16)
-  expect(Math.abs(Date.parse(`${input.value}Z`) - Date.parse(`${nowBeijing}Z`))).toBeLessThan(120000)
+  const douyinLead = Date.parse(`${douyinInput.value}Z`) - Date.parse(`${nowBeijing}Z`)
+  expect(douyinLead).toBeGreaterThanOrEqual(2 * 3600000)
+  expect(douyinLead).toBeLessThanOrEqual((2 * 60 + 10) * 60000)
+  expect(wrapper.get('#publish-schedule-error').text()).toBe('')
+
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, platform: 'kuaishou' }])
+  const ks = await render()
+  await chooseSelect(ks.wrapper, '#publish-mode', '定时发布')
+  await flushPromises()
+  const ksInput = ks.wrapper.get('#publish-scheduled-at').element as HTMLInputElement
+  const ksNowBeijing = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16)
+  const ksLead = Date.parse(`${ksInput.value}Z`) - Date.parse(`${ksNowBeijing}Z`)
+  expect(ksLead).toBeGreaterThan(0)
+  expect(ksLead).toBeLessThanOrEqual(10 * 60000)
+  expect(ks.wrapper.get('#publish-schedule-error').text()).toBe('')
 })
 
 it('saves the selected Kuaishou collection name with the task', async () => {
@@ -206,7 +220,8 @@ describe('M4 publish preparation', () => {
     expect(wrapper.find('#publish-scheduled-at').exists()).toBe(false)
     await wrapper.get('#publish-allow-download').trigger('click')
     await chooseSelect(wrapper, '#publish-mode', '定时发布')
-    expect(button(wrapper, '确认并开始辅助发布').element.disabled).toBe(true)
+    expect(wrapper.get('#publish-schedule-error').text()).toBe('')
+    expect(button(wrapper, '确认并开始辅助发布').element.disabled).toBe(false)
     await wrapper.get('#publish-scheduled-at').setValue('2099-01-05T18:30'); await flushPromises()
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(api.savePublishTask).toHaveBeenCalledWith('t1', expect.objectContaining({ allowDownload: false, scheduledAt: '2099-01-05T18:30:00+08:00' }))
@@ -535,6 +550,20 @@ describe('M4 publish preparation', () => {
   it('does not access local data in browser preview', async () => {
     vi.mocked(projects.isDesktop).mockReturnValue(false)
     const { wrapper } = await render(); expect(api.listPublishTasks).not.toHaveBeenCalled(); expect(wrapper.text()).toContain('请在桌面应用中准备发布')
+  })
+
+  it.each([
+    { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15' },
+    { platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36' },
+  ])('disables in-app assisted publishing and guides to task packages on non-Windows desktop ($platform)', async nav => {
+    vi.stubGlobal('navigator', { ...globalThis.navigator, ...nav })
+    const { wrapper, router } = await render('/projects/p1/publishing?task=t1&assist=1')
+    expect(wrapper.get('#publish-platform-notice').text()).toContain('仅支持 Windows')
+    expect(wrapper.get('#publish-confirm').element.matches(':disabled')).toBe(true)
+    expect(wrapper.get('#publish-export').element.matches(':disabled')).toBe(false)
+    expect(router.currentRoute.value.query.assist).toBeUndefined()
+    expect(douyin.startDouyinTask).not.toHaveBeenCalled()
+    expect(api.openKuaishouWindow).not.toHaveBeenCalled()
   })
   it('requires choosing saved writing explicitly and previews selected exported covers without a model', async () => {
     vi.mocked(api.listPublishTasks).mockResolvedValue([])

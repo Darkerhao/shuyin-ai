@@ -728,11 +728,29 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                 window,
                 database.clone(),
                 app.state::<DouyinPublisher>(),
-                id,
+                id.clone(),
             )
             .await?;
             if session.status == "review" {
-                database.set_automation_status(run,"awaiting_publish","视频、文案、双封面、禁止保存和定时设置已填写。请在抖音窗口检查并点击发布；平台若要求声明，请按实际内容确认。")?;
+                let (allow_download, scheduled) = database
+                    .publish_snapshot_unchecked_schedule(&id)
+                    .map(|snapshot| {
+                        (
+                            snapshot.input.allow_download,
+                            snapshot.input.scheduled_at.is_some(),
+                        )
+                    })
+                    .unwrap_or_else(|_| {
+                        (
+                            run.input.selection.allow_download,
+                            run.input.selection.publish_mode == "scheduled",
+                        )
+                    });
+                database.set_automation_status(
+                    run,
+                    "awaiting_publish",
+                    &awaiting_publish_summary(allow_download, scheduled),
+                )?;
             } else {
                 return Err(session.message);
             }
@@ -740,6 +758,20 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
         _ => return Err("未知自动流程阶段。".into()),
     }
     Ok(())
+}
+
+fn awaiting_publish_summary(allow_download: bool, scheduled: bool) -> String {
+    let download = if allow_download {
+        "允许保存"
+    } else {
+        "禁止保存"
+    };
+    let schedule = if scheduled {
+        "定时发布设置"
+    } else {
+        "立即发布设置"
+    };
+    format!("视频、文案、双封面、{download}和{schedule}已填写。请在抖音窗口检查并点击发布；平台若要求声明，请按实际内容确认。")
 }
 
 async fn check_content(app: &AppHandle, run: &AutomationRun, id: &str) -> Result<(), AiError> {
@@ -755,4 +787,17 @@ async fn check_content(app: &AppHandle, run: &AutomationRun, id: &str) -> Result
     }).await?;
     crate::completion::notify(app, id, crate::completion::Completion::ContentCheck);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::awaiting_publish_summary;
+
+    #[test]
+    fn awaiting_publish_summary_reflects_actual_download_and_schedule_settings() {
+        assert!(awaiting_publish_summary(false, true).contains("禁止保存和定时发布设置已填写"));
+        assert!(awaiting_publish_summary(true, false).contains("允许保存和立即发布设置已填写"));
+        assert!(awaiting_publish_summary(true, true).contains("允许保存和定时发布设置已填写"));
+        assert!(awaiting_publish_summary(false, false).contains("禁止保存和立即发布设置已填写"));
+    }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { displayPath } from '@/lib/displayPath'
+import { isAssistedPublishSupported } from '@/lib/platform'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -11,8 +12,9 @@ import type { PublishTask } from '../../types/publishing'
 import OperationFeedback from '../../components/OperationFeedback.vue'
 import AppIcon from '../../components/AppIcon.vue'
 
-const props = defineProps<{ desktop: boolean; task?: PublishTask | null; disabled?: boolean; hideStart?: boolean; prepareTask?: () => Promise<PublishTask> }>()
+const props = withDefaults(defineProps<{ desktop: boolean; supported?: boolean; task?: PublishTask | null; disabled?: boolean; hideStart?: boolean; prepareTask?: () => Promise<PublishTask> }>(), { supported: undefined, task: null, prepareTask: undefined })
 const emit = defineEmits<{ working: [active: boolean] }>()
+const assistedSupported = computed(() => props.supported ?? isAssistedPublishSupported(props.desktop))
 const session = ref<DouyinSession | null>(null)
 const pending = ref(false)
 const stopping = ref(false)
@@ -65,7 +67,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => { unmounted = true; dispose?.(); emit('working', false) })
 async function start() {
-  if (locked.value || props.disabled || !props.desktop) return
+  if (locked.value || props.disabled || !props.desktop || !assistedSupported.value) return
   pending.value = true; error.value = ''
   try {
     const task = props.prepareTask ? await props.prepareTask() : props.task
@@ -330,11 +332,18 @@ defineExpose({ start })
         已处理，继续核对
       </Button>
     </div>
+    <p
+      v-if="desktop && !assistedSupported"
+      class="notice"
+      role="status"
+    >
+      应用内抖音辅助发布目前仅支持 Windows，请导出任务包并在官方页面手动上传。
+    </p>
     <div class="actions wrap">
       <Button
         v-if="(!hideStart || session?.status === 'failed') && !active && session?.status !== 'review'"
         type="button"
-        :disabled="!desktop || disabled || pending || stopping || task?.status === 'published'"
+        :disabled="!desktop || !assistedSupported || disabled || pending || stopping || task?.status === 'published'"
         @click="start"
       >
         {{ session?.status === 'failed' ? '重新核对当前网页' : '开始抖音辅助发布' }}

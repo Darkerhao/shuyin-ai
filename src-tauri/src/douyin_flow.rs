@@ -24,6 +24,14 @@ struct Collections {
     loaded: bool,
     options: Vec<CollectionOption>,
     selected: Option<String>,
+    #[serde(default)]
+    option_keys: Vec<String>,
+    #[serde(default)]
+    scroll_top: f64,
+    #[serde(default)]
+    max_scroll: f64,
+    #[serde(skip)]
+    option_positions: std::collections::HashMap<String, f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -55,6 +63,24 @@ impl PublishSettings {
 }
 
 impl Collections {
+    fn merge_page(&mut self, seen: &mut std::collections::HashSet<String>, page: &Collections) {
+        for (index, option) in page.options.iter().enumerate() {
+            let key = page
+                .option_keys
+                .get(index)
+                .filter(|k| !k.is_empty())
+                .cloned()
+                .unwrap_or_else(|| format!("row:{index}"));
+            if seen.insert(key.clone()) {
+                self.option_positions
+                    .entry(option.name.clone())
+                    .or_insert(page.scroll_top);
+                self.options.push(option.clone());
+                self.option_keys.push(key);
+            }
+        }
+    }
+
     fn matches_choice(&self, name: Option<&str>) -> bool {
         self.available && self.selected.as_deref() == name
     }
@@ -720,17 +746,56 @@ async fn load_collection_options(
     publisher: &DouyinPublisher,
     snapshot: &PublishSnapshot,
 ) -> Result<Collections, String> {
+    const MAX_COLLECTION_SCROLL_STEPS: usize = 40;
     running(publisher, snapshot)?;
     page_action(window, "openCollections", json!({})).await?;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
+    let mut current = loop {
         running(publisher, snapshot)?;
         let collections = read_collections(window).await?;
         if collections.loaded || !collections.available || tokio::time::Instant::now() >= deadline {
-            return Ok(collections);
+            break collections;
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    };
+    if !current.available || current.max_scroll <= 0.0 {
+        return Ok(current);
     }
+    if current.scroll_top > 0.0 {
+        running(publisher, snapshot)?;
+        page_action(window, "scrollCollections", json!({"top": 0.0})).await?;
+        tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+        current = read_collections(window).await?;
+    }
+    if !current.available || !current.loaded {
+        return Ok(current);
+    }
+    let mut merged = current.clone();
+    merged.options.clear();
+    merged.option_keys.clear();
+    merged.option_positions.clear();
+    let mut seen = std::collections::HashSet::new();
+    merged.merge_page(&mut seen, &current);
+    for _ in 0..MAX_COLLECTION_SCROLL_STEPS {
+        if current.scroll_top + 1.0 >= current.max_scroll {
+            break;
+        }
+        let previous_top = current.scroll_top;
+        running(publisher, snapshot)?;
+        page_action(window, "scrollCollections", json!({"step": true})).await?;
+        tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+        current = read_collections(window).await?;
+        if !current.available {
+            break;
+        }
+        merged.merge_page(&mut seen, &current);
+        if (current.scroll_top - previous_top).abs() < 1.0 {
+            break;
+        }
+    }
+    merged.scroll_top = current.scroll_top;
+    merged.max_scroll = current.max_scroll;
+    Ok(merged)
 }
 
 async fn execute(
@@ -767,6 +832,31 @@ fn upload_navigation_finished(page: &DouyinPage) -> bool {
         || (page.kind == "editor" && page.editor_ready)
 }
 
+const MAX_UPLOAD_NAV_ATTEMPTS: usize = 2;
+
+#[derive(Debug, PartialEq, Eq)]
+enum UploadNavAction {
+    Proceed,
+    Navigate,
+    WaitManual,
+}
+
+fn upload_navigation_action(page: &DouyinPage, attempts: usize) -> UploadNavAction {
+    if !page.blocked && (page.kind == "home" || (page.kind == "upload" && !page.upload_ready)) {
+        if attempts >= MAX_UPLOAD_NAV_ATTEMPTS {
+            UploadNavAction::WaitManual
+        } else {
+            UploadNavAction::Navigate
+        }
+    } else {
+        UploadNavAction::Proceed
+    }
+}
+
+fn is_dialog_blocked_error(error: &str) -> bool {
+    error.contains("弹窗")
+}
+
 async fn drive(
     app: &AppHandle,
     main: &WebviewWindow,
@@ -775,61 +865,76 @@ async fn drive(
     snapshot: &mut PublishSnapshot,
     session: &mut Session,
 ) -> Result<(), String> {
-    running(publisher, snapshot)?;
-    session.step = "connect".into();
-    session.message = "正在连接抖音，未登录时请在官方窗口扫码…".into();
-    publish(app, publisher, session)?;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
-    let page = loop {
+    let mut nav_attempts = 0usize;
+    let (page, window) = loop {
         running(publisher, snapshot)?;
-        let page = inspect_douyin_window(app.clone(), main.clone()).await?;
-        if !page.open {
-            return Err("发布窗口已关闭。".into());
-        }
-        if !page.online {
-            session.wait("page", "网络不可用，请恢复网络后继续。");
-            return Ok(());
-        }
-        if page.authenticated && !page.login_visible {
-            break page;
-        }
-        if page.login_visible {
-            session.account_confirmed = false;
-            *publisher.confirmed.lock().map_err(|e| e.to_string())? = None;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("等待登录超时，请重新开始。".into());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(750)).await;
-    };
-    let window = publish_window(app)?;
-    if !page.blocked && (page.kind == "home" || (page.kind == "upload" && !page.upload_ready)) {
-        running(publisher, snapshot)?;
-        session.message = "正在打开发布视频入口，等待上传页面就绪…".into();
+        session.step = "connect".into();
+        session.message = "正在连接抖音，未登录时请在官方窗口扫码…".into();
         publish(app, publisher, session)?;
-        if page.kind == "home" {
-            window
-                .navigate(
-                    "https://creator.douyin.com/creator-micro/content/upload"
-                        .parse()
-                        .unwrap(),
-                )
-                .map_err(|e| e.to_string())?;
-        }
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+        let page = loop {
             running(publisher, snapshot)?;
-            let next = inspect_douyin_window(app.clone(), main.clone()).await?;
-            if upload_navigation_finished(&next) {
-                break;
+            let page = inspect_douyin_window(app.clone(), main.clone()).await?;
+            if !page.open {
+                return Err("发布窗口已关闭。".into());
+            }
+            if !page.online {
+                session.wait("page", "网络不可用，请恢复网络后继续。");
+                return Ok(());
+            }
+            if page.authenticated && !page.login_visible {
+                break page;
+            }
+            if page.login_visible {
+                session.account_confirmed = false;
+                *publisher.confirmed.lock().map_err(|e| e.to_string())? = None;
             }
             if tokio::time::Instant::now() >= deadline {
-                return Err("发布视频入口或上传控件加载超时，请在官方窗口检查后重新开始。".into());
+                return Err("等待登录超时，请重新开始。".into());
             }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+        };
+        let window = publish_window(app)?;
+        match upload_navigation_action(&page, nav_attempts) {
+            UploadNavAction::Navigate => {
+                nav_attempts += 1;
+                running(publisher, snapshot)?;
+                session.message = "正在打开发布视频入口，等待上传页面就绪…".into();
+                publish(app, publisher, session)?;
+                if page.kind == "home" {
+                    window
+                        .navigate(
+                            "https://creator.douyin.com/creator-micro/content/upload"
+                                .parse()
+                                .unwrap(),
+                        )
+                        .map_err(|e| e.to_string())?;
+                }
+                let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+                loop {
+                    running(publisher, snapshot)?;
+                    let next = inspect_douyin_window(app.clone(), main.clone()).await?;
+                    if upload_navigation_finished(&next) {
+                        break;
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err(
+                            "发布视频入口或上传控件加载超时，请在官方窗口检查后重新开始。".into(),
+                        );
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                }
+            }
+            UploadNavAction::WaitManual => {
+                session.wait(
+                    "page",
+                    "多次尝试进入抖音上传页仍未就绪，请在官方窗口手动进入发布视频页后继续。",
+                );
+                return Ok(());
+            }
+            UploadNavAction::Proceed => break (page, window),
         }
-        return Box::pin(drive(app, main, database, publisher, snapshot, session)).await;
-    }
+    };
     let account = page
         .account
         .as_ref()
@@ -935,6 +1040,13 @@ async fn drive(
         }
         .into();
         publish(app, publisher, session)?;
+        if page.blocked && !own_cover_dialog {
+            session.wait(
+                "page",
+                "检测到官方页弹窗，请先关闭弹窗后继续核对；已上传的视频会保留。",
+            );
+            return Ok(());
+        }
         if let Some(editor) = page.editor {
             if editor.cover_dialog && !own_cover_dialog {
                 session.wait("page", "请先关闭官方页弹窗后继续。");
@@ -959,7 +1071,16 @@ async fn drive(
                 }
             } else if !page.uploading && !page.processing {
                 running(publisher, snapshot)?;
-                page_action(&window, "previewVideo", json!({})).await?;
+                if let Err(error) = page_action(&window, "previewVideo", json!({})).await {
+                    if is_dialog_blocked_error(&error) {
+                        session.wait(
+                            "page",
+                            "检测到官方页弹窗，请先关闭弹窗后继续核对；已上传的视频会保留。",
+                        );
+                        return Ok(());
+                    }
+                    return Err(error);
+                }
             }
         }
         if tokio::time::Instant::now() >= deadline {
@@ -1249,6 +1370,15 @@ async fn drive(
                 running(publisher, snapshot)?;
                 ensure_account(app, main, session).await?;
                 running(publisher, snapshot)?;
+                if let Some(target_name) = choice.name.as_deref() {
+                    if let Some(&target_top) = collections.option_positions.get(target_name) {
+                        if (target_top - collections.scroll_top).abs() > 1.0 {
+                            page_action(&window, "scrollCollections", json!({"top": target_top}))
+                                .await?;
+                            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+                        }
+                    }
+                }
                 page_action(&window, "selectCollection", json!({"name":choice.name})).await?;
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 if read_collections(&window)
@@ -1316,7 +1446,17 @@ async fn drive(
         return Ok(());
     }
     ensure_account(app, main, session).await?;
-    let final_editor = read_video_editor(&window, publisher, snapshot).await?;
+    let final_editor = match read_video_editor(&window, publisher, snapshot).await {
+        Ok(editor) => editor,
+        Err(error) if is_dialog_blocked_error(&error) => {
+            session.wait(
+                "page",
+                "最终核对时检测到官方页弹窗，请先关闭弹窗后继续核对；已填写内容会保留。",
+            );
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
     verify_video(session, &final_editor)?;
     if session.verified_text.as_ref()
         != Some(&(
@@ -1591,6 +1731,7 @@ mod tests {
                 };
                 2
             ],
+            ..Default::default()
         };
         assert!(collections.validate_choice(Some("读书"), true).is_err());
         collections.options.pop();
@@ -2000,5 +2141,98 @@ mod tests {
         assert!(expired_session.completed.contains(&"video".into()));
         assert!(expired_session.completed.contains(&"text".into()));
         assert!(expired_session.completed.contains(&"covers".into()));
+    }
+
+    #[test]
+    fn upload_navigation_bounds_retries_and_dialog_errors_are_recoverable() {
+        let mut page: DouyinPage = serde_json::from_value(json!({
+            "open": true, "path": "/creator-micro/home", "loginVisible": false,
+            "online": true, "kind": "home", "blocked": false, "uploadReady": false
+        }))
+        .unwrap();
+        assert_eq!(
+            upload_navigation_action(&page, 0),
+            UploadNavAction::Navigate
+        );
+        assert_eq!(
+            upload_navigation_action(&page, 1),
+            UploadNavAction::Navigate
+        );
+        assert_eq!(
+            upload_navigation_action(&page, MAX_UPLOAD_NAV_ATTEMPTS),
+            UploadNavAction::WaitManual
+        );
+        page.blocked = true;
+        assert_eq!(upload_navigation_action(&page, 0), UploadNavAction::Proceed);
+        page.blocked = false;
+        page.kind = "upload".into();
+        assert_eq!(
+            upload_navigation_action(&page, 0),
+            UploadNavAction::Navigate
+        );
+        page.upload_ready = true;
+        assert_eq!(upload_navigation_action(&page, 0), UploadNavAction::Proceed);
+
+        assert!(is_dialog_blocked_error("请先处理官方页弹窗，再核对视频。"));
+        assert!(!is_dialog_blocked_error("视频预览入口已变化。"));
+    }
+
+    #[test]
+    fn merged_collection_pages_deduplicate_overlapping_rows_and_flag_cross_page_duplicates() {
+        let mut merged = Collections {
+            available: true,
+            loaded: true,
+            ..Default::default()
+        };
+        let mut seen = std::collections::HashSet::new();
+        let page1 = Collections {
+            available: true,
+            loaded: true,
+            options: vec![
+                CollectionOption {
+                    id: None,
+                    name: "读书".into(),
+                },
+                CollectionOption {
+                    id: None,
+                    name: "历史".into(),
+                },
+            ],
+            option_keys: vec!["row:0".into(), "row:1".into()],
+            scroll_top: 0.0,
+            max_scroll: 100.0,
+            ..Default::default()
+        };
+        let page2 = Collections {
+            available: true,
+            loaded: true,
+            options: vec![
+                CollectionOption {
+                    id: None,
+                    name: "历史".into(),
+                },
+                CollectionOption {
+                    id: None,
+                    name: "哲学".into(),
+                },
+                CollectionOption {
+                    id: None,
+                    name: "读书".into(),
+                },
+            ],
+            option_keys: vec!["row:1".into(), "row:2".into(), "row:3".into()],
+            scroll_top: 64.0,
+            max_scroll: 100.0,
+            ..Default::default()
+        };
+        merged.merge_page(&mut seen, &page1);
+        merged.merge_page(&mut seen, &page2);
+        assert_eq!(merged.options.len(), 4);
+        assert_eq!(merged.option_positions.get("读书"), Some(&0.0));
+        assert_eq!(merged.option_positions.get("历史"), Some(&0.0));
+        assert_eq!(merged.option_positions.get("哲学"), Some(&64.0));
+        assert!(merged.validate_choice(Some("哲学"), true).is_ok());
+        assert!(merged.validate_choice(Some("历史"), true).is_ok());
+        assert!(merged.validate_choice(Some("读书"), true).is_err());
     }
 }
