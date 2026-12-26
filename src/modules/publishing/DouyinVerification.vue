@@ -2,7 +2,9 @@
 import { displayPath } from '@/lib/displayPath'
 import { isAssistedPublishSupported } from '@/lib/platform'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -99,39 +101,55 @@ defineExpose({ start })
 </script>
 
 <template>
-  <section
+  <Card
     v-show="!hideStart || session || pending || error"
-    class="panel douyin-workbench"
+    as="section"
+    class="mb-5 gap-3 p-[22px]"
     :data-status="session?.status"
     aria-labelledby="douyin-verification-heading"
   >
-    <div class="douyin-heading">
-      <h2 id="douyin-verification-heading">
-        <AppIcon name="upload" />抖音辅助发布
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2
+        id="douyin-verification-heading"
+        class="m-0 flex items-center gap-2"
+      >
+        <AppIcon
+          name="upload"
+          class="text-primary"
+        />抖音辅助发布
       </h2>
-      <span
-        class="douyin-session-status"
+      <Badge
+        :variant="session?.status === 'review' ? 'success' : session?.status === 'waiting' || session?.status === 'stopped' ? 'warning' : session?.status === 'failed' ? 'destructive' : 'info'"
         role="status"
-      >{{ sessionLabel }}</span>
+        class="rounded-md px-2.5 py-1 font-normal"
+      >
+        {{ sessionLabel }}
+      </Badge>
     </div>
-    <p class="muted">
+    <p class="muted m-0">
       一次开始，自动准备当前任务。请在官方页面检查预览、声明和发布设置，亲自发布后回来记录实际结果。
     </p>
-    <p v-if="task">
+    <p
+      v-if="task"
+      class="m-0"
+    >
       <strong>{{ task.title || '待填写标题' }}</strong>
     </p>
     <p
       v-if="task"
-      class="muted"
+      class="muted m-0"
     >
       保存权限：{{ task.allowDownload ? '允许' : '不允许' }} · {{ task.scheduledAt ? `定时发布：${task.scheduledAt.slice(0, 16).replace('T', ' ')}（北京时间）` : '立即发布' }}
     </p>
     <slot name="summary" />
-    <p v-if="session?.account">
+    <p
+      v-if="session?.account"
+      class="m-0"
+    >
       账号：{{ session.account.name || '请在官方窗口核对' }} · 目标合集：{{ session.collection ? session.collection.name ?? '不加入合集' : '待选择' }}
     </p>
     <ol
-      class="douyin-steps"
+      class="m-0 my-2 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 xl:grid-cols-6"
       aria-label="辅助发布进度"
     >
       <li
@@ -139,18 +157,40 @@ defineExpose({ start })
         :key="step.key"
         :data-state="stepState(step)"
         :aria-current="session?.step === step.key || (step.key === 'covers' && session?.step === 'collection') ? 'step' : undefined"
+        class="grid min-w-0 content-start justify-items-start gap-2 rounded-lg border p-3 text-xs leading-relaxed"
+        :class="stepState(step) === 'current' ? 'border-info/45 bg-info/5' : 'border-border bg-card'"
       >
-        <span class="douyin-step-marker"><AppIcon
+        <span
+          class="grid size-[26px] place-items-center rounded-full border"
+          :class="stepState(step) === 'done'
+            ? 'border-[var(--active-border)] bg-accent text-primary'
+            : stepState(step) === 'current'
+              ? 'border-info text-info'
+              : 'border-input text-muted-foreground'"
+        ><AppIcon
           v-if="stepState(step) === 'done'"
           name="check"
+          class="size-[15px]"
         /><template v-else>{{ index + 1 }}</template></span>
         <strong>{{ step.label }}</strong>
-        <span v-if="stepState(step) === 'done'">
+        <span
+          v-if="stepState(step) === 'done'"
+          class="text-muted-foreground"
+        >
           {{ step.fields.some(field => session?.manual.includes(field)) ? '人工确认' : '已核对' }}
         </span>
-        <span v-else-if="step.key === 'review' && session?.status === 'review'">等待你检查并发布</span>
-        <span v-else-if="stepState(step) === 'current'">{{ session?.status === 'running' ? '进行中' : session?.status === 'waiting' ? '待确认' : session?.status === 'failed' ? '未完成' : '已停止' }}</span>
-        <span v-else>待进行</span>
+        <span
+          v-else-if="step.key === 'review' && session?.status === 'review'"
+          class="text-muted-foreground"
+        >等待你检查并发布</span>
+        <span
+          v-else-if="stepState(step) === 'current'"
+          class="text-muted-foreground"
+        >{{ session?.status === 'running' ? '进行中' : session?.status === 'waiting' ? '待确认' : session?.status === 'failed' ? '未完成' : '已停止' }}</span>
+        <span
+          v-else
+          class="text-muted-foreground"
+        >待进行</span>
       </li>
     </ol>
     <p
@@ -375,28 +415,5 @@ defineExpose({ start })
       :message="session?.status === 'waiting' || session?.status === 'review' ? session.message : ''"
       variant="warning"
     />
-  </section>
+  </Card>
 </template>
-
-<style scoped>
-.douyin-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.douyin-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
-.douyin-heading .app-icon { color: var(--primary); }
-.douyin-session-status { padding: 5px 10px; border: 1px solid var(--input-border); border-radius: 8px; color: var(--info); font-size: 12px; }
-.douyin-workbench[data-status='review'] .douyin-session-status { border-color: var(--active-border); background: var(--accent); color: var(--primary); }
-.douyin-workbench[data-status='waiting'] .douyin-session-status, .douyin-workbench[data-status='stopped'] .douyin-session-status { color: var(--warning); }
-.douyin-workbench[data-status='failed'] .douyin-session-status { color: var(--destructive); }
-.douyin-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 0; margin: 20px 0; list-style: none; }
-.douyin-steps li { display: grid; align-content: start; justify-items: start; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-size: 12px; line-height: 1.6; }
-.douyin-steps li > span:last-child { color: var(--muted-foreground); }
-.douyin-step-marker { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--input-border); border-radius: 50%; color: var(--muted-foreground); }
-.douyin-step-marker .app-icon { width: 15px; height: 15px; }
-.douyin-steps li[data-state='done'] .douyin-step-marker { background: var(--accent); color: var(--primary); border-color: var(--active-border); }
-.douyin-steps li[data-state='current'] { border-color: color-mix(in srgb, var(--info) 45%, var(--border)); background: color-mix(in srgb, var(--info) 5%, var(--card)); }
-.douyin-steps li[data-state='current'] .douyin-step-marker { color: var(--info); border-color: var(--info); }
-.douyin-workbench[data-status='review'] { animation: preparation-ready 220ms ease-out; }
-@keyframes preparation-ready { from { opacity: .6; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-@media (max-width: 1200px) { .douyin-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .douyin-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (prefers-reduced-motion: reduce) { .douyin-workbench[data-status='review'] { animation: none; } }
-</style>

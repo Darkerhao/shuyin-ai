@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
@@ -13,6 +16,7 @@ import { isDesktop } from '../../services/projects'
 import { emptyProvider, type ModelProvider, type ProviderInput, type ReasoningEffort } from '../../types/ai'
 import { useOperation } from '../../composables/useOperation'
 import AppIcon from '../../components/AppIcon.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import OperationFeedback from '../../components/OperationFeedback.vue'
 import SavedOptionInput from '@/components/SavedOptionInput.vue'
 const reasoningEffortOptions: { value: ReasoningEffort; label: string }[] = [
@@ -117,45 +121,54 @@ async function discard() {
 onMounted(() => { if (desktop) void load() })
 </script>
 <template>
-  <div class="models-page">
-    <header class="models-heading">
+  <div class="text-foreground">
+    <header class="mb-6 flex flex-wrap items-center justify-between gap-6 max-[600px]:gap-4">
       <div>
-        <div class="models-title-row">
-          <h1>模型设置</h1><span
+        <div class="flex flex-wrap items-center gap-3">
+          <h1 class="m-0 text-[30px] leading-9 font-extrabold tracking-[-.4px]">
+            模型设置
+          </h1><Badge
             v-if="loaded"
-            class="model-heading-status"
-          >{{ providers.filter(provider => provider.isEnabled).length }} 个已启用</span>
+            variant="success"
+            class="rounded-full text-[11px]"
+          >
+            {{ providers.filter(provider => provider.isEnabled).length }} 个已启用
+          </Badge>
         </div>
-        <p>为内容创作与封面制作，连接合适的 AI 模型。</p>
+        <p class="mt-1 mb-0 text-sm text-muted-foreground">
+          为内容创作与封面制作，连接合适的 AI 模型。
+        </p>
       </div>
       <Button
         :disabled="controlsDisabled"
         type="button"
-        class="add-model-button"
         @click="edit()"
       >
         <AppIcon name="plus" />新增模型
       </Button>
     </header>
-    <p
+    <Alert
       v-if="!desktop"
-      class="notice"
+      variant="warning"
+      role=""
+      class="mb-5 block"
     >
       请在桌面应用中配置模型与系统凭据。
-    </p>
+    </Alert>
     <OperationFeedback
       :error="error"
       :message="message"
       @dismiss="message = ''"
     />
-    <div
+    <Alert
       v-if="!loaded && desktop && !busy"
-      class="models-load-error"
-      role="alert"
+      class="mb-5 flex flex-wrap items-center justify-between gap-4"
     >
       <div>
-        <strong>暂时无法读取模型列表</strong>
-        <p>请重试，读取成功后即可编辑配置。</p>
+        <strong class="text-[13px]">暂时无法读取模型列表</strong>
+        <p class="mt-1 mb-0 text-xs text-muted-foreground">
+          请重试，读取成功后即可编辑配置。
+        </p>
       </div>
       <Button
         type="button"
@@ -164,18 +177,31 @@ onMounted(() => { if (desktop) void load() })
       >
         <AppIcon name="refresh" />重新读取
       </Button>
-    </div>
+    </Alert>
 
+    <PageLoading
+      :open="busy && !loaded"
+      label="正在读取模型设置…"
+    />
     <div
-      class="model-layout"
+      v-if="loaded || !busy"
+      class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
       :aria-busy="busy"
     >
-      <aside
-        class="model-library"
+      <Card
+        as="aside"
+        class="min-w-0 gap-0 p-4 lg:sticky lg:top-[var(--workspace-sticky-top)]"
         aria-label="已配置服务"
       >
-        <div class="library-title">
-          <h2>模型库 <span>{{ providers.length }}</span></h2>
+        <div class="mb-4 flex items-center justify-between">
+          <h2 class="m-0 flex items-center gap-2 text-xs leading-4 font-semibold">
+            模型库 <Badge
+              variant="secondary"
+              class="rounded-full px-2 py-0 text-[10px] font-normal tabular-nums"
+            >
+              {{ providers.length }}
+            </Badge>
+          </h2>
           <Button
             :disabled="!desktop || busy || optionsBusy"
             aria-label="刷新列表"
@@ -191,14 +217,18 @@ onMounted(() => { if (desktop) void load() })
             />
           </Button>
         </div>
-        <div class="model-search">
-          <AppIcon name="search" />
+        <div class="relative">
+          <AppIcon
+            name="search"
+            class="pointer-events-none absolute top-[11px] left-[11px] z-1 size-3.5 text-muted-foreground"
+          />
           <Input
             id="model-search"
             v-model="search"
             aria-label="搜索模型"
             placeholder="搜索名称或模型 ID"
             autocomplete="off"
+            class="px-8"
             :disabled="!desktop || !loaded"
             @keydown.esc="search = ''"
           />
@@ -207,21 +237,27 @@ onMounted(() => { if (desktop) void load() })
             type="button"
             variant="ghost"
             size="icon-sm"
+            class="absolute top-0.5 right-0.5"
             aria-label="清空搜索"
             @click="search = ''"
           >
             <AppIcon name="close" />
           </Button>
         </div>
-        <div class="provider-list">
+        <div class="mt-4 max-h-[min(540px,54vh)] overflow-y-auto p-0.5 [scrollbar-gutter:stable] max-[1023px]:max-h-[280px]">
           <section
             v-for="group in providerGroups"
             :key="group.kind"
-            class="provider-group"
+            class="not-first:mt-4"
             :aria-label="group.label"
           >
-            <h3>{{ group.label }} <span>{{ group.providers.length }}</span></h3>
-            <div class="provider-group-items">
+            <h3
+              class="m-0 mb-2 flex justify-between font-sans text-xs font-medium"
+              :class="group.kind === 'image' ? 'text-[var(--cover-accent)]' : 'text-muted-foreground'"
+            >
+              {{ group.label }} <span>{{ group.providers.length }}</span>
+            </h3>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
               <Button
                 v-for="provider in group.providers"
                 :key="provider.id"
@@ -229,27 +265,38 @@ onMounted(() => { if (desktop) void load() })
                 :aria-pressed="id === provider.id"
                 :aria-label="`编辑模型 ${provider.name}`"
                 variant="ghost"
-                class="provider-card"
+                class="flex h-auto min-h-[88px] w-full items-start justify-start gap-3 whitespace-normal rounded-lg border border-border bg-input-surface/40 p-3 text-left shadow-none hover:border-[var(--active-border)] hover:bg-input-surface aria-pressed:border-[var(--active-border)] aria-pressed:bg-primary/10"
                 type="button"
                 @click="edit(provider)"
               >
                 <span
-                  class="provider-icon"
-                  :class="provider.modelKind"
+                  class="grid size-8 shrink-0 place-items-center rounded-lg border"
+                  :class="provider.modelKind === 'image'
+                    ? 'border-[var(--cover-border)] bg-[var(--cover-surface)] text-[var(--cover-accent)]'
+                    : id === provider.id
+                      ? 'border-[var(--active-border)] bg-accent text-primary'
+                      : 'border-border bg-secondary text-muted-foreground'"
                 ><AppIcon :name="group.icon" /></span>
-                <span class="provider-description">
-                  <span class="provider-name"><strong>{{ provider.name }}</strong><span
-                    v-if="provider.isDefault"
-                    class="default-label"
-                  >默认</span></span>
-                  <span class="provider-model-id">{{ provider.modelName }}</span>
+                <span class="grid min-w-0 flex-1 gap-1">
+                  <span class="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 leading-[18px]">
+                    <strong
+                      class="min-w-0 break-words text-xs font-bold"
+                      :class="id === provider.id ? 'text-heading' : undefined"
+                    >{{ provider.name }}</strong>
+                    <Badge
+                      v-if="provider.isDefault"
+                      variant="info"
+                      class="shrink-0 px-1 py-0 text-[10px]"
+                    >默认</Badge>
+                  </span>
+                  <span class="break-all font-mono text-[10px] leading-[15px] text-muted-foreground">{{ provider.modelName }}</span>
                   <span
-                    class="provider-status"
-                    :class="{ 'needs-attention': provider.credentialStatus === 'unavailable' || !provider.isEnabled }"
+                    class="flex items-center gap-1.5 font-mono text-[10px] leading-[15px]"
+                    :class="provider.credentialStatus === 'unavailable' || !provider.isEnabled ? 'text-warning' : 'text-primary'"
                   >
                     <span
-                      class="status-dot"
-                      :class="{ 'is-muted': !provider.isEnabled || provider.credentialStatus === 'missing' }"
+                      class="status-dot size-[5px]"
+                      :class="{ 'bg-muted-foreground': !provider.isEnabled || provider.credentialStatus === 'missing' }"
                     />
                     {{ !provider.isEnabled ? '已停用' : { available: '密钥已保存', missing: '未设置密钥', unavailable: '凭据库不可用' }[provider.credentialStatus] }}
                   </span>
@@ -257,18 +304,23 @@ onMounted(() => { if (desktop) void load() })
                 <AppIcon
                   v-if="id === provider.id"
                   name="chevron"
-                  class="provider-chevron"
+                  class="mt-1 size-3 text-info"
                 />
               </Button>
             </div>
           </section>
           <div
             v-if="loaded && !providerGroups.length"
-            class="model-empty"
+            class="grid justify-items-center gap-2 px-3 py-9 text-center"
           >
-            <AppIcon :name="search.trim() ? 'search' : 'sparkle'" />
-            <strong>{{ search.trim() ? '没有找到匹配的模型' : '添加你的第一个模型' }}</strong>
-            <p>{{ search.trim() ? '试试其他名称或模型 ID。' : '在右侧填写服务信息，即可开始使用。' }}</p>
+            <AppIcon
+              :name="search.trim() ? 'search' : 'sparkle'"
+              class="size-6 text-muted-foreground"
+            />
+            <strong class="text-[13px]">{{ search.trim() ? '没有找到匹配的模型' : '添加你的第一个模型' }}</strong>
+            <p class="m-0 text-xs leading-5 text-muted-foreground">
+              {{ search.trim() ? '试试其他名称或模型 ID。' : '在右侧填写服务信息，即可开始使用。' }}
+            </p>
             <Button
               v-if="search.trim()"
               type="button"
@@ -280,64 +332,100 @@ onMounted(() => { if (desktop) void load() })
           </div>
           <p
             v-else-if="!loaded"
-            class="library-placeholder"
+            class="m-0 px-2.5 py-7 text-center text-xs leading-5 text-muted-foreground"
           >
             {{ busy ? '正在读取模型…' : '尚未读取模型' }}
           </p>
         </div>
         <div
           v-if="providers.length"
-          class="library-defaults"
+          class="mt-4 border-t border-border pt-4"
         >
-          <h3>创作时默认使用</h3>
+          <h3 class="m-0 mb-3 text-xs font-semibold text-[var(--text-secondary)]">
+            创作时默认使用
+          </h3>
           <div
             v-for="item in defaultModels"
             :key="item.kind"
-            class="default-model-row"
+            class="mt-2 flex items-baseline justify-between gap-3 font-mono text-[11px] leading-4"
           >
-            <span><AppIcon :name="item.icon" />{{ item.usage }}</span>
-            <strong>{{ item.provider?.name ?? '未设置' }}</strong>
+            <span class="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground"><AppIcon
+              :name="item.icon"
+              class="size-3"
+            />{{ item.usage }}</span>
+            <strong class="min-w-0 break-words text-right font-medium text-info">{{ item.provider?.name ?? '未设置' }}</strong>
           </div>
-          <p>每种用途可设置一个默认模型。</p>
+          <p class="mt-3 mb-0 font-mono text-[10px] leading-[15px] text-muted-foreground">
+            每种用途可设置一个默认模型。
+          </p>
         </div>
-        <div class="model-security">
-          <AppIcon name="shield" />
-          <div><strong>密钥由本机安全保管</strong><p>存入系统凭据库，不随数据库备份。</p></div>
+        <div class="mt-4 flex items-start gap-2 border-t border-border pt-4">
+          <AppIcon
+            name="shield"
+            class="mt-0.5 text-primary"
+          />
+          <div>
+            <strong class="text-[11px] font-medium">密钥由本机安全保管</strong>
+            <p class="mt-0.5 mb-0 font-mono text-[10px] leading-[18px] text-muted-foreground">
+              存入系统凭据库，不随数据库备份。
+            </p>
+          </div>
         </div>
-      </aside>
+      </Card>
 
-      <div class="model-detail">
-        <form
-          class="model-editor"
+      <div class="min-w-0">
+        <Card
+          as="form"
+          class="gap-0 overflow-hidden py-0"
           @submit.prevent="save"
         >
-          <div class="model-editor-heading">
+          <div class="flex flex-wrap items-center gap-3 border-b border-border p-6 max-[600px]:p-4">
             <span
-              class="editor-symbol"
-              :class="form.modelKind"
-            ><AppIcon :name="form.modelKind === 'image' ? 'image' : 'pen'" /></span>
-            <div>
-              <h2>{{ id ? selectedProvider?.name ?? form.name : '添加模型' }}</h2>
-              <p>{{ id ? '管理连接信息与使用偏好' : '接入兼容 OpenAI 协议的服务' }}</p>
+              class="grid size-10 shrink-0 place-items-center rounded-lg border"
+              :class="form.modelKind === 'image'
+                ? 'border-[var(--cover-border)] bg-[var(--cover-surface)] text-[var(--cover-accent)]'
+                : 'border-[var(--active-border)] bg-accent text-primary'"
+            ><AppIcon
+              :name="form.modelKind === 'image' ? 'image' : 'pen'"
+              class="size-5"
+            /></span>
+            <div class="min-w-0">
+              <h2 class="m-0 break-words text-lg leading-7 font-bold">
+                {{ id ? selectedProvider?.name ?? form.name : '添加模型' }}
+              </h2>
+              <p class="mt-0.5 mb-0 font-sans text-xs text-muted-foreground">
+                {{ id ? '管理连接信息与使用偏好' : '接入兼容 OpenAI 协议的服务' }}
+              </p>
             </div>
-            <span class="editor-kind">{{ form.modelKind === 'image' ? '图片模型' : '文本模型' }}</span>
+            <Badge
+              variant="info"
+              class="ml-auto shrink-0 text-[11px] max-[600px]:ml-0"
+            >
+              {{ form.modelKind === 'image' ? '图片模型' : '文本模型' }}
+            </Badge>
           </div>
 
-          <div class="model-editor-body">
+          <div>
             <fieldset :disabled="controlsDisabled">
               <section
-                class="model-section"
+                class="p-6 max-[600px]:p-4"
                 aria-labelledby="connection-title"
               >
-                <div class="model-section-heading">
-                  <h3 id="connection-title">
+                <div class="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h3
+                    id="connection-title"
+                    class="m-0 text-xs font-semibold"
+                  >
                     连接配置
-                  </h3><span>填写服务提供的接口信息</span>
+                  </h3><span class="text-[11px] text-muted-foreground max-[600px]:hidden">填写服务提供的接口信息</span>
                 </div>
-                <div class="model-fields">
-                  <div class="model-field">
-                    <label for="provider-name">服务名称 <span
-                      class="required-mark"
+                <div class="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
+                  <div class="min-w-0">
+                    <label
+                      for="provider-name"
+                      class="mb-1.5 font-sans text-xs font-medium"
+                    >服务名称 <span
+                      class="text-info"
                       aria-hidden="true"
                     >*</span></label>
                     <Input
@@ -348,15 +436,18 @@ onMounted(() => { if (desktop) void load() })
                       placeholder="例如：我的创作模型"
                     />
                   </div>
-                  <div class="model-field">
-                    <label for="model-kind">模型用途</label>
+                  <div class="min-w-0">
+                    <label
+                      for="model-kind"
+                      class="mb-1.5 font-sans text-xs font-medium"
+                    >模型用途</label>
                     <Select
                       v-model="form.modelKind"
                       :disabled="controlsDisabled"
                     >
                       <SelectTrigger
                         id="model-kind"
-                        class="model-control"
+                        class="w-full min-w-0"
                       >
                         <SelectValue placeholder="请选择" />
                       </SelectTrigger>
@@ -370,9 +461,12 @@ onMounted(() => { if (desktop) void load() })
                       </SelectContent>
                     </Select>
                   </div>
-                  <div class="model-field field-full">
-                    <label for="base-url">服务地址 <span class="field-technical">Base URL</span><span
-                      class="required-mark"
+                  <div class="min-w-0 sm:col-span-2">
+                    <label
+                      for="base-url"
+                      class="mb-1.5 font-sans text-xs font-medium"
+                    >服务地址 <span class="ml-1.5 font-mono text-[11px] text-muted-foreground">Base URL</span><span
+                      class="text-info"
                       aria-hidden="true"
                     >*</span></label>
                     <SavedOptionInput
@@ -381,7 +475,7 @@ onMounted(() => { if (desktop) void load() })
                       label="服务地址"
                       footer="编辑或删除选项不改变已保存的模型配置。"
                       :options="fieldOptions.baseUrl"
-                      :save-options="values => saveOptions('baseUrl', values)"
+                      :save-options="(values: string[]) => saveOptions('baseUrl', values)"
                       :disabled="controlsDisabled"
                       type="url"
                       placeholder="https://api.example.com/v1"
@@ -389,14 +483,17 @@ onMounted(() => { if (desktop) void load() })
                     />
                     <p
                       id="base-url-help"
-                      class="field-hint"
+                      class="mt-1.5 mb-0 font-sans text-xs leading-[18px] text-muted-foreground"
                     >
                       密钥和书籍资料会发送到此地址，请仅连接可信服务。
                     </p>
                   </div>
-                  <div class="model-field field-full">
-                    <label for="model-name">模型名称 <span class="field-technical">Model ID</span><span
-                      class="required-mark"
+                  <div class="min-w-0 sm:col-span-2">
+                    <label
+                      for="model-name"
+                      class="mb-1.5 font-sans text-xs font-medium"
+                    >模型名称 <span class="ml-1.5 font-mono text-[11px] text-muted-foreground">Model ID</span><span
+                      class="text-info"
                       aria-hidden="true"
                     >*</span></label>
                     <SavedOptionInput
@@ -405,21 +502,27 @@ onMounted(() => { if (desktop) void load() })
                       label="模型名称"
                       footer="编辑或删除选项不改变已保存的模型配置。"
                       :options="fieldOptions.modelName"
-                      :save-options="values => saveOptions('modelName', values)"
+                      :save-options="(values: string[]) => saveOptions('modelName', values)"
                       :disabled="controlsDisabled"
                       :maxlength="200"
                       placeholder="填写服务实际支持的模型 ID"
                     />
                   </div>
-                  <div class="model-field field-full">
-                    <div class="field-label-row">
-                      <label for="api-key">API Key</label>
+                  <div class="min-w-0 sm:col-span-2">
+                    <div class="flex flex-wrap items-baseline justify-between gap-2">
+                      <label
+                        for="api-key"
+                        class="mb-1.5 font-sans text-xs font-medium"
+                      >API Key</label>
                       <span
                         v-if="selectedProvider?.credentialStatus === 'available'"
-                        class="credential-label"
-                      ><AppIcon name="shield" />已有密钥</span>
+                        class="inline-flex items-center gap-1 text-[11px] text-primary"
+                      ><AppIcon
+                        name="shield"
+                        class="size-3"
+                      />已有密钥</span>
                     </div>
-                    <div class="api-key-input">
+                    <div class="relative">
                       <Input
                         id="api-key"
                         v-model="apiKey"
@@ -427,6 +530,7 @@ onMounted(() => { if (desktop) void load() })
                         autocomplete="new-password"
                         spellcheck="false"
                         maxlength="4096"
+                        class="pr-10"
                         :placeholder="id ? '留空保留已保存的密钥' : '输入服务提供的 API Key'"
                         aria-describedby="api-key-help"
                       />
@@ -434,6 +538,7 @@ onMounted(() => { if (desktop) void load() })
                         type="button"
                         variant="ghost"
                         size="icon-sm"
+                        class="absolute top-0.5 right-0.5 text-muted-foreground"
                         :disabled="controlsDisabled"
                         :aria-label="showApiKey ? '隐藏输入的密钥' : '显示输入的密钥'"
                         :aria-pressed="showApiKey"
@@ -445,26 +550,36 @@ onMounted(() => { if (desktop) void load() })
                     </div>
                     <p
                       id="api-key-help"
-                      class="field-hint"
+                      class="mt-1.5 mb-0 font-sans text-xs leading-[18px] text-muted-foreground"
                     >
                       {{ id ? '已保存的密钥不会回显。更换服务地址时，请重新输入密钥。' : '本机免密服务可留空；密钥仅保存在本机系统凭据库。' }}
                     </p>
                   </div>
                 </div>
                 <Collapsible
-                  class="connection-help"
+                  class="mt-4"
                   :unmount-on-hide="false"
                 >
-                  <CollapsibleTrigger class="disclosure-trigger">
+                  <CollapsibleTrigger class="disclosure-trigger min-h-6 text-[11px]">
                     接口与密钥说明
                   </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <p>填写 API 根地址，系统会追加 <code>{{ form.modelKind === 'image' ? '/images/generations' : '/chat/completions' }}</code>；本机服务支持 HTTP。</p>
-                    <p>密钥存入 Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service，不随数据库备份。</p>
-                    <p v-if="form.modelKind === 'text'">
+                  <CollapsibleContent class="space-y-3 pt-3 text-[11px] leading-[1.8] text-muted-foreground">
+                    <p class="m-0">
+                      填写 API 根地址，系统会追加 <code class="break-words text-foreground">{{ form.modelKind === 'image' ? '/images/generations' : '/chat/completions' }}</code>；本机服务支持 HTTP。
+                    </p>
+                    <p class="m-0">
+                      密钥存入 Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service，不随数据库备份。
+                    </p>
+                    <p
+                      v-if="form.modelKind === 'text'"
+                      class="m-0"
+                    >
                       推理档位以服务说明为准；强度越高通常耗时、用量越多。不支持时请选择「服务默认」。
                     </p>
-                    <p v-else>
+                    <p
+                      v-else
+                      class="m-0"
+                    >
                       支持兼容 GPT Image、返回 base64 PNG、JPEG 或 WebP 的服务。生成图片可能产生服务费用；不配置图片模型也可使用本地模板。
                     </p>
                   </CollapsibleContent>
@@ -472,22 +587,28 @@ onMounted(() => { if (desktop) void load() })
               </section>
 
               <section
-                class="model-section preferences-section"
+                class="border-t border-border bg-terminal/30 p-6 max-[600px]:p-4"
                 aria-labelledby="preferences-title"
               >
-                <div class="model-section-heading">
-                  <h3 id="preferences-title">
+                <div class="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h3
+                    id="preferences-title"
+                    class="m-0 text-xs font-semibold"
+                  >
                     使用偏好
                   </h3>
                 </div>
                 <div
                   v-if="form.modelKind === 'text'"
-                  class="reasoning-row"
+                  class="grid grid-cols-1 gap-2 py-4"
                 >
                   <div>
-                    <label for="reasoning-effort">推理强度</label><p
+                    <label
+                      for="reasoning-effort"
+                      class="m-0 cursor-pointer font-sans text-xs font-medium"
+                    >推理强度</label><p
                       id="reasoning-effort-help"
-                      class="field-hint"
+                      class="mt-1.5 mb-0 font-sans text-xs leading-[18px] text-muted-foreground"
                     >
                       默认由服务决定，请按模型支持的档位选择。
                     </p>
@@ -499,7 +620,7 @@ onMounted(() => { if (desktop) void load() })
                   >
                     <SelectTrigger
                       id="reasoning-effort"
-                      class="model-control"
+                      class="w-full min-w-0"
                       aria-describedby="reasoning-effort-help"
                     >
                       <SelectValue />
@@ -518,12 +639,15 @@ onMounted(() => { if (desktop) void load() })
                     </SelectContent>
                   </Select>
                 </div>
-                <div class="reasoning-row">
+                <div class="grid grid-cols-1 gap-2 py-4">
                   <div>
-                    <label for="retry-count">失败自动重试</label>
+                    <label
+                      for="retry-count"
+                      class="m-0 cursor-pointer font-sans text-xs font-medium"
+                    >失败自动重试</label>
                     <p
                       id="retry-count-help"
-                      class="field-hint"
+                      class="mt-1.5 mb-0 font-sans text-xs leading-[18px] text-muted-foreground"
                     >
                       每次请求失败后额外尝试的次数，0 次为关闭。仅重试网络异常、超时、限流及服务端临时错误，间隔逐步增加，可能产生额外费用。
                     </p>
@@ -535,7 +659,7 @@ onMounted(() => { if (desktop) void load() })
                   >
                     <SelectTrigger
                       id="retry-count"
-                      class="model-control"
+                      class="w-full min-w-0"
                       aria-describedby="retry-count-help"
                     >
                       <SelectValue />
@@ -551,9 +675,12 @@ onMounted(() => { if (desktop) void load() })
                     </SelectContent>
                   </Select>
                 </div>
-                <div class="model-option-row">
+                <div class="mt-3 flex items-center justify-between gap-5 rounded-lg border border-border bg-input-surface/60 p-3">
                   <div>
-                    <label for="model-enabled">启用模型</label><p class="field-hint">
+                    <label
+                      for="model-enabled"
+                      class="m-0 cursor-pointer font-sans text-xs font-medium"
+                    >启用模型</label><p class="mt-1 mb-0 font-sans text-xs leading-[18px] text-muted-foreground">
                       {{ form.modelKind === 'image' ? '在封面工坊中可选择此模型' : '在内容创作中可选择此模型' }}
                     </p>
                   </div>
@@ -565,9 +692,12 @@ onMounted(() => { if (desktop) void load() })
                     @update:model-value="form.isEnabled = $event === true; if (!form.isEnabled) form.isDefault = false"
                   />
                 </div>
-                <div class="model-option-row">
+                <div class="mt-3 flex items-center justify-between gap-5 rounded-lg border border-border bg-input-surface/60 p-3">
                   <div>
-                    <label for="model-default">设为默认{{ form.modelKind === 'image' ? '图片' : '文本' }}模型</label><p class="field-hint">
+                    <label
+                      for="model-default"
+                      class="m-0 cursor-pointer font-sans text-xs font-medium"
+                    >设为默认{{ form.modelKind === 'image' ? '图片' : '文本' }}模型</label><p class="mt-1 mb-0 font-sans text-xs leading-[18px] text-muted-foreground">
                       {{ form.isEnabled ? '开始创作时优先选择此模型' : '启用模型后可设置为默认' }}
                     </p>
                   </div>
@@ -581,7 +711,7 @@ onMounted(() => { if (desktop) void load() })
                 </div>
                 <p
                   v-if="form.modelKind === 'image'"
-                  class="image-test-hint"
+                  class="mt-3 mb-0 flex items-start gap-2 rounded-lg bg-input-surface p-3 text-xs text-muted-foreground"
                 >
                   <AppIcon name="info" />保存后，前往封面工坊生成背景验证效果。
                 </p>
@@ -589,27 +719,34 @@ onMounted(() => { if (desktop) void load() })
             </fieldset>
           </div>
 
-          <div class="model-actions">
-            <div class="model-save-status">
+          <div class="flex flex-wrap items-center justify-between gap-4 border-t border-border bg-input-surface/60 px-6 py-4 max-[600px]:p-4">
+            <div class="min-w-0 flex-1 basis-[120px] max-[600px]:basis-full">
               <p
                 v-if="busy"
-                class="loading-state"
+                class="loading-state m-0 p-0 text-xs"
                 role="status"
               >
                 <AppIcon
                   name="refresh"
-                  class="spin"
+                  class="spin size-3.5"
                 />{{ operation }}
               </p>
               <p
                 v-else
-                :class="{ 'is-dirty': dirty }"
+                class="m-0 flex items-center gap-1.5 font-sans text-xs leading-[18px]"
+                :class="dirty ? 'text-warning' : 'text-muted-foreground'"
               >
-                <AppIcon :name="dirty ? 'pen' : id ? 'check' : 'info'" />{{ dirty ? '有修改尚未保存' : id ? '配置已保存' : '填写完成后保存配置' }}
+                <AppIcon
+                  :name="dirty ? 'pen' : id ? 'check' : 'info'"
+                  class="size-3.5"
+                />{{ dirty ? '有修改尚未保存' : id ? '配置已保存' : '填写完成后保存配置' }}
               </p>
-              <span v-if="!busy && form.modelKind === 'text' && (!id || dirty)">保存后即可测试连接</span>
+              <span
+                v-if="!busy && form.modelKind === 'text' && (!id || dirty)"
+                class="mt-1 ml-5 block text-[11px] text-muted-foreground"
+              >保存后即可测试连接</span>
             </div>
-            <div class="model-action-buttons">
+            <div class="flex flex-wrap items-center gap-2 max-[600px]:w-full max-[600px]:[&>button]:flex-1">
               <Button
                 v-if="dirty"
                 type="button"
@@ -637,23 +774,30 @@ onMounted(() => { if (desktop) void load() })
               </Button>
             </div>
           </div>
-        </form>
+        </Card>
 
-        <div
+        <Alert
           v-if="id"
-          class="model-danger-zone"
+          variant="destructive"
+          role=""
+          class="mt-4 flex flex-wrap items-center justify-between gap-4 border-destructive/25"
         >
-          <div><strong>删除此模型</strong><p>同时移除本机密钥，保留历史创作。</p></div>
+          <div>
+            <strong class="text-xs text-destructive">删除此模型</strong>
+            <p class="mt-0.5 mb-0 text-[11px] text-muted-foreground">
+              同时移除本机密钥，保留历史创作。
+            </p>
+          </div>
           <Button
             type="button"
             variant="ghost"
-            class="delete-model"
+            class="text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
             :disabled="controlsDisabled"
             @click="deleting = true"
           >
             删除模型
           </Button>
-        </div>
+        </Alert>
         <ConfirmAction
           v-if="deleting"
           :title="`删除模型「${form.name}」及密钥？`"
@@ -663,128 +807,13 @@ onMounted(() => { if (desktop) void load() })
         >
           <p>历史创作版本保留。使用此模型的运行任务需要先结束。</p>
         </ConfirmAction>
-        <p class="models-footer">
-          <AppIcon name="folder" /><a href="#/settings">数据备份与应用目录</a>
+        <p class="mt-4 mb-0 flex items-center justify-end gap-1.5 text-xs text-muted-foreground max-[600px]:justify-start">
+          <AppIcon name="folder" /><a
+            href="#/settings"
+            class="text-inherit no-underline hover:text-info"
+          >数据备份与应用目录</a>
         </p>
       </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-.models-page { --model-surface: var(--input-surface); --model-selected: color-mix(in srgb, var(--primary) 10%, transparent); --model-selected-border: var(--active-border); --model-image-surface: var(--cover-surface); --model-image-ink: var(--cover-accent); --model-warning: var(--warning); --model-destructive: var(--destructive); --model-control-border: var(--input-border); color: var(--foreground); }
-.models-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
-.models-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.models-heading h1 { margin: 0; font-size: 30px; font-weight: 900; line-height: 36px; letter-spacing: -.75px; }
-.models-heading p { margin: 4px 0 0; color: var(--muted-foreground); font-size: 14px; }
-.model-heading-status { border: 1px solid var(--active-border); border-radius: 999px; padding: 2px 10px; background: var(--accent); color: var(--primary); font: 400 10px/15px var(--font-mono); }
-.add-model-button { min-height: 40px; padding-inline: 20px; border-radius: 12px; background: var(--action-gradient); color: var(--primary-foreground); box-shadow: var(--primary-glow); }
-.model-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; gap: 24px; }
-.model-library, .model-editor { min-width: 0; border: 1px solid var(--border); box-shadow: var(--panel-shadow); border-radius: 8px; background: var(--panel-surface); }
-.model-library { position: sticky; top: var(--workspace-sticky-top); padding: 16px; }
-.library-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-.library-title h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; line-height: 16px; }
-.library-title h2 > span { padding: 2px 8px; border-radius: 999px; background: var(--secondary); color: var(--text-secondary); font: 400 10px/15px var(--font-mono); }
-.model-search { position: relative; }
-.model-search > .app-icon { position: absolute; z-index: 1; top: 10px; left: 12px; width: 14px; height: 14px; color: var(--muted-foreground); pointer-events: none; }
-.model-search :deep(input) { min-height: 34px; padding-left: 32px; padding-right: 32px; font: 400 12px/16px var(--font-mono); }
-.model-search > button { position: absolute; right: 2px; top: 1px; }
-.provider-list { max-height: min(540px, 54vh); overflow-y: auto; margin-top: 16px; padding: 2px; scrollbar-gutter: stable; }
-.provider-group + .provider-group { margin-top: 16px; }
-.provider-group h3 { display: flex; justify-content: space-between; margin: 0 0 8px; color: var(--muted-foreground); font: 400 11px/16px var(--font-mono); }
-.provider-group[aria-label='图片模型'] h3 { color: var(--model-image-ink); }
-.provider-group-items { display: grid; gap: 8px; }
-.provider-card { display: flex; width: 100%; min-height: 92px; height: auto; justify-content: flex-start; align-items: flex-start; gap: 12px; white-space: normal; padding: 12px; border: 1px solid var(--border); border-radius: 12px; text-align: left; background: color-mix(in srgb, var(--input-surface) 40%, transparent); box-shadow: none; }
-.provider-card:hover { background: var(--model-surface); border-color: var(--model-selected-border); }
-.provider-card[aria-pressed='true'] { border-color: var(--model-selected-border); background: var(--model-selected); box-shadow: var(--primary-glow); }
-.provider-icon, .editor-symbol { display: grid; place-items: center; flex-shrink: 0; background: var(--secondary); color: var(--muted-foreground); border: 1px solid var(--border); }
-.provider-card[aria-pressed='true'] .provider-icon, .editor-symbol { background: var(--accent); color: var(--primary); border-color: var(--active-border); }
-.provider-icon { width: 32px; height: 32px; border-radius: 8px; }
-.provider-icon.image, .editor-symbol.image { background: var(--model-image-surface); color: var(--model-image-ink); border-color: var(--cover-border); }
-.provider-description { display: grid; flex: 1; min-width: 0; gap: 4px; }
-.provider-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; line-height: 18px; }
-.provider-name strong { min-width: 0; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
-.provider-card[aria-pressed='true'] .provider-name strong { color: var(--heading); }
-.default-label { flex-shrink: 0; color: var(--info); font-size: 9px; line-height: 14px; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--info) 30%, transparent); border-radius: 4px; background: color-mix(in srgb, var(--info) 10%, transparent); }
-.provider-model-id { color: var(--muted-foreground); font: 400 10px/15px var(--font-mono); overflow-wrap: anywhere; }
-.provider-status { display: flex; align-items: center; gap: 5px; color: var(--primary); font: 400 10px/15px var(--font-mono); }
-.provider-status .status-dot { width: 5px; height: 5px; }
-.provider-status .status-dot.is-muted { background: var(--muted-foreground); }
-.provider-status.needs-attention { color: var(--model-warning); }
-.provider-chevron { width: 12px; height: 12px; margin-top: 4px; color: var(--info); }
-.library-defaults { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
-.library-defaults h3 { margin: 0 0 12px; color: var(--text-secondary); font-size: 12px; }
-.default-model-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 8px; font: 400 11px/16px var(--font-mono); }
-.default-model-row > span { display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; color: var(--muted-foreground); }
-.default-model-row .app-icon { width: 13px; height: 13px; }
-.default-model-row strong { min-width: 0; color: var(--info); text-align: right; font-weight: 500; overflow-wrap: anywhere; }
-.library-defaults > p { margin: 12px 0 0; color: var(--muted-foreground); font: 400 10px/15px var(--font-mono); }
-.model-security { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
-.model-security > .app-icon { margin-top: 2px; color: var(--primary); }
-.model-security strong { font-size: 11px; font-weight: 500; }
-.model-security p { margin: 3px 0 0; color: var(--muted-foreground); font: 400 10px/18px var(--font-mono); }
-.model-empty { display: grid; justify-items: center; gap: 9px; padding: 36px 12px; text-align: center; }
-.model-empty > .app-icon { width: 26px; height: 26px; color: var(--muted-foreground); }
-.model-empty strong { font-size: 13px; }
-.model-empty p, .library-placeholder { margin: 0; font-size: 12px; line-height: 1.8; color: var(--muted-foreground); }
-.library-placeholder { padding: 28px 10px; text-align: center; }
-.model-detail { min-width: 0; }
-.model-editor { display: flex; flex-direction: column; }
-.model-editor-heading { display: flex; align-items: center; gap: 12px; padding: 24px; border-bottom: 1px solid var(--border); }
-.editor-symbol { width: 40px; height: 40px; border-radius: 12px; }
-.editor-symbol .app-icon { width: 20px; height: 20px; }
-.model-editor-heading > div { min-width: 0; }
-.model-editor-heading h2 { margin: 0; font-size: 18px; line-height: 28px; font-weight: 700; overflow-wrap: anywhere; }
-.model-editor-heading p { margin: 2px 0 0; font: 400 11px/16px var(--font-mono); color: var(--muted-foreground); }
-.editor-kind { flex-shrink: 0; margin-left: auto; padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--info) 30%, transparent); border-radius: 6px; color: var(--info); background: color-mix(in srgb, var(--info) 10%, transparent); font: 400 10px/15px var(--font-mono); }
-.model-section { padding: 24px; }
-.model-section + .model-section { border-top: 1px solid var(--border); }
-.model-section-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px; margin-bottom: 16px; }
-.model-section-heading h3 { margin: 0; font-size: 12px; }
-.model-section-heading > span { color: var(--muted-foreground); font-size: 11px; }
-.model-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; }
-.model-field { min-width: 0; }
-.field-full { grid-column: 1 / -1; }
-.model-field label, .reasoning-row label, .model-option-row label { margin: 0 0 6px; font: 400 12px/16px var(--font-mono); }
-.model-control, .model-field :deep(input) { width: 100%; min-width: 0; min-height: 40px; font-size: 12px; }
-.required-mark { color: var(--info); }
-.field-technical { margin-left: 7px; color: var(--muted-foreground); font-size: 11px; }
-.field-hint { margin: 6px 0 0; color: var(--muted-foreground); font: 400 11px/18px var(--font-mono); }
-.field-label-row { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
-.credential-label { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-size: 10px; }
-.credential-label .app-icon { width: 12px; height: 12px; }
-.api-key-input { position: relative; }
-.api-key-input :deep(input) { padding-right: 42px; }
-.api-key-input > button { position: absolute; top: 5px; right: 5px; color: var(--muted-foreground); }
-.connection-help { margin-top: 16px; }
-.connection-help :deep(.disclosure-trigger) { min-height: 24px; font-size: 11px; }
-.connection-help p { margin: 12px 0 0; color: var(--muted-foreground); font-size: 11px; line-height: 1.8; }
-.connection-help code { color: var(--foreground); font-size: 11px; overflow-wrap: anywhere; }
-.preferences-section { background: color-mix(in srgb, var(--terminal) 30%, transparent); }
-.reasoning-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 16px; }
-.reasoning-row label, .model-option-row label { margin-bottom: 0; cursor: pointer; }
-.model-option-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px; margin-top: 12px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--input-surface) 60%, transparent); }
-.image-test-hint { display: flex; gap: 7px; align-items: flex-start; padding: 12px; margin: 0 0 14px; color: var(--muted-foreground); background: var(--model-surface); border-radius: 12px; font-size: 11px; }
-.model-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 20px 24px; border-top: 1px solid var(--border); border-radius: 0 0 16px 16px; background: color-mix(in srgb, var(--input-surface) 60%, transparent); }
-.model-save-status { min-width: 0; flex: 1 1 120px; }
-.model-save-status p { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--muted-foreground); font: 400 11px/18px var(--font-mono); }
-.model-save-status p.is-dirty { color: var(--model-warning); }
-.model-save-status .app-icon { width: 14px; height: 14px; }
-.model-save-status > span { display: block; margin: 4px 0 0 21px; font-size: 10px; color: var(--muted-foreground); }
-.model-action-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.model-action-buttons > button { min-height: 36px; border-radius: 12px; font-size: 12px; }
-.model-danger-zone { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; padding: 16px; border: 1px solid color-mix(in srgb, var(--destructive) 20%, transparent); border-radius: 12px; background: var(--error-surface); }
-.model-danger-zone strong { color: var(--model-destructive); font-size: 12px; }
-.model-danger-zone p { margin: 3px 0 0; color: var(--muted-foreground); font-size: 11px; }
-.delete-model { color: var(--model-destructive); font-size: 12px; }
-.delete-model:hover { color: var(--model-destructive); background: color-mix(in srgb, var(--destructive) 10%, transparent); }
-.models-footer { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin: 16px 2px 0; color: var(--muted-foreground); font-size: 11px; }
-.models-footer a { color: inherit; text-decoration: none; }
-.models-footer a:hover { color: var(--info); }
-.models-load-error { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; padding: 16px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); font-size: 13px; }
-.models-load-error p { margin: 3px 0 0; color: var(--muted-foreground); font-size: 12px; }
-@media (prefers-reduced-transparency: reduce) { .model-library, .model-editor { background: var(--card); } }
-@media (max-width: 1180px) { .model-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } .reasoning-row { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
-@media (max-width: 1023px) { .model-layout { grid-template-columns: minmax(0, 1fr); } .model-library { position: static; } .provider-list { max-height: 280px; } .provider-group-items { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .models-heading { flex-wrap: wrap; gap: 16px; } .provider-group-items, .model-fields, .reasoning-row { grid-template-columns: minmax(0, 1fr); } .model-editor-heading, .model-section, .model-actions { padding: 16px; } .model-editor-heading { flex-wrap: wrap; } .editor-kind { margin-left: 0; } .model-section-heading > span { display: none; } .model-action-buttons { width: 100%; } .model-action-buttons > button { flex: 1; } .model-save-status { flex-basis: 100%; } .model-danger-zone, .models-load-error { flex-wrap: wrap; } .models-footer { justify-content: flex-start; } }
-</style>

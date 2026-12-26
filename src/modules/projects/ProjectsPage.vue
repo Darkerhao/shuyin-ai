@@ -7,6 +7,7 @@ import { isDesktop, listProjects } from '../../services/projects'
 import type { Project } from '../../types/project'
 import { useOperation } from '../../composables/useOperation'
 import AppIcon from '../../components/AppIcon.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import { useWorkflow } from '../../composables/useWorkflow'
 import { resumeLabel, resumeRoute } from '../../services/workflow'
 import BookCard from '../../components/BookCard.vue'
@@ -233,16 +234,10 @@ onMounted(() => { if (desktop) void load() })
     </form>
   </div>
   <OperationFeedback :error="error ? `${error} · 点击刷新书架重试，已有内容保留。` : ''" />
-  <p
-    v-if="busy && !loaded"
-    class="loading-state"
-    role="status"
-  >
-    <AppIcon
-      name="refresh"
-      class="spin"
-    />正在读取你的书架…
-  </p>
+  <PageLoading
+    :open="busy && !loaded"
+    label="正在读取你的书架…"
+  />
   <template v-if="loaded">
     <p
       class="sr-only"
@@ -274,10 +269,10 @@ onMounted(() => { if (desktop) void load() })
       <RouterLink
         v-if="!search && filter === 'all'"
         key="add-project"
-        class="add-project-card flex min-h-72 flex-col items-center justify-center gap-4 rounded-xl border border-dashed bg-muted/20 p-8 text-center text-muted-foreground transition-colors hover:border-primary/40 hover:bg-accent/50 hover:text-primary"
+        class="add-project-card flex min-h-72 flex-col items-center justify-center gap-4 rounded-lg border border-dashed bg-muted/20 p-8 text-center text-muted-foreground transition-colors hover:border-primary/40 hover:bg-accent/50 hover:text-primary"
         to="/projects/new"
       >
-        <span class="flex size-12 items-center justify-center rounded-xl border bg-card"><AppIcon name="plus" /></span>
+        <span class="flex size-12 items-center justify-center rounded-lg border bg-card"><AppIcon name="plus" /></span>
         <div>
           <p class="m-0 text-sm font-medium text-foreground">
             开启下一本书
@@ -289,9 +284,9 @@ onMounted(() => { if (desktop) void load() })
     </TransitionGroup>
     <section
       v-else
-      class="flex flex-col items-center rounded-xl border border-dashed bg-card px-6 py-20 text-center"
+      class="flex flex-col items-center rounded-lg border border-dashed bg-card px-6 py-20 text-center"
     >
-      <span class="mb-5 flex size-14 items-center justify-center rounded-2xl bg-muted text-primary"><AppIcon :name="search || filter !== 'all' ? 'search' : 'book'" /></span>
+      <span class="mb-5 flex size-14 items-center justify-center rounded-lg bg-muted text-primary"><AppIcon :name="search || filter !== 'all' ? 'search' : 'book'" /></span>
       <h2 class="mb-2 text-lg font-semibold">
         {{ search || filter !== 'all' ? '没有匹配的项目' : '你的书架，等待第一本好书' }}
       </h2>
@@ -333,8 +328,8 @@ onMounted(() => { if (desktop) void load() })
   pointer-events: none;
 }
 .add-book-cta:is(:hover, :focus-visible) {
-  transform: translateY(-2px);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent), 0 8px 24px -6px color-mix(in srgb, var(--primary) 55%, transparent);
+  transform: translateY(-1px);
+  box-shadow: var(--panel-shadow);
 }
 .add-book-cta:is(:hover, :focus-visible)::before {
   transform: translateX(160%) skewX(-18deg);

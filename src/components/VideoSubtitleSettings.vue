@@ -215,7 +215,7 @@ function updateSubtitle(value: Partial<StaticVideoConfig['subtitle']>) {
 .static-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; }
 .static-controls > div { min-width: 180px; flex: 1; }
 .static-controls label { display: block; margin: 0 0 8px; }
-.static-preview { container-type: inline-size; position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; border-radius: 12px; }
+.static-preview { container-type: inline-size; position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; border-radius: 8px; }
 .static-preview img { width: 100%; height: 100%; }
 .static-preview :deep(canvas) { width: 100%; height: 100%; max-height: none; }
 .reading-layout { position: absolute; inset: 0; }

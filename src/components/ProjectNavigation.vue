@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink, useRouter } from 'vue-router'
-import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import AppIcon from './AppIcon.vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -97,7 +97,7 @@ const steps = [
       :data-stage="currentPath"
       aria-label="书籍创作流程"
     >
-      <TooltipRoot
+      <Tooltip
         v-for="(step, index) in steps"
         :key="step.path"
       >
@@ -129,15 +129,10 @@ const steps = [
             </span>
           </RouterLink>
         </TooltipTrigger>
-        <TooltipPortal>
-          <TooltipContent
-            class="app-tooltip"
-            :side-offset="8"
-          >
-            {{ state(step.path).status }} · {{ step.description }} · Ctrl / ⌘ {{ index + 1 }}
-          </TooltipContent>
-        </TooltipPortal>
-      </TooltipRoot>
+        <TooltipContent :side-offset="8">
+          {{ state(step.path).status }} · {{ step.description }} · Ctrl / ⌘ {{ index + 1 }}
+        </TooltipContent>
+      </Tooltip>
     </nav>
   </TooltipProvider>
 </template>

@@ -2,8 +2,10 @@
 import { chapterIdFromQuery, chapterOwner, chapterQuery } from '../../types/chapter'
 import { displayPath } from '@/lib/displayPath'
 import { isAssistedPublishSupported } from '@/lib/platform'
+import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
@@ -25,6 +27,7 @@ import { useEditorDraft } from '../../composables/useEditorDraft'
 import { readDraft } from '../../services/drafts'
 import ProjectAssets from '../projects/ProjectAssets.vue'
 import AppIcon from '../../components/AppIcon.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
 import OperationFeedback from '../../components/OperationFeedback.vue'
 import CoverThumbnail from '../../components/CoverThumbnail.vue'
@@ -399,33 +402,44 @@ onMounted(() => { if (desktop) void loadTask() })
 
 <template>
   <div
-    class="publishing-page"
+    class="publishing-page grid min-w-0 gap-5 pb-12 max-[560px]:pb-8"
     :class="{ 'is-published': published }"
   >
-    <div class="page-return-row publish-return">
+    <div class="page-return-row mb-0 flex-wrap">
       <RouterLink
         class="back-link"
         to="/projects"
       >
         <AppIcon name="back" />返回我的书籍
       </RouterLink>
-      <div class="publish-return-actions">
+      <div class="flex flex-wrap items-center gap-3 max-[560px]:w-full max-[560px]:justify-between">
         <RouterLink
           to="/publishing"
-          class="back-link"
+          class="back-link text-xs max-[560px]:text-[11px]"
         >
           {{ published ? '继续处理下一篇' : '发布任务列表' }}
         </RouterLink>
-        <Badge class="publish-stage-badge">
-          <AppIcon name="upload" />发布前的最后一步
+        <Badge
+          variant="success"
+          class="gap-1.5 rounded-full px-3 py-1 font-normal max-[560px]:text-[11px]"
+        >
+          <AppIcon
+            name="upload"
+            class="size-3.5"
+          />发布前的最后一步
         </Badge>
       </div>
     </div>
-    <header class="page-heading">
+    <header class="page-heading mb-0">
       <div>
-        <div class="publish-title-row">
-          <h1>作品交付台</h1>
-          <Badge class="publish-step-badge">
+        <div class="flex flex-wrap items-center gap-3">
+          <h1 class="max-[560px]:text-[26px] max-[560px]:leading-[1.4]">
+            作品交付台
+          </h1>
+          <Badge
+            variant="success"
+            class="px-2.5 py-0.5 font-medium"
+          >
             发布准备
           </Badge>
         </div>
@@ -438,31 +452,44 @@ onMounted(() => { if (desktop) void loadTask() })
       :id="id"
       :editing="dirty"
       :busy="busy"
+      class="mb-0"
     />
-    <p
+    <Alert
       v-if="!desktop"
-      class="notice"
+      variant="warning"
+      role=""
+      class="block"
     >
       请在桌面应用中准备发布。
-    </p>
+    </Alert>
     <OperationFeedback
       :error="error || autosave.error.value"
       :message="message"
       @dismiss="message = ''"
     />
+    <PageLoading
+      :open="!loaded && desktop && busy"
+      label="正在读取发布准备…"
+    />
     <Button
-      v-if="!loaded"
-      :disabled="busy || !desktop"
+      v-if="!loaded && !busy"
+      :disabled="!desktop"
       type="button"
       @click="load"
     >
-      {{ busy ? '读取中…' : '重新读取' }}
+      <AppIcon name="refresh" />重新读取
     </Button>
     <template v-if="loaded">
-      <section class="panel publish-task-panel">
-        <div class="result-heading">
-          <h2>本书发布任务</h2><Badge
-            class="publish-task-status"
+      <Card
+        as="section"
+        class="gap-0 p-6 max-[560px]:p-5"
+      >
+        <div class="result-heading mb-4">
+          <h2 class="m-0 font-sans text-base font-semibold text-heading">
+            本书发布任务
+          </h2><Badge
+            :variant="selected?.status === 'published' ? 'success' : selected?.status === 'ready' ? 'info' : 'warning'"
+            class="px-2.5 py-0.5 font-medium"
             :data-status="selected?.status ?? 'draft'"
           >
             {{ selected ? publishStatuses[selected.status] : '新任务' }}
@@ -470,7 +497,10 @@ onMounted(() => { if (desktop) void loadTask() })
         </div>
         <div class="form-grid mb-4">
           <div>
-            <label for="publish-platform">发布平台</label>
+            <label
+              for="publish-platform"
+              class="mb-1.5"
+            >发布平台</label>
             <Select
               :model-value="platform"
               :disabled="busy || recordOpen || !!selected"
@@ -501,6 +531,7 @@ onMounted(() => { if (desktop) void loadTask() })
         <label
           v-if="tasks.length"
           for="publish-task"
+          class="mb-1.5"
         >选择任务</label>
         <Select
           v-if="tasks.length"
@@ -527,7 +558,7 @@ onMounted(() => { if (desktop) void loadTask() })
             </SelectItem>
           </SelectContent>
         </Select>
-        <div class="actions">
+        <div class="actions mt-4 max-[560px]:[&>button]:flex-auto">
           <Button
             :disabled="busy || recordOpen"
             variant="outline"
@@ -544,13 +575,13 @@ onMounted(() => { if (desktop) void loadTask() })
             刷新素材与状态
           </Button>
         </div>
-      </section>
+      </Card>
       <Collapsible
         v-if="!published"
         v-show="assetsOpen"
         id="publish-assets"
         v-model:open="assetsOpen"
-        class="panel publish-assets-panel"
+        class="rounded-lg border border-border bg-card p-6 shadow-[var(--panel-shadow)] max-[560px]:p-5"
         :unmount-on-hide="false"
       >
         <CollapsibleTrigger class="disclosure-trigger">
@@ -567,12 +598,24 @@ onMounted(() => { if (desktop) void loadTask() })
         </CollapsibleContent>
       </Collapsible>
       <form @submit.prevent="save">
-        <div class="publish-form-grid">
-          <section class="panel publish-copy-panel">
-            <div class="delivery-section-heading">
-              <span class="delivery-section-icon"><AppIcon name="pen" /></span><div><h2>发布文字</h2><p>把这一期内容介绍给观众</p></div>
+        <div class="grid grid-cols-1 items-start gap-5 min-[1101px]:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+          <Card
+            as="section"
+            class="gap-0 p-6 shadow-none max-[560px]:p-5"
+          >
+            <div class="mb-6 flex items-center gap-3">
+              <span class="grid size-[38px] shrink-0 place-items-center rounded-lg border border-info/30 bg-info/7 text-info"><AppIcon name="pen" /></span><div>
+                <h2 class="m-0 font-sans text-base font-semibold text-heading">
+                  发布文字
+                </h2><p class="mt-1 mb-0 text-xs leading-[1.7] text-muted-foreground">
+                  把这一期内容介绍给观众
+                </p>
+              </div>
             </div>
-            <label for="publish-writing-version">文案来源版本</label>
+            <label
+              for="publish-writing-version"
+              class="mb-1.5"
+            >文案来源版本</label>
             <Select
               :model-value="draft.writingVersionId"
               :disabled="busy || published || recordOpen"
@@ -580,7 +623,7 @@ onMounted(() => { if (desktop) void loadTask() })
             >
               <SelectTrigger
                 id="publish-writing-version"
-                class="w-full min-w-0"
+                class="w-full min-w-0 text-info"
               >
                 <SelectValue placeholder="请选择历史文案，或手动填写" />
               </SelectTrigger>
@@ -597,38 +640,56 @@ onMounted(() => { if (desktop) void loadTask() })
                 </SelectItem>
               </SelectContent>
             </Select>
-            <p class="muted">
+            <p class="muted mt-2 mb-0 font-sans text-xs leading-[1.8]">
               选择后带入标题、内容和标签，仍可编辑；保存任务后固定文字快照与来源版本。
             </p>
-            <div class="publish-field-label">
-              <label for="publish-title">{{ isKuaishou ? '任务标题（选填，仅书引显示）' : '发布标题' }}</label>
-              <span id="publish-title-count">{{ titleCount }} / 30</span>
+            <div class="mt-4 mb-1.5 flex items-baseline justify-between gap-3">
+              <label
+                for="publish-title"
+                class="m-0 font-bold text-foreground"
+              >{{ isKuaishou ? '任务标题（选填，仅书引显示）' : '发布标题' }}</label>
+              <span
+                id="publish-title-count"
+                class="font-mono text-xs leading-[18px] text-muted-foreground"
+              >{{ titleCount }} / 30</span>
             </div>
             <Input
               id="publish-title"
               v-model="draft.title"
+              class="h-[42px] text-base font-semibold"
               :disabled="busy || published || recordOpen"
               maxlength="30"
               aria-describedby="publish-title-count"
               @input="draft.titleConfirmed = false"
             />
-            <div class="publish-field-label">
-              <label for="publish-description">{{ isKuaishou ? '作品描述' : '发布内容' }}</label>
-              <span id="publish-description-count">{{ descriptionCount }} / 1000</span>
+            <div class="mt-4 mb-1.5 flex items-baseline justify-between gap-3">
+              <label
+                for="publish-description"
+                class="m-0 font-bold text-foreground"
+              >{{ isKuaishou ? '作品描述' : '发布内容' }}</label>
+              <span
+                id="publish-description-count"
+                class="font-mono text-xs leading-[18px] text-muted-foreground"
+              >{{ descriptionCount }} / 1000</span>
             </div>
             <Textarea
               id="publish-description"
               v-model="draft.description"
+              class="block min-h-[320px] px-3.5 py-3 text-sm leading-[1.8]"
               :disabled="busy || published || recordOpen"
-              rows="6"
+              rows="10"
               maxlength="1000"
               aria-describedby="publish-description-count"
               @input="draft.titleConfirmed = false"
             />
-            <label for="publish-tags">发布标签（可编辑）</label>
+            <label
+              for="publish-tags"
+              class="mt-4 mb-1.5 font-bold text-foreground"
+            >发布标签（可编辑）</label>
             <Input
               id="publish-tags"
               v-model="draft.tags"
+              class="text-sm font-normal text-primary"
               :disabled="busy || published || recordOpen"
               maxlength="500"
               placeholder="#读书 #好书分享"
@@ -646,15 +707,15 @@ onMounted(() => { if (desktop) void loadTask() })
             </p>
             <p
               id="publish-tags-help"
-              class="muted"
+              class="muted mt-2 mb-0 font-sans text-xs leading-[1.8]"
             >
               从所选文案版本带入，多个 #标签 用空格分隔。{{ isKuaishou ? '话题会追加到作品描述，建议选 1–3 个并在快手核对。' : '辅助发布时自动追加到抖音内容末尾。' }}也可留空。
             </p>
             <div
-              class="publish-actions"
+              class="mt-6 border-t border-border pt-2"
               aria-label="复制发布文字"
             >
-              <div class="actions wrap">
+              <div class="actions wrap mt-4 max-[560px]:[&>button]:flex-auto">
                 <CopyButton
                   label="复制标题"
                   :copied="copiedField === 'title'"
@@ -675,7 +736,7 @@ onMounted(() => { if (desktop) void loadTask() })
                 />
                 <CopyButton
                   label="一键复制全部"
-                  class="publish-copy-all"
+                  class="border-transparent bg-primary font-semibold text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
                   :copied="copiedField === 'all'"
                   :disabled="(!isKuaishou && !draft.title) || !draft.description"
                   @click="copy('all')"
@@ -687,18 +748,33 @@ onMounted(() => { if (desktop) void loadTask() })
                 aria-live="polite"
               >{{ copiedField ? '已复制' : '' }}</span>
             </div>
-          </section>
-          <section class="panel publish-media-panel">
-            <div class="delivery-section-heading">
-              <span class="delivery-section-icon"><AppIcon name="video" /></span><div><h2>作品素材</h2><p>{{ isKuaishou ? '选择成片，封面可在快手截取' : '核对原声、最终成片与发布封面' }}</p></div>
+          </Card>
+          <Card
+            as="section"
+            class="gap-0 p-6 shadow-none max-[560px]:p-5"
+          >
+            <div class="mb-6 flex items-center gap-3">
+              <span class="grid size-[38px] shrink-0 place-items-center rounded-lg border border-[var(--active-border)] bg-accent text-primary"><AppIcon name="video" /></span><div>
+                <h2 class="m-0 font-sans text-base font-semibold text-heading">
+                  作品素材
+                </h2><p class="mt-1 mb-0 text-xs leading-[1.7] text-muted-foreground">
+                  {{ isKuaishou ? '选择成片，封面可在快手截取' : '核对原声、最终成片与发布封面' }}
+                </p>
+              </div>
             </div>
-            <div class="delivery-asset-heading">
-              <AppIcon name="headphones" /><span>制作原声{{ isKuaishou ? '（选填）' : '' }}</span><span
-                class="delivery-asset-status"
-                :class="{ 'is-ready': audio?.existsStatus === 'available' }"
+            <div class="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
+              <AppIcon
+                name="headphones"
+                class="text-primary"
+              /><span>制作原声{{ isKuaishou ? '（选填）' : '' }}</span><span
+                class="ml-auto text-xs font-normal"
+                :class="audio?.existsStatus === 'available' ? 'text-primary' : 'text-warning'"
               >{{ audio?.existsStatus === 'available' ? '文件可用' : audio ? '文件不可用' : isKuaishou ? '可省略' : '待选择' }}</span>
             </div>
-            <label for="publish-audio">音频成品</label>
+            <label
+              for="publish-audio"
+              class="mt-4 mb-1.5"
+            >音频成品</label>
             <Select
               v-model="draft.audioAssetId"
               :disabled="busy || published || recordOpen"
@@ -754,13 +830,19 @@ onMounted(() => { if (desktop) void loadTask() })
                 音频制作
               </RouterLink> 导入音频成品；音频仅用于制作记录，不会上传平台。
             </p>
-            <div class="delivery-asset-heading">
-              <AppIcon name="video" /><span>最终成片</span><span
-                class="delivery-asset-status"
-                :class="{ 'is-ready': videoReady }"
+            <div class="mt-6 flex flex-wrap items-center gap-2 border-t border-border pt-5 text-[13px] font-semibold">
+              <AppIcon
+                name="video"
+                class="text-primary"
+              /><span>最终成片</span><span
+                class="ml-auto text-xs font-normal"
+                :class="videoReady ? 'text-primary' : 'text-warning'"
               >{{ !video ? '待选择' : videoInfoError || video.existsStatus !== 'available' ? '文件不可用' : !videoInfo ? '读取中' : videoReady ? '已读取' : '需要更换' }}</span>
             </div>
-            <label for="publish-video">最终成片</label>
+            <label
+              for="publish-video"
+              class="mt-4 mb-1.5"
+            >最终成片</label>
             <Select
               v-model="draft.videoAssetId"
               :disabled="busy || published || recordOpen"
@@ -794,7 +876,7 @@ onMounted(() => { if (desktop) void loadTask() })
             </p>
             <p
               v-if="videoInfo"
-              class="delivery-video-meta"
+              class="mt-2.5 mb-0 flex flex-wrap gap-3 text-xs text-muted-foreground"
             >
               {{ videoInfo.width }} × {{ videoInfo.height }}<span>{{ Math.round(videoInfo.durationSeconds) }} 秒</span><span>{{ videoInfo.hasAudio ? '含音轨' : '缺少音轨' }}</span>
             </p>
@@ -835,17 +917,20 @@ onMounted(() => { if (desktop) void loadTask() })
             >
               关联或重新定位素材
             </Button>
-            <div class="delivery-asset-heading delivery-cover-heading">
-              <AppIcon name="image" /><span>封面展示台</span><span class="delivery-asset-status">{{ isKuaishou ? '可选图片或视频帧' : '已选 ' + coverIds.length + ' / 2' }}</span>
+            <div class="mt-6 flex flex-wrap items-center gap-2 border-t border-border pt-5 text-[13px] font-semibold">
+              <AppIcon
+                name="image"
+                class="text-[var(--cover-accent)]"
+              /><span>封面展示台</span><span class="ml-auto text-xs font-normal text-[var(--cover-accent)]">{{ isKuaishou ? '可选图片或视频帧' : '已选 ' + coverIds.length + ' / 2' }}</span>
             </div>
             <div
-              class="publish-cover-gallery"
+              class="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-[var(--cover-border)] bg-[color-mix(in_srgb,var(--cover-accent)_3%,var(--terminal))] px-3 pt-4 pb-3 max-[560px]:gap-2 max-[560px]:px-2 max-[560px]:py-3"
               aria-label="本次发布封面"
             >
               <div
                 v-for="(cover, index) in [selectedLandscape, selectedPortrait]"
                 :key="index === 0 ? 'landscape' : 'portrait'"
-                class="delivery-cover"
+                class="delivery-cover min-w-0"
               >
                 <CoverThumbnail
                   v-if="cover"
@@ -854,14 +939,19 @@ onMounted(() => { if (desktop) void loadTask() })
                 />
                 <div
                   v-else
-                  class="delivery-cover-empty"
+                  class="grid h-[188px] content-center justify-items-center gap-3 rounded-lg border border-dashed border-[var(--cover-border)] text-xs text-muted-foreground max-[560px]:h-[156px]"
                 >
-                  <AppIcon name="image" /><span>待选择{{ index === 0 ? '横版' : '竖版' }}封面</span>
+                  <AppIcon
+                    name="image"
+                    class="size-7 text-[var(--cover-accent)]"
+                  /><span>待选择{{ index === 0 ? '横版' : '竖版' }}封面</span>
                 </div>
-                <p>{{ index === 0 ? '横版 4:3' : '竖版 3:4' }}</p>
+                <p class="mt-2 mb-0 text-xs text-[var(--cover-accent)]">
+                  {{ index === 0 ? '横版 4:3' : '竖版 3:4' }}
+                </p>
               </div>
             </div>
-            <div class="form-grid publish-cover-selects">
+            <div class="form-grid publish-cover-selects mt-1 max-[560px]:grid-cols-1">
               <div>
                 <label for="publish-landscape">横版封面 · 4:3</label><Select
                   v-model="draft.landscapeCoverId"
@@ -921,12 +1011,16 @@ onMounted(() => { if (desktop) void loadTask() })
                 封面工坊
               </RouterLink> 一次导出横版和竖版两张封面。
             </p>
-          </section>
-          <section
-            class="panel publish-settings-panel"
+          </Card>
+          <Card
+            as="section"
+            class="gap-0 p-6 shadow-none min-[1101px]:col-span-2 max-[560px]:p-5"
             aria-labelledby="publish-settings-heading"
           >
-            <h2 id="publish-settings-heading">
+            <h2
+              id="publish-settings-heading"
+              class="m-0 mb-[18px] font-sans text-base font-semibold text-heading"
+            >
               {{ platformLabel }}发布设置
             </h2>
             <div class="form-grid">
@@ -1045,10 +1139,10 @@ onMounted(() => { if (desktop) void loadTask() })
                 </p>
               </div>
             </div>
-          </section>
+          </Card>
           <div
             v-if="!published"
-            class="publish-save"
+            class="flex flex-wrap items-center justify-between gap-3 min-[1101px]:col-span-2 max-[560px]:[&>button]:flex-auto"
           >
             <Button
               type="submit"
@@ -1073,24 +1167,31 @@ onMounted(() => { if (desktop) void loadTask() })
           </div>
         </div>
       </form>
-      <section
+      <Card
         id="publish-preflight"
-        class="panel publish-preflight"
+        as="section"
+        class="scroll-mt-[90px] gap-0 p-6 max-[560px]:p-5"
         aria-labelledby="publish-preflight-title"
       >
-        <div class="preflight-heading">
-          <h2 id="publish-preflight-title">
-            <AppIcon name="shield" />发布前自检
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+          <h2
+            id="publish-preflight-title"
+            class="m-0 flex items-center gap-2 font-sans text-base font-semibold text-heading"
+          >
+            <AppIcon
+              name="shield"
+              class="text-primary"
+            />发布前自检
           </h2>
           <span
-            class="preflight-status"
-            :class="{ 'check-pending': dirty || !savedChecksPassed }"
+            class="preflight-status inline-flex items-center gap-1.5 font-sans text-xs leading-[18px] font-medium"
+            :class="dirty || !savedChecksPassed ? 'text-warning' : 'text-primary'"
           >
             <AppIcon :name="!dirty && savedChecksPassed ? 'check' : 'info'" />
             {{ dirty ? '当前修改待保存' : savedChecksPassed ? '已保存检查全部通过' : canReview ? '素材已选齐，待确认' : '请补齐发布所需素材' }}
           </span>
         </div>
-        <dl class="preflight-summary">
+        <dl class="m-0 mt-5 grid grid-cols-1 gap-x-8 gap-y-3 font-sans text-[13px] leading-[1.8] min-[1101px]:grid-cols-2 [&_dd]:m-0 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-right [&_dd>button]:ml-auto [&_dd>button]:block [&_dd>span:first-child]:block [&_dt]:flex [&_dt]:shrink-0 [&_dt]:items-center [&_dt]:gap-2 [&_dt]:text-muted-foreground [&_button]:h-auto [&_button]:p-0 [&_button]:text-xs [&_button]:text-info [&>div]:flex [&>div]:min-w-0 [&>div]:items-baseline [&>div]:justify-between [&>div]:gap-4 [&>div]:border-b [&>div]:border-border/50 [&>div]:py-1 max-[560px]:[&>div]:gap-2.5">
           <div v-if="!isKuaishou">
             <dt><AppIcon name="pen" />发布标题</dt><dd>
               {{ titleCount }} / 30 字 · {{ draft.titleConfirmed ? '已核对' : automaticMaterialsChecked ? '自动流程已校验' : '待核对' }}<Button
@@ -1312,7 +1413,7 @@ onMounted(() => { if (desktop) void loadTask() })
           <DouyinVerification
             v-else
             ref="assistant"
-            class="publish-assistant"
+            class="publish-assistant mt-6 bg-input-surface p-5 shadow-none"
             :desktop="desktop"
             :supported="assistedSupported"
             :task="selected"
@@ -1338,23 +1439,29 @@ onMounted(() => { if (desktop) void loadTask() })
           v-if="selected"
           :key="`${selected.id}-${selected.status}`"
           :default-open="!savedChecksPassed"
-          class="preflight-details"
+          class="preflight-details mt-7"
         >
-          <CollapsibleTrigger class="disclosure-trigger">
+          <CollapsibleTrigger class="disclosure-trigger min-h-8">
             已保存任务检查 · {{ savedChecksPassed ? '已通过' : '有待处理项目' }}
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <ul class="publish-checklist">
+            <ul class="publish-checklist m-0 mt-3 grid list-none grid-cols-1 gap-x-5 gap-y-2 p-0 font-sans text-xs leading-[1.8] min-[561px]:grid-cols-2">
               <li
                 v-for="item in selected.checklist"
                 :key="item.key"
-                :class="{ 'check-pending': !item.passed }"
+                class="flex items-center gap-2 break-words py-2"
+                :class="{ 'text-warning': !item.passed }"
               >
-                <AppIcon :name="item.passed ? 'check' : 'info'" /><span>{{ item.label }}</span>
+                <AppIcon
+                  :name="item.passed ? 'check' : 'info'"
+                  class="size-4 shrink-0"
+                  :class="item.passed ? 'text-primary' : 'text-warning'"
+                /><span>{{ item.label }}</span>
                 <Button
                   v-if="!item.passed && !published"
                   variant="ghost"
                   size="sm"
+                  class="ml-auto shrink-0"
                   :disabled="busy || recordOpen"
                   @click="locateMissing(item.key)"
                 >
@@ -1421,16 +1528,22 @@ onMounted(() => { if (desktop) void loadTask() })
         <p class="muted">
           任务包保留视频原路径，上传和最终发布由你在平台完成。打开入口或生成任务包不会标记已发布。
         </p>
-      </section>
-      <section
-        class="panel publish-record-panel"
+      </Card>
+      <Card
+        as="section"
+        class="gap-0 border-l-2 border-l-primary p-6 max-[560px]:p-5"
         aria-labelledby="publish-record-heading"
       >
-        <div class="delivery-section-heading">
-          <span class="delivery-section-icon"><AppIcon name="check" /></span><div>
-            <h2 id="publish-record-heading">
+        <div class="mb-6 flex items-center gap-3">
+          <span class="grid size-[38px] shrink-0 place-items-center rounded-lg border border-[var(--active-border)] bg-accent text-primary"><AppIcon name="check" /></span><div>
+            <h2
+              id="publish-record-heading"
+              class="m-0 font-sans text-base font-semibold text-heading"
+            >
               实际发布记录
-            </h2><p>在官方页面发布成功后，再回来归档结果。</p>
+            </h2><p class="mt-1 mb-0 text-xs leading-[1.7] text-muted-foreground">
+              在官方页面发布成功后，再回来归档结果。
+            </p>
           </div>
         </div>
         <Button
@@ -1442,20 +1555,27 @@ onMounted(() => { if (desktop) void loadTask() })
         >
           记录发布成功
         </Button>
-        <div
+        <Alert
           v-if="selected?.record"
-          class="notice publish-success"
+          variant="success"
+          role=""
+          class="mt-6 block font-sans"
         >
-          <strong><AppIcon name="check" />已记录发布成功</strong><p>{{ new Date(selected.record.publishedAt).toLocaleString() }}</p><p
+          <strong class="flex items-center gap-2"><AppIcon name="check" />已记录发布成功</strong><p class="mt-1 mb-0 text-[11px]">
+            {{ new Date(selected.record.publishedAt).toLocaleString() }}
+          </p><p
             v-if="selected.record.postUrl"
-            class="file-path"
+            class="file-path mt-1 mb-0"
           >
             {{ selected.record.postUrl }}
-          </p><p v-if="selected.record.notes">
+          </p><p
+            v-if="selected.record.notes"
+            class="mt-1 mb-0 text-[11px]"
+          >
             {{ selected.record.notes }}
           </p>
-        </div>
-      </section>
+        </Alert>
+      </Card>
       <ConfirmAction
         v-if="recordOpen"
         class="publish-record-dialog"
@@ -1507,7 +1627,8 @@ onMounted(() => { if (desktop) void loadTask() })
               <Textarea
                 id="publish-notes"
                 v-model="record.notes"
-                rows="3"
+                class="min-h-28"
+                rows="4"
                 maxlength="2000"
                 placeholder="补充本次发布的说明，方便以后回顾"
               />
@@ -1567,7 +1688,7 @@ onMounted(() => { if (desktop) void loadTask() })
 </template>
 
 <style scoped>
-:global(.publish-record-dialog) { max-width: 600px; gap: 0; border-radius: 16px; background: var(--card); }
+:global(.publish-record-dialog) { max-width: 600px; gap: 0; border-radius: 8px; background: var(--card); }
 :global(.publish-record-dialog > h2) { margin: 0; font-size: 20px; line-height: 1.5; }
 :global(.publish-record-dialog > .actions) { justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
 .publish-record-description { margin: 8px 0 24px; color: var(--muted-foreground); font-size: 13px; line-height: 1.7; }
@@ -1575,136 +1696,18 @@ onMounted(() => { if (desktop) void loadTask() })
 .publish-record-field { display: grid; min-width: 0; gap: 8px; }
 .publish-record-field label { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--foreground); }
 .publish-record-field .optional { margin-left: auto; }
-.publish-record-next { padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--accent); }
+.publish-record-next { padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent); }
 .publish-record-help { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
-@media (max-width: 560px) {
-  :global(.publish-record-dialog) { padding: 20px; }
-  :global(.publish-record-dialog > .actions) { flex-direction: column; align-items: stretch; }
-}
-
-.publishing-page { display: grid; gap: 20px; min-width: 0; padding-bottom: 48px; }
-.publishing-page > .page-return-row, .publishing-page > .page-heading, .publishing-page > :deep(.project-navigation) { margin-bottom: 0; }
-.publishing-page .panel { margin: 0; padding: 24px; box-shadow: var(--panel-shadow); }
-.publishing-page h2 { color: var(--heading); font: 600 16px/1.5 var(--font-sans); }
-.publishing-page .actions { margin-top: 16px; }
-.publishing-page :deep(button), .publishing-page input, .publishing-page textarea { font-family: var(--font-sans); }
-.publishing-page :deep(button[data-slot='button']) { border-radius: 12px; }
-.publish-return { flex-wrap: wrap; }
-.publish-return-actions, .publish-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.publish-return-actions .back-link { font-size: 12px; }
-.publish-stage-badge, .publish-step-badge, .publish-task-status { border: 1px solid var(--active-border); background: var(--accent); color: var(--primary); font: 600 12px/16px var(--font-mono); }
-.publish-stage-badge { gap: 6px; padding: 4px 12px; border-radius: 999px; font-weight: 400; }
-.publish-stage-badge .app-icon { width: 14px; height: 14px; }
-.publish-step-badge { border-radius: 4px; padding: 2px 10px; }
-.publish-task-status { padding: 2px 10px; border-radius: 4px; }
-.publish-task-status[data-status='draft'] { color: var(--warning); background: var(--warning-surface); border-color: var(--cover-border); }
-.publish-task-status[data-status='ready'] { color: var(--info); background: color-mix(in srgb, var(--info) 10%, transparent); border-color: color-mix(in srgb, var(--info) 35%, transparent); }
-.publish-task-panel .result-heading { margin-bottom: 16px; }
-.publish-task-panel label { margin: 0 0 6px; }
-.publish-task-panel :deep([data-slot='select-trigger']) { height: 44px; }
-.publishing-page :deep([data-slot='select-trigger']), .publishing-page input, .publishing-page textarea { border-radius: 12px; background: var(--input-surface); border-color: var(--input-border); }
-.publishing-page :deep([data-slot='select-value']) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
-.publishing-page :deep([data-slot='select-trigger']:focus-visible), .publishing-page input:focus-visible, .publishing-page textarea:focus-visible { border-color: var(--info); }
-.publish-form-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.publish-form-grid .panel { box-shadow: none; }
-.publish-form-grid h2 { margin: 0 0 18px; }
-.delivery-section-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
-.delivery-section-heading h2 { margin: 0; }
-.delivery-section-heading p { margin: 4px 0 0; font-size: 12px; line-height: 1.7; color: var(--muted-foreground); }
-.delivery-section-icon { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border: 1px solid var(--active-border); border-radius: 12px; color: var(--primary); background: var(--accent); }
-.publish-copy-panel .delivery-section-icon { color: var(--info); border-color: color-mix(in srgb, var(--info) 30%, var(--border)); background: color-mix(in srgb, var(--info) 7%, transparent); }
-.delivery-asset-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 13px; font-weight: 600; }
-.delivery-section-heading + .delivery-asset-heading { border: 0; padding: 0; margin: 0; }
-.delivery-asset-heading > .app-icon { color: var(--primary); }
-.delivery-asset-status { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--warning); }
-.delivery-asset-status.is-ready { color: var(--primary); }
-.delivery-video-meta { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0 0; font-size: 12px; color: var(--muted-foreground); }
-.delivery-cover-heading > .app-icon, .delivery-cover-heading > span { color: var(--cover-accent); }
-.publish-cover-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; padding: 16px 12px 12px; border: 1px solid var(--cover-border); border-radius: 12px; background: color-mix(in srgb, var(--cover-accent) 3%, var(--terminal)); }
-.delivery-cover { min-width: 0; }
 .delivery-cover :deep(figure) { padding: 0; margin: 0; border: 0; background: transparent; }
 .delivery-cover :deep(.cover-thumbnail-open) { height: 188px; padding: 8px; background: transparent; }
 .delivery-cover :deep(.cover-thumbnail-open img) { width: auto; height: auto; max-height: 168px; max-width: 100%; }
 .delivery-cover :deep(figcaption) { margin-top: 12px; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
-.delivery-cover > p { margin: 8px 0 0; font-size: 12px; color: var(--cover-accent); }
-.delivery-cover-empty { display: grid; align-content: center; justify-items: center; gap: 12px; height: 188px; border: 1px dashed var(--cover-border); border-radius: 8px; font-size: 12px; color: var(--muted-foreground); }
-.delivery-cover-empty .app-icon { width: 28px; height: 28px; color: var(--cover-accent); }
-.publish-form-grid label { margin: 16px 0 6px; }
-.publish-form-grid h2 + label { margin-top: 0; }
-.publish-settings-panel { grid-column: 1 / -1; }
-.publish-settings-panel .form-grid > div { min-width: 0; }
-.publish-settings-panel .form-grid label:first-child { margin-top: 0; }
-.publish-form-grid .muted { margin: 8px 0 0; font: 400 12px/1.8 var(--font-sans); }
-.publish-form-grid input { padding: 12px 14px; font-size: 14px; font-weight: 400; }
-.publish-form-grid textarea { display: block; padding: 16px; min-height: 300px; font-size: 15px; line-height: 1.9; }
-#publish-title { height: 52px; font-size: 18px; font-weight: 600; }
-.publish-copy-panel :deep(#publish-writing-version) { color: var(--info); }
-.publish-field-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 16px 0 6px; }
-.publish-field-label label { margin: 0; color: var(--foreground); font-weight: 700; }
-.publish-field-label > span { color: var(--muted-foreground); font: 400 12px/18px var(--font-mono); }
-.publish-copy-panel label[for='publish-tags'] { color: var(--foreground); font-weight: 700; }
-#publish-tags { color: var(--primary); }
-.publish-media-panel > button { margin-top: 8px; }
-.publish-cover-selects { margin-top: 4px; }
-.publish-cover-selects > div { min-width: 0; }
+.is-published :deep(:disabled) { opacity: 1; }
 .publish-cover-selects :deep([data-slot='select-trigger']) { color: var(--cover-accent); }
-.publishing-page .file-path { padding: 8px 10px; margin: 8px 0 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--terminal) 80%, transparent); color: var(--muted-foreground); font: 400 12px/1.65 var(--font-sans); overflow-wrap: anywhere; }
-.publish-save { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
-.publish-save .muted { margin: 0; font: 400 12px/1.65 var(--font-sans); }
-.is-published .publish-form-grid :deep(:disabled) { opacity: 1; }
-.publish-actions { margin-top: 24px; padding-top: 8px; border-top: 1px solid var(--border); }
-.publish-actions :deep(.app-icon) { color: var(--info); }
-.publishing-page :deep(.publish-copy-all), .publishing-page .publish-primary-action { border-color: transparent; background: var(--action-gradient); color: var(--primary-foreground); font-weight: 800; box-shadow: var(--primary-glow); }
-.publish-actions :deep(.publish-copy-all .app-icon) { color: inherit; }
-.publishing-page :deep(.publish-copy-all:hover), .publishing-page .publish-primary-action:hover { filter: brightness(1.1); }
-.publish-preflight { scroll-margin-top: 90px; }
-.preflight-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.preflight-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
-.preflight-heading h2 .app-icon { color: var(--primary); }
-.preflight-status { display: inline-flex; align-items: center; gap: 6px; color: var(--primary); font: 400 12px/18px var(--font-mono); }
-.preflight-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 20px 0 0; gap: 12px 32px; font: 400 13px/1.8 var(--font-sans); }
-.preflight-summary > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; min-width: 0; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
-.preflight-summary dt { display: flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--muted-foreground); }
-.preflight-summary dt .app-icon { width: 15px; height: 15px; }
-.preflight-summary dd { min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; }
-.preflight-summary dd > span:first-child { display: block; }
-.preflight-summary :deep(button) { height: auto; padding: 0; color: var(--info); font-size: 12px; }
-.preflight-summary dd > button { display: block; margin-left: auto; }
-.preflight-ready { color: var(--primary); font-weight: 700; }
-#publish-confirmation-help { margin-top: 24px; }
-.publish-preflight .publish-assistant { margin-top: 24px; padding: 20px; background: var(--input-surface); box-shadow: none; }
-.publish-assistant :deep(.douyin-steps) { font-size: 12px; }
-.preflight-details { margin-top: 28px; }
-.preflight-details .disclosure-trigger { min-height: 32px; }
-.publish-checklist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; margin: 12px 0 0; padding: 0; list-style: none; font: 400 12px/2 var(--font-mono); }
-.publish-checklist li { display: flex; align-items: center; gap: 8px; padding: 8px 0; overflow-wrap: anywhere; }
-.publish-checklist li > .app-icon { flex-shrink: 0; width: 16px; height: 16px; color: var(--primary); }
-.publish-checklist li.check-pending > .app-icon { color: var(--warning); }
-.publish-checklist li > button { flex-shrink: 0; margin-left: auto; }
-.check-pending { color: var(--warning); }
-.publish-preflight > .muted { font: 400 12px/1.8 var(--font-sans); }
-.publish-record-panel { border-left: 2px solid var(--primary); }
-.publish-success { margin: 24px 0 0; font-family: var(--font-mono); }
-.publish-success strong { display: flex; align-items: center; gap: 8px; }
-.publish-success p { margin: 4px 0 0; font-size: 11px; }
-@media (max-width: 1100px) {
-  .publish-form-grid { grid-template-columns: minmax(0, 1fr); }
-  .preflight-summary { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 560px) {
-  .publishing-page { gap: 20px; padding-bottom: 32px; }
-  .publishing-page .panel { padding: 20px; }
-  .publish-return-actions { width: 100%; justify-content: space-between; }
-  .publish-return-actions .back-link, .publish-stage-badge { font-size: 11px; }
-  .publish-title-row h1 { font-size: 26px; line-height: 1.4; }
-  .publish-cover-selects, .publish-checklist { grid-template-columns: minmax(0, 1fr); }
-  .publish-cover-gallery { gap: 8px; padding: 12px 8px; }
-  .delivery-cover :deep(.cover-thumbnail-open), .delivery-cover-empty { height: 156px; }
+  :global(.publish-record-dialog) { padding: 20px; }
+  :global(.publish-record-dialog > .actions) { flex-direction: column; align-items: stretch; }
+  .delivery-cover :deep(.cover-thumbnail-open) { height: 156px; }
   .delivery-cover :deep(.cover-thumbnail-open img) { max-height: 136px; }
-  .preflight-summary > div { gap: 10px; }
-  .publishing-page .actions > :deep(button), .publish-save > button { flex: 1 1 auto; }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .publishing-page .panel { background: var(--card); backdrop-filter: none; }
 }
 </style>

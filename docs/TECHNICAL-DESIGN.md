@@ -1,5 +1,17 @@
 # 书引 AI 技术设计文档
 
+## 全站 shadcn-vue 组件与样式统一（2026-12-26）
+
+沿用既有 `shadcn-vue`（`reka-ui` 2.11 + `tailwindcss` v4 + `cva` + `cn`）体系统一全站视觉规范与基础组件：
+
+- **设计令牌与基础组件收敛**：在 `src/style.css` 收敛阴影/发光令牌，移除霓虹发光、残余 `backdrop-blur`、`SelectItem` 发光左条、`project-navigation` 视频阶段紫色发光覆盖与 `.app-tooltip`；统一圆角阶梯（面板/弹窗/下拉 `8px`、控件/按钮/激活块 `6px`、徽章/小标签 `4px` 或 `rounded-full`）；中文界面文案统一使用 `var(--font-sans)`，`var(--font-mono)` 仅保留给路径、模型 ID、URL、版本号、时间戳及数值统计。对齐现有 12 个基础组件（`Button`、`Input`、`Textarea`、`Select*`、`Tabs*`、`Badge` 新增 `success`/`warning`/`info` 变体、`AlertDialogContent`、`DateTimePicker`、`Slider`）至默认 `36px`（`h-9`）控件高度。
+- **补齐 `src/components/ui/` 基础组件**：新增 10 组封装组件——`card`、`dialog`、`dropdown-menu`、`popover`、`tooltip`、`table`、`alert`、`label`、`separator`、`switch`；均使用 `defineOptions({ name: 'Ui...' })`、`data-slot`、`cn()`、`reactiveOmit` 与 `useForwardPropsEmits`。
+- **消除裸用 `reka-ui` 与页面级覆盖**：`CoverThumbnail`、`AutomationPresets`、`VideoThemePicker` 迁移至 `ui/dialog`，`BookCard` 迁移至 `ui/dropdown-menu`（保留 `reference` 右键定位与焦点恢复），`SavedOptionInput` 迁移至 `ui/popover`（改用 `[data-saved-options]` 适配 Portal DOM 查找），`ProjectNavigation` 迁移至 `ui/tooltip`；`ModelDiagnostics` 迁移至 `ui/table` 与 `Badge`，`AboutPage` 迁移至 `ui/switch`，`VideoEnvironmentCheck` 与 `PublishQueuePage` 使用 `Badge` 语义变体；清理 `CoversPage`、`VideoPage`、`VideoJobProgress`、`PublishingPage` 等页面对 `[data-slot=...]` 的大圆角、高高度与橙黄/紫靛渐变覆盖，保留 3D 书封、封面画布、主题色板、音频播放器与视频影院框等媒体专用样式。
+- **第二轮手写 `<style scoped>` 清理**：扩展 `Card` 支持 `as`（基于 Reka `Primitive`，默认 `div`）、`Alert` 支持可选 `role`（默认 `alert`）；将设置模块（`ModelDiagnostics`、`SettingsPage`、`AboutPage`、`ModelsPage`）、发布模块（`PublishQueuePage`、`DouyinVerification`、`PublishingPage`）、共享与视频子组件（`SavedOptionInput`、`VideoMusicSettings`、`CopyButton`、`ProjectAssets`、`RunningTasks`、`VideoEnvironmentCheck`、`VideoImageEditor`、`VideoSceneRevision`、`VideoStaticSettings`、`VideoSceneEditor`、`VideoSubtitleEditor`、`VideoJobProgress`、`AutomationTasks`、`VideoThemePicker`）及核心工作台（`VideoPage`、`CoversPage`）的 `<style scoped>` 替换为 `Card` / `Alert` / `Badge` 与 Tailwind CSS v4 工具类。全站 115 个 `.vue` 文件的 `<style>` 总行数由 1,185 行（33 个文件）降至 **265 行**（17 个文件，减少 920 行），其中 98 个组件达到零 `<style>`；仅保留画布/波形/播放器/3D 书封/字幕预览/进度与折叠动画等媒体专用规则。
+- **书引 AI 内容区加载组件（`src/components/PageLoading.vue`）**：基于 `assets/app-icon.svg` 几何路径设计「翻页成帧」品牌动效（深松徽标 + 呼吸光晕环 + 书脊轴心翻动书页 + 右侧播放折页微脉冲 + 极细渐变流光进度轨 + 「书引 AI」与「让阅读，成为创作。」）；默认 `delay: 150`（150ms 防闪门槛，卸载与关闭时清理定时器）；采用文档流内容区容器（非全屏遮罩，保留侧边栏、顶栏、页头与五步导航常驻可点击），配合 `role="status"`、`aria-busy="true"`，兼容深浅主题、`prefers-reduced-transparency` 与 `prefers-reduced-motion`；接入全部 11 个路由页面的首次读取状态，同时保留所有错误重试按钮与局部操作态（如模型保存 `loading-state`）。
+
+本次改动无新依赖、无数据库迁移，不改变业务服务、IPC 命令、文件权限或最终人工发布边界。
+
 ## 典藏蓝金封面（2026-12-19）
 
 版式分区、焦点和字号共用 coverTemplates.json。工坊与自动导出共用 Canvas 渲染器，蓝金实际提示词预览与发送共用 Rust 拼词逻辑。提前生图后按实际输入对账，整图额外比较内嵌文字。详见[版式设计与实施验证](COVER-BLUE-GOLD-DESIGN.md)。

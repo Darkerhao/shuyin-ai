@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -37,10 +38,10 @@ function apply() {
 
 <template>
   <section
-    class="environment-check"
+    class="grid min-w-0 gap-3"
     aria-label="视频环境检查"
   >
-    <div class="actions environment-controls">
+    <div class="actions mt-0">
       <label
         for="environment-mode"
         class="m-0"
@@ -51,7 +52,7 @@ function apply() {
       >
         <SelectTrigger
           id="environment-mode"
-          class="environment-mode"
+          class="w-[min(100%,280px)]"
         >
           <SelectValue />
         </SelectTrigger>
@@ -99,28 +100,40 @@ function apply() {
     </p>
     <ul
       v-if="report"
-      class="environment-results"
+      class="environment-results m-0 grid list-none gap-3 p-0"
     >
       <li
         v-for="item in report.items"
         :key="item.id"
         :data-status="item.status"
+        class="grid min-w-0 gap-2 rounded-lg border p-4"
+        :class="item.status === 'error'
+          ? 'border-destructive/35 border-s-[3px] border-s-destructive bg-[var(--error-surface)]'
+          : item.status === 'ok'
+            ? 'border-border border-s-[3px] border-s-primary bg-input-surface'
+            : 'border-border bg-input-surface'"
       >
-        <div class="actions environment-item-heading">
-          <strong>{{ labels[item.id] }}</strong><span
-            class="environment-status"
+        <div class="actions mt-0 gap-2">
+          <strong>{{ labels[item.id] }}</strong><Badge
+            :variant="item.status === 'ok' ? 'success' : item.status === 'error' ? 'destructive' : 'secondary'"
+            class="environment-status rounded-full"
             :data-status="item.status"
-          ><AppIcon
-            v-if="item.status !== 'skipped'"
-            :name="item.status === 'ok' ? 'check' : 'info'"
-          />{{ { ok: '可用', error: '需处理', skipped: '不需要' }[item.status] }}</span><span
+          >
+            <AppIcon
+              v-if="item.status !== 'skipped'"
+              :name="item.status === 'ok' ? 'check' : 'info'"
+              class="size-3"
+            />{{ { ok: '可用', error: '需处理', skipped: '不需要' }[item.status] }}
+          </Badge><span
             v-if="item.version"
-            class="muted environment-version"
+            class="muted font-mono tabular-nums"
           >{{ item.version }}</span>
         </div>
-        <p>{{ item.detail }}</p><p
+        <p class="m-0 break-words">
+          {{ item.detail }}
+        </p><p
           v-if="item.path"
-          class="muted environment-path"
+          class="muted m-0 break-words font-mono text-xs"
         >
           {{ item.path }}
         </p>
@@ -167,21 +180,3 @@ function apply() {
     </ul>
   </section>
 </template>
-
-<style scoped>
-.environment-check { display: grid; gap: .75rem; min-width: 0; }
-.environment-controls { margin-top: 0; }
-.environment-mode { width: min(100%, 280px); }
-.environment-results { display: grid; gap: .75rem; padding: 0; margin: 0; list-style: none; }
-.environment-results li { display: grid; gap: .5rem; padding: 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--input-surface); min-width: 0; }
-.environment-results li[data-status='error'] { border-color: color-mix(in srgb, var(--destructive) 35%, var(--border)); border-inline-start: 3px solid var(--destructive); background: var(--error-surface); }
-.environment-results li[data-status='ok'] { border-inline-start: 3px solid var(--primary); }
-.environment-item-heading { margin-top: 0; gap: 8px; }
-.environment-status { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--secondary); color: var(--muted-foreground); font-size: 12px; font-weight: 600; line-height: 16px; }
-.environment-status .app-icon { width: 12px; height: 12px; }
-.environment-status[data-status='ok'] { border-color: color-mix(in srgb, var(--primary) 35%, transparent); background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
-.environment-status[data-status='error'] { border-color: color-mix(in srgb, var(--destructive) 40%, transparent); background: color-mix(in srgb, var(--destructive) 14%, transparent); color: var(--destructive); }
-.environment-version { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.environment-results p { margin: 0; overflow-wrap: anywhere; }
-.environment-path { font-family: var(--font-mono); font-size: 12px; }
-</style>

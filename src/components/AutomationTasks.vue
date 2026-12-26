@@ -99,54 +99,64 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
 <template>
   <details
     v-if="active.length || automationError || error"
-    class="automation-studio"
+    class="automation-studio mb-5 overflow-hidden rounded-lg border bg-card shadow-[var(--panel-shadow)] not-open:sticky not-open:top-[72px] not-open:z-[25]"
+    :class="expanded ? 'border-[color-mix(in_srgb,var(--primary)_32%,var(--border))]' : 'border-border'"
     aria-label="自动制作与发布"
     :open="expanded"
     @toggle="updateExpanded"
   >
-    <summary class="automation-studio-trigger">
-      <span class="automation-trigger-icon"><AppIcon name="bolt" /></span>
-      <span class="automation-trigger-title">自动制作 <span>{{ active.length }}</span></span>
+    <summary class="automation-studio-trigger flex min-h-[50px] cursor-pointer list-none items-center gap-2.5 px-3.5 py-2">
+      <span class="grid size-7 place-items-center rounded-md bg-accent text-primary"><AppIcon name="bolt" /></span>
+      <span class="text-[13px] font-semibold text-heading">自动制作 <span class="ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary px-[5px] text-[11px] text-[var(--text-secondary)]">{{ active.length }}</span></span>
       <span
-        class="automation-trigger-status"
+        class="automation-trigger-status ml-auto inline-flex items-center gap-[7px] text-xs"
+        :class="needsAttention ? 'text-warning' : working ? 'text-info' : 'text-muted-foreground'"
         :data-tone="needsAttention ? 'attention' : working ? 'working' : 'neutral'"
-      ><i aria-hidden="true" />{{ summaryStatus }}</span>
+      ><i
+        class="size-[7px] rounded-full bg-current"
+        aria-hidden="true"
+      />{{ summaryStatus }}</span>
       <AppIcon
         name="chevron"
-        class="automation-trigger-chevron"
+        class="automation-trigger-chevron size-3.5 rotate-90 text-muted-foreground transition-transform duration-150"
       />
     </summary>
     <p
       v-if="automationError || error"
       role="alert"
+      class="m-0 border-t border-border px-[18px] py-3.5 text-destructive"
     >
       {{ automationError || error }}
     </p>
     <article
       v-for="run in active"
       :key="run.id"
-      class="automation-run"
+      class="automation-run min-w-0 p-5 not-first:border-t not-first:border-border max-[560px]:p-4"
+      :style="{ '--task-tone': ['paused', 'waiting_user'].includes(run.status) ? 'var(--warning)' : run.status === 'awaiting_publish' ? 'var(--info)' : 'var(--primary)' }"
       :data-status="run.status"
     >
-      <div class="automation-heading">
-        <span class="automation-emblem"><AppIcon name="sparkle" /></span>
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="grid size-[38px] shrink-0 place-items-center rounded-lg border border-[color-mix(in_srgb,var(--task-tone)_25%,var(--border))] bg-[color-mix(in_srgb,var(--task-tone)_10%,var(--card))] text-[var(--task-tone)]"><AppIcon
+          name="sparkle"
+          class="size-5"
+        /></span>
         <RouterLink
           :to="{ path: `/projects/${run.projectId}`, query: chapterQuery(run.chapterId ?? null) }"
-          class="automation-title"
+          class="automation-title min-w-[130px] flex-1 break-words text-[15px] font-bold text-heading no-underline hover:text-[var(--task-tone)]"
         >
           {{ run.input.title }}{{ run.input.chapterSource ? ` · ${run.input.chapterSource.chapterTitle}` : '' }} · 自动制作
         </RouterLink>
         <span
           role="status"
-          class="automation-status"
+          class="flex items-center gap-2 text-xs text-[var(--task-tone)] max-[560px]:basis-full"
         ><span
-          class="automation-status-dot"
+          class="automation-status-dot size-1.5 shrink-0 rounded-full bg-current"
           aria-hidden="true"
         />{{ run.status === 'queued' ? `排队中 · 第 ${queuePosition(run)} 位` : run.status === 'awaiting_publish' ? '等待最终发布' : `${run.status === 'running' ? '' : run.status === 'paused' ? '已暂停 · ' : '需要处理 · '}${run.stage === 'storyboard' && run.input.selection.videoMode === 'static' ? '准备背景图文画面' : stages[run.stage] ?? run.stage}` }}</span>
       </div>
       <ol
         v-if="run.status !== 'queued' && phaseIndex(run) >= 0"
-        class="automation-phases"
+        class="m-0 my-4 mt-5 grid list-none grid-cols-2 gap-1.5 p-0 min-[561px]:grid-cols-3 min-[1101px]:grid-cols-6"
         aria-label="自动制作阶段"
       >
         <li
@@ -154,12 +164,28 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
           :key="phase.label"
           :data-state="phaseState(run, index)"
           :aria-current="index === phaseIndex(run) ? 'step' : undefined"
+          class="flex min-w-0 items-center gap-2 border-t-2 px-2 py-2.5 text-xs transition-colors"
+          :class="phaseState(run, index) === 'done'
+            ? 'border-[color-mix(in_srgb,var(--primary)_45%,var(--border))] text-muted-foreground'
+            : phaseState(run, index) === 'current'
+              ? 'rounded-b-lg border-[var(--task-tone)] bg-[color-mix(in_srgb,var(--task-tone)_6%,transparent)] text-foreground'
+              : 'border-border text-muted-foreground'"
         >
-          <span class="phase-marker"><AppIcon :name="phaseState(run, index) === 'done' ? 'check' : phase.icon" /></span>
-          <span>{{ index === 4 && run.input.selection.videoMode === 'static' ? '图文与成片' : phase.label }}<small>{{ phaseLabel(run, index) }}</small></span>
+          <span
+            class="grid size-7 shrink-0 place-items-center rounded-full"
+            :class="phaseState(run, index) === 'done'
+              ? 'bg-accent text-primary'
+              : phaseState(run, index) === 'current'
+                ? 'bg-input-surface text-[var(--task-tone)] shadow-[inset_0_0_0_1px_currentColor]'
+                : 'bg-input-surface'"
+          ><AppIcon
+            :name="phaseState(run, index) === 'done' ? 'check' : phase.icon"
+            class="size-3.5"
+          /></span>
+          <span>{{ index === 4 && run.input.selection.videoMode === 'static' ? '图文与成片' : phase.label }}<small class="mt-[3px] block text-[11px] text-muted-foreground">{{ phaseLabel(run, index) }}</small></span>
         </li>
       </ol>
-      <div class="automation-summary">
+      <div class="automation-summary mt-3.5 flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-[var(--text-secondary)] [&_p]:m-0">
         <p v-if="run.status !== 'queued' && run.coverImages?.length">
           封面图片：已生成 {{ imageCount(run) }} / 3{{ run.finalWritingVersionId ? '' : '，待内容校核' }}
           · 正式封面已导出 {{ coverCount(run) }} / 3
@@ -191,22 +217,30 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         </p>
       </div>
       <p
-        class="automation-note"
+        class="automation-note m-0 mt-2.5 flex items-start gap-2 break-words text-xs leading-[1.7]"
         role="status"
-        :class="{ 'needs-attention': run.status === 'waiting_user' || run.status === 'paused' }"
+        :class="run.status === 'waiting_user' || run.status === 'paused' ? 'text-warning' : 'text-muted-foreground'"
       >
-        <AppIcon :name="run.status === 'running' ? 'info' : 'pause'" />{{ run.error || (run.status === 'queued' ? '设置已保存，等待前面的流程完成或停止后自动开始。请保持应用运行。' : '保持应用运行，可切换页面。完成后请在抖音窗口检查并亲自发布、记录结果，队列才会继续。') }}
+        <AppIcon
+          :name="run.status === 'running' ? 'info' : 'pause'"
+          class="mt-[3px] size-[15px] shrink-0"
+        />{{ run.error || (run.status === 'queued' ? '设置已保存，等待前面的流程完成或停止后自动开始。请保持应用运行。' : '保持应用运行，可切换页面。完成后请在抖音窗口检查并亲自发布、记录结果，队列才会继续。') }}
       </p>
       <div
         v-if="run.contentCheckWarnings.length"
-        class="automation-note needs-attention"
+        class="automation-note m-0 mt-2.5 flex items-start gap-2 break-words text-xs leading-[1.7] text-warning"
         role="status"
         aria-label="音频内容提醒"
       >
-        <AppIcon name="info" />
+        <AppIcon
+          name="info"
+          class="mt-[3px] size-[15px] shrink-0"
+        />
         <div>
-          <p>{{ run.status === 'running' ? '音频内容有待确认，自动制作继续；发布前请试听确认。' : '音频内容有待确认，发布前请试听确认。' }}</p>
-          <ul>
+          <p class="m-0">
+            {{ run.status === 'running' ? '音频内容有待确认，自动制作继续；发布前请试听确认。' : '音频内容有待确认，发布前请试听确认。' }}
+          </p>
+          <ul class="m-0 mt-1 pl-[18px]">
             <li
               v-for="(warning, index) in run.contentCheckWarnings"
               :key="index"
@@ -219,20 +253,26 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
       <TransitionGroup
         name="task-output"
         tag="div"
-        class="automation-outputs"
+        class="grid grid-cols-1 gap-2 not-empty:mt-4 min-[561px]:grid-cols-[repeat(auto-fit,minmax(170px,1fr))]"
         aria-label="本次任务与成果"
       >
         <RouterLink
           v-for="output in outputs(run)"
           :key="output.key"
           :to="output.to"
-          class="automation-output"
+          class="automation-output flex min-w-0 items-center gap-[9px] rounded-lg border border-border bg-input-surface px-3 py-2.5 text-xs text-[var(--text-secondary)] no-underline transition-colors hover:border-info hover:bg-card"
         >
-          <AppIcon :name="output.icon" />
-          <span>{{ output.label }}</span><AppIcon name="chevron" />
+          <AppIcon
+            :name="output.icon"
+            class="size-4 shrink-0 text-info"
+          />
+          <span class="flex-1">{{ output.label }}</span><AppIcon
+            name="chevron"
+            class="size-3 shrink-0 text-muted-foreground"
+          />
         </RouterLink>
       </TransitionGroup>
-      <div class="automation-actions">
+      <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3.5">
         <Button
           v-if="run.status === 'running'"
           variant="outline"
@@ -276,62 +316,11 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
 </template>
 
 <style scoped>
-.automation-studio { margin-bottom: 20px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); box-shadow: var(--panel-shadow); overflow: hidden; }
-.automation-studio:not([open]) { position: sticky; top: 72px; z-index: 25; }
-.automation-studio[open] { border-color: color-mix(in srgb, var(--primary) 32%, var(--border)); }
-.automation-studio-trigger { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 8px 14px; list-style: none; cursor: pointer; }
 .automation-studio-trigger::-webkit-details-marker { display: none; }
-.automation-trigger-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: var(--accent); color: var(--primary); }
-.automation-trigger-title { color: var(--heading); font-size: 13px; font-weight: 650; }
-.automation-trigger-title > span { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: 4px; padding-inline: 5px; border-radius: 10px; background: var(--secondary); color: var(--text-secondary); font-size: 11px; }
-.automation-trigger-status { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: var(--muted-foreground); font-size: 12px; }
-.automation-trigger-status[data-tone='working'] { color: var(--info); }
-.automation-trigger-status[data-tone='attention'] { color: var(--warning); }
-.automation-trigger-status > i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.automation-trigger-status[data-tone='working'] > i { animation: task-breathe 2s ease-in-out infinite; }
-.automation-trigger-chevron { width: 14px; height: 14px; color: var(--muted-foreground); transform: rotate(90deg); transition: transform 150ms ease-out; }
 .automation-studio[open] .automation-trigger-chevron { transform: rotate(-90deg); }
-.automation-studio > [role='alert'] { margin: 0; padding: 14px 18px; border-top: 1px solid var(--border); color: var(--destructive); }
-.automation-run { --task-tone: var(--primary); min-width: 0; padding: 20px; }
-.automation-run + .automation-run { border-top: 1px solid var(--border); }
-.automation-run[data-status='paused'], .automation-run[data-status='waiting_user'] { --task-tone: var(--warning); }
-.automation-run[data-status='awaiting_publish'] { --task-tone: var(--info); }
-.automation-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.automation-emblem { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: color-mix(in srgb, var(--task-tone) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--task-tone) 25%, var(--border)); color: var(--task-tone); }
-.automation-emblem .app-icon { width: 20px; height: 20px; }
-.automation-title { flex: 1; min-width: 130px; font-size: 15px; font-weight: 700; color: var(--heading); text-decoration: none; overflow-wrap: anywhere; }
-.automation-title:hover { color: var(--task-tone); }
-.automation-status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--task-tone); }
-.automation-status-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
-.automation-run[data-status='running'] .automation-status-dot { animation: task-breathe 2s ease-in-out infinite; }
-.automation-phases { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 20px 0 16px; padding: 0; list-style: none; }
-.automation-phases li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 8px; border-top: 2px solid var(--border); color: var(--muted-foreground); font-size: 12px; transition: border-color 200ms, background-color 200ms; }
-.phase-marker { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--input-surface); }
-.phase-marker .app-icon { width: 14px; height: 14px; }
-.automation-phases small { display: block; margin-top: 3px; font-size: 11px; color: var(--muted-foreground); }
-.automation-phases [data-state='done'] { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
-.automation-phases [data-state='done'] .phase-marker { color: var(--primary); background: var(--accent); }
-.automation-phases [data-state='current'] { border-color: var(--task-tone); background: color-mix(in srgb, var(--task-tone) 6%, transparent); border-radius: 0 0 8px 8px; color: var(--foreground); }
-.automation-phases [data-state='current'] .phase-marker { color: var(--task-tone); box-shadow: inset 0 0 0 1px currentColor; }
-.automation-summary { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-top: 14px; color: var(--text-secondary); font-size: 12px; }
-.automation-summary p { margin: 0; }
-.automation-note { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; font-size: 12px; line-height: 1.7; color: var(--muted-foreground); overflow-wrap: anywhere; }
-.automation-note .app-icon { flex-shrink: 0; width: 15px; height: 15px; margin-top: 3px; }
-.automation-note.needs-attention { color: var(--warning); }
-.automation-note p { margin: 0; }
-.automation-note ul { margin: 4px 0 0; padding-left: 18px; }
-.automation-outputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
-.automation-outputs:not(:empty) { margin-top: 16px; }
-.automation-output { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--input-surface); color: var(--text-secondary); font-size: 12px; text-decoration: none; transition: border-color 180ms, background-color 180ms; }
-.automation-output span { flex: 1; }
-.automation-output .app-icon { width: 16px; height: 16px; flex-shrink: 0; color: var(--info); }
-.automation-output .app-icon:last-child { width: 12px; color: var(--muted-foreground); }
-.automation-output:hover { border-color: var(--info); background: var(--card); }
-.automation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.automation-trigger-status[data-tone='working'] > i, .automation-run[data-status='running'] .automation-status-dot { animation: task-breathe 2s ease-in-out infinite; }
 .task-output-enter-active { transition: opacity 200ms, transform 200ms; }
 .task-output-enter-from { opacity: 0; transform: translateY(6px); }
 @keyframes task-breathe { 50% { opacity: .45; } }
-@media (max-width: 1100px) { .automation-phases { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .automation-run { padding: 16px; } .automation-phases { grid-template-columns: repeat(2, minmax(0, 1fr)); } .automation-status { flex-basis: 100%; } .automation-outputs { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .automation-status-dot { animation: none !important; } .task-output-enter-active { transition: none; } .task-output-enter-from { transform: none; opacity: 1; } }
 </style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { displayPath } from '@/lib/displayPath'
 import OperationFeedback from '../../components/OperationFeedback.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -94,84 +95,90 @@ onMounted(() => { if (desktop) void load() })
     当前为浏览器预览。请使用桌面应用验证 SQLite 和原生文件选择。
   </p>
 
-  <section
-    class="panel"
-    aria-labelledby="database-heading"
-    :aria-busy="databaseBusy"
-  >
-    <h2 id="database-heading">
-      01 · SQLite 持久化
-    </h2>
-    <p class="muted">
-      保存一段文字，关闭并重新打开应用后检查是否仍然存在。
-    </p>
-    <form @submit.prevent="save">
-      <label for="probe-note">验证文字</label>
-      <Textarea
-        id="probe-note"
-        v-model="note"
-        rows="3"
-        maxlength="2000"
-        :disabled="!desktop || databaseBusy"
-        placeholder="例如：书引 AI，重启后见。"
-      />
-      <div class="actions">
-        <Button
-          type="submit"
+  <PageLoading
+    :open="databaseBusy && !snapshot"
+    label="正在读取验证状态…"
+  />
+  <template v-if="!(databaseBusy && !snapshot)">
+    <section
+      class="panel"
+      aria-labelledby="database-heading"
+      :aria-busy="databaseBusy"
+    >
+      <h2 id="database-heading">
+        01 · SQLite 持久化
+      </h2>
+      <p class="muted">
+        保存一段文字，关闭并重新打开应用后检查是否仍然存在。
+      </p>
+      <form @submit.prevent="save">
+        <label for="probe-note">验证文字</label>
+        <Textarea
+          id="probe-note"
+          v-model="note"
+          rows="3"
+          maxlength="2000"
           :disabled="!desktop || databaseBusy"
-        >
-          {{ databaseBusy ? '处理中…' : '写入并回读' }}
-        </Button>
-        <Button
-          type="button"
-          :disabled="!desktop || databaseBusy"
-          variant="outline"
-          @click="load"
-        >
-          重新读取
-        </Button>
-      </div>
-    </form>
-    <OperationFeedback :error="databaseError" />
-    <OperationFeedback :message="databaseStatus" />
-    <dl v-if="snapshot">
-      <dt>数据库文件</dt><dd>{{ displayPath(snapshot.databasePath) }}</dd>
-      <dt>已保存内容</dt><dd>{{ snapshot.record?.note ?? '尚未保存' }}</dd>
-      <dt>写入时间（UTC）</dt><dd>{{ snapshot.record?.updatedAt ?? '—' }}</dd>
-    </dl>
-  </section>
+          placeholder="例如：书引 AI，重启后见。"
+        />
+        <div class="actions">
+          <Button
+            type="submit"
+            :disabled="!desktop || databaseBusy"
+          >
+            {{ databaseBusy ? '处理中…' : '写入并回读' }}
+          </Button>
+          <Button
+            type="button"
+            :disabled="!desktop || databaseBusy"
+            variant="outline"
+            @click="load"
+          >
+            重新读取
+          </Button>
+        </div>
+      </form>
+      <OperationFeedback :error="databaseError" />
+      <OperationFeedback :message="databaseStatus" />
+      <dl v-if="snapshot">
+        <dt>数据库文件</dt><dd>{{ displayPath(snapshot.databasePath) }}</dd>
+        <dt>已保存内容</dt><dd>{{ snapshot.record?.note ?? '尚未保存' }}</dd>
+        <dt>写入时间（UTC）</dt><dd>{{ snapshot.record?.updatedAt ?? '—' }}</dd>
+      </dl>
+    </section>
 
-  <section
-    class="panel"
-    aria-labelledby="file-heading"
-    :aria-busy="selecting"
-  >
-    <h2 id="file-heading">
-      02 · 本地视频选择
-    </h2>
-    <p class="muted">
-      通过 Windows 原生对话框选择视频，仅显示路径，不复制、修改或删除文件。
-    </p>
-    <Button
-      type="button"
-      :disabled="!desktop || selecting"
-      @click="chooseVideo"
+    <section
+      class="panel"
+      aria-labelledby="file-heading"
+      :aria-busy="selecting"
     >
-      {{ selecting ? '选择中…' : '选择本地视频' }}
-    </Button>
-    <p
-      v-if="selectedVideo"
-      class="file-path"
-    >
-      {{ displayPath(selectedVideo) }}
-    </p>
-    <p
-      v-else
-      class="muted"
-    >
-      尚未选择视频
-    </p>
-    <OperationFeedback :error="fileError" />
-    <OperationFeedback :message="fileStatus" />
-  </section>
+      <h2 id="file-heading">
+        02 · 本地视频选择
+      </h2>
+      <p class="muted">
+        通过 Windows 原生对话框选择视频，仅显示路径，不复制、修改或删除文件。
+      </p>
+      <Button
+        type="button"
+        :disabled="!desktop || selecting"
+        @click="chooseVideo"
+      >
+        {{ selecting ? '选择中…' : '选择本地视频' }}
+      </Button>
+      <p
+        v-if="selectedVideo"
+        class="file-path"
+      >
+        {{ displayPath(selectedVideo) }}
+      </p>
+      <p
+        v-else
+        class="muted"
+      >
+        尚未选择视频
+      </p>
+      <OperationFeedback :error="fileError" />
+      <OperationFeedback :message="fileStatus" />
+    </section>
+  </template>
 </template>

@@ -23,6 +23,7 @@ import { useQueryState } from '../../composables/useQueryState'
 import { useEditorDraft } from '../../composables/useEditorDraft'
 import { readDraft } from '../../services/drafts'
 import AppIcon from '../../components/AppIcon.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import AudioPlayer from '../../components/AudioPlayer.vue'
 import NarrationPanel from './NarrationPanel.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
@@ -522,16 +523,17 @@ onMounted(async () => {
     自动制作：{{ stages[automaticRun.stage] || '准备中' }}。
     已保存的方案会直接用于音频；当前手工草稿保留，查看本次方案可使用全局任务入口。
   </p>
+  <PageLoading
+    :open="!ready && desktop && busy"
+    label="正在读取内容创作…"
+  />
   <Button
-    v-if="!ready"
-    :disabled="!desktop || busy"
+    v-if="!ready && !busy"
+    :disabled="!desktop"
     type="button"
     @click="load"
   >
-    <AppIcon
-      name="refresh"
-      :class="{ spin: busy }"
-    />{{ busy ? '读取中…' : '重新读取' }}
+    <AppIcon name="refresh" />重新读取
   </Button>
   <template v-if="ready">
     <section class="panel generation-panel">
@@ -670,9 +672,10 @@ onMounted(async () => {
         <Textarea
           id="revision-instruction"
           v-model="revisionInstruction"
+          class="min-h-28"
           :disabled="busy || !!preview"
           :maxlength="2000"
-          :rows="3"
+          :rows="4"
           placeholder="例如：标题更有悬念但不剧透；发布内容再简短一些。"
         />
       </div>
@@ -720,7 +723,8 @@ onMounted(async () => {
               <Textarea
                 :id="`revision-before-${field.key}`"
                 :model-value="preview.before[field.key]"
-                :rows="Math.min(field.rows, 8)"
+                :class="field.rows > 2 ? 'min-h-36' : ''"
+                :rows="field.rows <= 2 ? 3 : Math.min(field.rows, 10)"
                 readonly
               />
             </div>
@@ -729,7 +733,8 @@ onMounted(async () => {
               <Textarea
                 :id="`revision-after-${field.key}`"
                 :model-value="preview.content[field.key]"
-                :rows="Math.min(field.rows, 8)"
+                :class="field.rows > 2 ? 'min-h-36' : ''"
+                :rows="field.rows <= 2 ? 3 : Math.min(field.rows, 10)"
                 readonly
               />
             </div>
@@ -917,9 +922,19 @@ onMounted(async () => {
                   <Textarea
                     :id="`result-${field.key}`"
                     v-model="draft[field.key]"
-                    :class="['editor-input text-sm leading-[1.8]', field.rows === 2 ? 'block min-h-0 resize-none' : '', field.key === 'title' ? 'h-16 py-4 pr-24 text-xl leading-[30px] font-semibold text-foreground' : field.rows === 2 ? 'h-[42px] py-2.5 leading-5 font-medium' : '', field.key === 'coverTitle' || field.key === 'coverSubtitle' ? 'pr-20' : '', field.key === 'description' ? 'min-h-60 text-[15px] leading-[1.9]' : '', tab.value === 'publishing' ? 'bg-transparent' : '', field.key === 'tags' ? 'font-mono font-normal text-info' : '', field.key === 'audioPrompt' ? 'block h-56 bg-terminal p-4 leading-relaxed' : field.key.startsWith('coverPrompt') ? 'p-3.5' : '']"
-                    :rows="field.rows === 2 ? 1 : field.key === 'description' ? 5 : field.key.startsWith('coverPrompt') ? 3 : field.rows"
-                    :wrap="field.rows === 2 ? 'off' : undefined"
+                    :class="[
+                      'editor-input text-sm leading-[1.8]',
+                      field.key === 'title' ? 'block h-16 min-h-0 resize-none py-4 pr-24 text-xl font-semibold leading-[30px] text-foreground' : '',
+                      field.key === 'coverTitle' || field.key === 'coverSubtitle' ? 'min-h-[72px] py-2.5 pr-20 font-medium leading-6' : '',
+                      field.key === 'tags' ? 'min-h-[72px] py-2.5 font-mono font-normal leading-6 text-info' : '',
+                      field.key === 'description' ? 'min-h-72 text-[15px] leading-[1.9]' : '',
+                      field.key === 'narrationScript' ? 'min-h-[420px]' : '',
+                      field.key === 'audioPrompt' ? 'block min-h-80 bg-terminal p-4 leading-relaxed' : '',
+                      field.key.startsWith('coverPrompt') ? 'min-h-48 p-3.5' : '',
+                      tab.value === 'publishing' ? 'bg-transparent' : '',
+                    ]"
+                    :rows="field.key === 'title' ? 1 : field.key === 'coverTitle' || field.key === 'coverSubtitle' || field.key === 'tags' ? 2 : field.key === 'description' ? 10 : field.key === 'audioPrompt' ? 14 : field.key.startsWith('coverPrompt') ? 7 : field.rows"
+                    :wrap="field.key === 'title' ? 'off' : undefined"
                     :maxlength="field.limit"
                     :disabled="(busy && !taskId) || revisionLocked"
                     :aria-describedby="field.help ? `result-help-${field.key}` : undefined"
@@ -1524,16 +1539,18 @@ onMounted(async () => {
                 <label :for="`history-current-${field.key}`">当前稿 · {{ field.label }}</label><Textarea
                   :id="`history-current-${field.key}`"
                   :model-value="draft[field.key]"
+                  :class="field.rows > 2 ? 'min-h-36' : ''"
                   readonly
-                  :rows="Math.min(field.rows, 5)"
+                  :rows="field.rows <= 2 ? 3 : Math.min(field.rows, 8)"
                 />
               </div>
               <div class="comparison-candidate">
                 <label :for="`history-candidate-${field.key}`">v{{ historyVersion.versionNo }} · {{ field.label }}</label><Textarea
                   :id="`history-candidate-${field.key}`"
                   :model-value="historyVersion.content[field.key]"
+                  :class="field.rows > 2 ? 'min-h-36' : ''"
                   readonly
-                  :rows="Math.min(field.rows, 5)"
+                  :rows="field.rows <= 2 ? 3 : Math.min(field.rows, 8)"
                 /><Button
                   variant="ghost"
                   size="sm"

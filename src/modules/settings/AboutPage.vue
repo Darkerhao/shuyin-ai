@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
+import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
+import { Switch } from '@/components/ui/switch'
 import appLogo from '../../../assets/app-icon.svg'
 import AppIcon from '../../components/AppIcon.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import ConfirmAction from '../../components/ConfirmAction.vue'
 import { useAppUpdates } from '../../composables/useAppUpdates'
 import { currentReleaseNotes, isDesktop } from '../../services/updates'
@@ -37,311 +42,274 @@ async function confirmAndInstall() { confirmInstall.value = false; await install
 </script>
 
 <template>
-  <div class="about-page">
-    <header class="about-heading">
-      <p class="about-eyebrow">
-        <span aria-hidden="true" />应用与版本
+  <div class="mx-auto max-w-[960px] pb-12">
+    <header class="mb-6">
+      <p class="m-0 mb-1 flex items-center gap-2 font-sans text-xs font-medium tracking-[.04em] text-info">
+        <span
+          class="size-1.5 rounded-full bg-current"
+          aria-hidden="true"
+        />应用与版本
       </p>
       <h1>关于书引 AI</h1>
-      <p class="about-description">
+      <p class="mt-1 mb-0 text-sm leading-5 text-muted-foreground">
         让阅读，成为创作。为每一本书准备值得分享的深度多模态内容。
       </p>
     </header>
-    <p
+    <Alert
       v-if="!desktop"
-      class="notice"
+      variant="warning"
+      role=""
+      class="mb-5 block"
     >
       请在桌面应用中查看版本并更新。
-    </p>
-    <section
-      class="panel about-identity"
-      aria-labelledby="about-app-title"
-    >
-      <div class="about-identity-row">
-        <div class="about-brand">
-          <img
-            :src="appLogo"
-            class="about-symbol"
-            width="64"
-            height="64"
-            alt=""
-          >
-          <div class="about-brand-copy">
-            <div class="about-brand-title">
-              <h2 id="about-app-title">
-                书引 AI
-              </h2>
-              <span class="about-edition">DESKTOP</span>
+    </Alert>
+    <PageLoading
+      :open="desktop && !initialized && !settingsError"
+      label="正在读取应用与更新状态…"
+    />
+    <template v-if="!(desktop && !initialized && !settingsError)">
+      <Card
+        as="section"
+        class="mb-5 gap-0 p-6 max-[639px]:p-5"
+        aria-labelledby="about-app-title"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-6 pt-2 max-[639px]:flex-col max-[639px]:items-stretch">
+          <div class="flex min-w-0 items-center gap-4">
+            <img
+              :src="appLogo"
+              class="block size-14 shrink-0"
+              width="64"
+              height="64"
+              alt=""
+            >
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <h2
+                  id="about-app-title"
+                  class="m-0 text-[22px] leading-[30px] font-extrabold text-heading"
+                >
+                  书引 AI
+                </h2>
+                <Badge
+                  variant="success"
+                  class="rounded-full text-[11px] font-semibold"
+                >
+                  DESKTOP
+                </Badge>
+              </div>
+              <p class="mt-1 mb-0 flex flex-wrap items-center gap-2 font-sans text-xs text-muted-foreground">
+                <span>当前版本:</span>
+                <span class="break-words rounded border border-input bg-input-surface px-2 py-0.5 font-mono font-semibold text-info">{{ version ? `v${version}` : '—' }}</span>
+                <span
+                  class="text-muted-foreground max-[639px]:hidden"
+                  aria-hidden="true"
+                >·</span>
+                <span class="text-[11px] max-[639px]:basis-full">桌面创作工作台</span>
+              </p>
             </div>
-            <p class="about-version">
-              <span>当前版本:</span>
-              <span class="about-version-number">{{ version ? `v${version}` : '—' }}</span>
-              <span
-                class="about-version-divider"
-                aria-hidden="true"
-              >·</span>
-              <span class="about-version-caption">桌面创作工作台</span>
-            </p>
           </div>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          class="about-check"
-          :disabled="!desktop || busy || status === 'ready' || status === 'restart'"
-          :aria-busy="status === 'checking'"
-          @click="checkForUpdates(false)"
-        >
-          <AppIcon
-            name="refresh"
-            :class="{ 'about-checking': status === 'checking' }"
-          />{{ status === 'checking' ? '检查中…' : '检查更新' }}
-        </Button>
-      </div>
-      <div class="about-preference">
-        <Button
-          id="automatic-updates"
-          type="button"
-          variant="ghost"
-          role="switch"
-          class="about-switch"
-          :aria-checked="automatic"
-          aria-labelledby="automatic-updates-label"
-          aria-describedby="automatic-updates-description"
-          :disabled="!desktop || !initialized || saving || status === 'installing'"
-          @click="setAutomatic(!automatic)"
-        >
-          <span aria-hidden="true" />
-        </Button>
-        <div>
-          <label
-            id="automatic-updates-label"
-            for="automatic-updates"
-          >自动检查并下载更新</label>
-          <p id="automatic-updates-description">
-            启动时检查新版本并在后台下载，安装前由你确认。关闭后仍可手动检查和更新。
-          </p>
           <Button
-            v-if="!initialized && settingsError"
             type="button"
             variant="outline"
-            class="mt-3"
-            @click="initialize"
+            class="hover:border-info/50 max-[639px]:w-full"
+            :disabled="!desktop || busy || status === 'ready' || status === 'restart'"
+            :aria-busy="status === 'checking'"
+            @click="checkForUpdates(false)"
           >
-            重新读取设置
+            <AppIcon
+              name="refresh"
+              class="text-info"
+              :class="{ 'motion-safe:animate-spin': status === 'checking' }"
+            />{{ status === 'checking' ? '检查中…' : '检查更新' }}
           </Button>
         </div>
-      </div>
-    </section>
-    <section
-      class="panel about-channel"
-      aria-labelledby="update-status-title"
-    >
-      <div class="about-section-heading">
-        <h2 id="update-status-title">
-          <AppIcon name="shield" />应用更新通道
-        </h2>
-        <p
-          class="about-status"
-          :data-status="error ? 'error' : status"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <span
-            class="about-status-dot"
-            aria-hidden="true"
+        <div class="mt-5 flex items-start gap-3 border-t border-border pt-4">
+          <Switch
+            id="automatic-updates"
+            :model-value="automatic"
+            class="mt-0.5"
+            aria-labelledby="automatic-updates-label"
+            aria-describedby="automatic-updates-description"
+            :disabled="!desktop || !initialized || saving || status === 'installing'"
+            @update:model-value="setAutomatic(Boolean($event))"
           />
-          <span>{{ statusText }}<template v-if="update"> · v{{ update.version }}</template></span>
-        </p>
-      </div>
-      <p class="about-platform-description">
-        应用内安装适用于 Windows 安装版、macOS 应用和 Linux AppImage。ZIP、DEB、RPM 请使用对应安装包更新。
-      </p>
-      <div class="about-check-details">
-        <p class="about-last-check">
-          <span>上次检查：</span><span>{{ checkedAt || '尚未检查' }}</span>
-        </p>
-        <ul
-          class="about-platforms"
-          aria-label="支持应用内更新的平台"
-        >
-          <li>Windows x64</li>
-          <li>macOS Intel / Apple Silicon</li>
-          <li>Linux AppImage</li>
-        </ul>
-      </div>
-      <div
-        v-if="status === 'downloading'"
-        class="about-download"
+          <div>
+            <label
+              id="automatic-updates-label"
+              for="automatic-updates"
+              class="m-0 cursor-pointer font-sans text-[13px] leading-5 font-semibold text-heading hover:text-primary"
+            >自动检查并下载更新</label>
+            <p
+              id="automatic-updates-description"
+              class="mt-1 mb-0 text-xs leading-[18px] text-muted-foreground"
+            >
+              启动时检查新版本并在后台下载，安装前由你确认。关闭后仍可手动检查和更新。
+            </p>
+            <Button
+              v-if="!initialized && settingsError"
+              type="button"
+              variant="outline"
+              class="mt-3"
+              @click="initialize"
+            >
+              重新读取设置
+            </Button>
+          </div>
+        </div>
+      </Card>
+      <Card
+        as="section"
+        class="mb-5 gap-4 p-6 max-[639px]:p-5"
+        aria-labelledby="update-status-title"
       >
-        <Progress
-          :model-value="progress"
-          aria-label="更新下载进度"
-        />
-        <p>
-          {{ progress === undefined ? '已下载' : `${progress}% · 已下载` }} {{ (downloaded / 1024 / 1024).toFixed(1) }} MB
-        </p>
-      </div>
-      <div
-        v-if="update && ['available', 'ready', 'restart'].includes(status)"
-        class="about-actions"
-      >
-        <Button
-          v-if="status === 'available'"
-          type="button"
-          @click="downloadUpdate"
-        >
-          <AppIcon name="download" />{{ error ? '重试下载' : '下载更新' }}
-        </Button>
-        <Button
-          v-else
-          type="button"
-          @click="confirmInstall = true"
-        >
-          <AppIcon name="refresh" />{{ status === 'restart' ? '重启应用' : '安装并重启' }}
-        </Button>
-      </div>
-    </section>
-    <ConfirmAction
-      v-if="confirmInstall"
-      title="确认安装并重启？"
-      confirm-label="确认并重启"
-      cancel-label="稍后再说"
-      :destructive="false"
-      @confirm="confirmAndInstall"
-      @cancel="confirmInstall = false"
-    >
-      <p>应用将关闭并更新到 v{{ update?.version }}。请确认当前工作已保存。</p>
-    </ConfirmAction>
-    <section
-      class="panel about-release"
-      aria-labelledby="release-notes-title"
-    >
-      <div class="about-section-heading">
-        <h2 id="release-notes-title">
-          <AppIcon name="list" />更新内容
-        </h2>
-        <span class="about-release-version">{{ releaseVersion ? `v${releaseVersion} ` : '' }}Release Notes</span>
-      </div>
-      <p
-        v-if="publishedDate"
-        class="about-release-date"
-      >
-        发布时间：{{ publishedDate }}
-      </p>
-      <div class="about-release-log">
-        <template v-if="releaseLines">
-          <div
-            v-for="(line, index) in releaseLines"
-            :key="index"
-            class="about-release-line"
+        <div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-border pb-3">
+          <h2
+            id="update-status-title"
+            class="m-0 flex items-center gap-2 font-sans text-base font-semibold text-heading"
+          >
+            <AppIcon
+              name="shield"
+              class="text-info"
+            />应用更新通道
+          </h2>
+          <p
+            class="m-0 flex items-center gap-1.5 text-xs font-medium"
+            :class="error ? 'text-destructive' : ['current', 'ready'].includes(status) ? 'text-primary' : ['available', 'checking', 'downloading'].includes(status) ? 'text-info' : ['installing', 'restart'].includes(status) ? 'text-warning' : 'text-muted-foreground'"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
           >
             <span
-              v-if="line.bullet"
-              class="about-release-marker"
+              class="size-2 shrink-0 rounded-full bg-current"
               aria-hidden="true"
-            >-</span>
-            <div class="about-release-text">
-              <span
-                v-for="(part, partIndex) in line.parts"
-                :key="partIndex"
-                :class="{ 'about-commit': partIndex % 2 === 1 }"
-                :data-kind="partIndex % 2 === 1 ? part : undefined"
-              >{{ part }}</span>
-            </div>
-          </div>
-        </template>
-        <p
-          v-else
-          class="about-release-empty"
-        >
-          {{ update ? '此版本暂未提供更新说明。' : '此构建暂未附带更新说明。检查更新后，这里会显示新版本的更新内容。' }}
+            />
+            <span>{{ statusText }}<template v-if="update"> · v{{ update.version }}</template></span>
+          </p>
+        </div>
+        <p class="m-0 text-xs leading-5 text-muted-foreground">
+          应用内安装适用于 Windows 安装版、macOS 应用和 Linux AppImage。ZIP、DEB、RPM 请使用对应安装包更新。
         </p>
-      </div>
-    </section>
+        <div class="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-terminal/80 p-3.5">
+          <p class="m-0 flex flex-wrap gap-x-3 gap-y-1.5 text-xs tabular-nums text-editor-foreground">
+            <span class="text-muted-foreground">上次检查：</span><span>{{ checkedAt || '尚未检查' }}</span>
+          </p>
+          <ul
+            class="m-0 flex list-none flex-wrap gap-2 p-0"
+            aria-label="支持应用内更新的平台"
+          >
+            <li
+              v-for="platform in ['Windows x64', 'macOS Intel / Apple Silicon', 'Linux AppImage']"
+              :key="platform"
+            >
+              <Badge
+                variant="outline"
+                class="bg-input-surface text-[11px] font-normal text-muted-foreground"
+              >
+                {{ platform }}
+              </Badge>
+            </li>
+          </ul>
+        </div>
+        <div
+          v-if="status === 'downloading'"
+          class="about-download"
+        >
+          <Progress
+            :model-value="progress"
+            aria-label="更新下载进度"
+          />
+          <p class="mt-2 mb-0 text-xs tabular-nums text-muted-foreground">
+            {{ progress === undefined ? '已下载' : `${progress}% · 已下载` }} {{ (downloaded / 1024 / 1024).toFixed(1) }} MB
+          </p>
+        </div>
+        <div
+          v-if="update && ['available', 'ready', 'restart'].includes(status)"
+          class="flex flex-wrap gap-3"
+        >
+          <Button
+            v-if="status === 'available'"
+            type="button"
+            @click="downloadUpdate"
+          >
+            <AppIcon name="download" />{{ error ? '重试下载' : '下载更新' }}
+          </Button>
+          <Button
+            v-else
+            type="button"
+            @click="confirmInstall = true"
+          >
+            <AppIcon name="refresh" />{{ status === 'restart' ? '重启应用' : '安装并重启' }}
+          </Button>
+        </div>
+      </Card>
+      <ConfirmAction
+        v-if="confirmInstall"
+        title="确认安装并重启？"
+        confirm-label="确认并重启"
+        cancel-label="稍后再说"
+        :destructive="false"
+        @confirm="confirmAndInstall"
+        @cancel="confirmInstall = false"
+      >
+        <p>应用将关闭并更新到 v{{ update?.version }}。请确认当前工作已保存。</p>
+      </ConfirmAction>
+      <Card
+        as="section"
+        class="mb-5 gap-4 p-6 max-[639px]:p-5"
+        aria-labelledby="release-notes-title"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-border pb-3">
+          <h2
+            id="release-notes-title"
+            class="m-0 flex items-center gap-2 font-sans text-base font-semibold text-heading"
+          >
+            <AppIcon
+              name="list"
+              class="text-primary"
+            />更新内容
+          </h2>
+          <span class="about-release-version break-words text-xs tabular-nums text-muted-foreground">{{ releaseVersion ? `v${releaseVersion} ` : '' }}Release Notes</span>
+        </div>
+        <p
+          v-if="publishedDate"
+          class="m-0 break-words text-xs tabular-nums text-muted-foreground"
+        >
+          发布时间：{{ publishedDate }}
+        </p>
+        <div class="about-release-log rounded-lg border border-border bg-terminal p-4 text-xs leading-5 text-[var(--text-secondary)] max-[639px]:p-3">
+          <template v-if="releaseLines">
+            <div
+              v-for="(line, index) in releaseLines"
+              :key="index"
+              class="flex min-h-5 items-start gap-2.5 not-first:mt-2.5 not-first:border-t not-first:border-input-surface not-first:pt-1"
+            >
+              <span
+                v-if="line.bullet"
+                class="shrink-0 font-bold"
+                :class="index % 3 === 1 ? 'text-primary' : index % 3 === 2 ? 'text-warning' : 'text-info'"
+                aria-hidden="true"
+              >-</span>
+              <div class="min-w-0 whitespace-pre-wrap break-words">
+                <span
+                  v-for="(part, partIndex) in line.parts"
+                  :key="partIndex"
+                  :class="partIndex % 2 === 1 ? [
+                    'about-commit rounded border border-current/30 bg-current/8 px-1.5 py-0.5 text-[11px] box-decoration-clone',
+                    /^(?:test|fix\(test)/.test(part) ? 'text-video-accent' : /^(?:perf|feat)/.test(part) ? 'text-primary' : part.startsWith('sec') ? 'text-warning' : 'text-info',
+                  ] : undefined"
+                  :data-kind="partIndex % 2 === 1 ? part : undefined"
+                >{{ part }}</span>
+              </div>
+            </div>
+          </template>
+          <p
+            v-else
+            class="m-0 text-muted-foreground"
+          >
+            {{ update ? '此版本暂未提供更新说明。' : '此构建暂未附带更新说明。检查更新后，这里会显示新版本的更新内容。' }}
+          </p>
+        </div>
+      </Card>
+    </template>
   </div>
 </template>
-
-<style scoped>
-.about-page { max-width: 960px; margin-inline: auto; padding-bottom: 48px; }
-.about-heading { margin-bottom: 24px; }
-.about-eyebrow { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; color: var(--info); font: 400 12px/16px var(--font-mono); letter-spacing: 1.2px; }
-.about-eyebrow > span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.about-description { margin: 4px 0 0; color: var(--muted-foreground); font-size: 14px; line-height: 20px; }
-.about-page > .panel { margin: 0 0 24px; padding: 24px; }
-.about-page > .about-identity { position: relative; isolation: isolate; overflow: hidden; padding: 28px; box-shadow: var(--panel-shadow); }
-.about-identity::before { content: ''; position: absolute; z-index: -1; top: -64px; right: -64px; width: 208px; height: 208px; border-radius: 50%; background: color-mix(in srgb, var(--primary) 10%, transparent); filter: blur(64px); pointer-events: none; }
-.about-identity-row, .about-brand, .about-brand-title { display: flex; align-items: center; }
-.about-identity-row { justify-content: space-between; gap: 24px; padding-top: 24px; }
-.about-brand { min-width: 0; gap: 20px; }
-.about-symbol { display: block; width: 64px; height: 64px; flex-shrink: 0; }
-.about-brand-copy { min-width: 0; }
-.about-brand-title { flex-wrap: wrap; gap: 10px; }
-.about-brand-title h2 { margin: 0; color: var(--heading); font-size: 24px; line-height: 32px; font-weight: 900; letter-spacing: .6px; }
-.about-edition { padding: 2px 8px; border: 1px solid var(--active-border); border-radius: 999px; background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--primary); box-shadow: 0 0 10px color-mix(in srgb, var(--primary) 25%, transparent); font: 700 10px/15px var(--font-mono); }
-.about-version { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; color: var(--muted-foreground); font: 400 12px/16px var(--font-mono); }
-.about-version-number { padding: 2px 8px; border: 1px solid var(--input-border); border-radius: 4px; background: var(--input-surface); color: var(--info); font-weight: 700; overflow-wrap: anywhere; }
-.about-version-caption { font-size: 11px; }
-.about-version-divider { color: var(--muted-foreground); }
-.about-check { min-height: 40px; border-radius: 12px; font-family: var(--font-mono); box-shadow: var(--panel-shadow); }
-.about-check .app-icon { color: var(--info); }
-.about-check:hover:not(:disabled) { border-color: color-mix(in srgb, var(--info) 50%, transparent); }
-.about-checking { animation: about-spin 1s linear infinite; }
-.about-preference { display: flex; align-items: flex-start; gap: 14px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); }
-.about-switch { position: relative; width: 36px; height: 20px; min-height: 0; margin-top: 2px; padding: 2px; border: 0; border-radius: 999px; background: var(--input-border); }
-.about-switch[aria-checked='true'] { background: var(--primary); }
-.about-switch > span { position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 150ms ease; }
-.about-switch[aria-checked='true'] > span { transform: translateX(16px); }
-.about-preference label { margin: 0; color: var(--heading); font: 700 12px/18px var(--font-mono); cursor: pointer; }
-.about-preference label:hover { color: var(--primary); }
-.about-preference p { margin: 4px 0 0; color: var(--muted-foreground); font: 400 11px/18px var(--font-mono); }
-.about-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.about-section-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--heading); font-family: var(--font-mono); }
-.about-channel h2 .app-icon { color: var(--info); }
-.about-release h2 .app-icon { color: var(--primary); }
-.about-status { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted-foreground); font: 400 12px/18px var(--font-mono); }
-.about-status-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
-.about-status[data-status='current'], .about-status[data-status='ready'] { color: var(--primary); }
-.about-status[data-status='available'], .about-status[data-status='checking'], .about-status[data-status='downloading'] { color: var(--info); }
-.about-status[data-status='installing'], .about-status[data-status='restart'] { color: var(--warning); }
-.about-status[data-status='error'] { color: var(--destructive); }
-.about-platform-description { margin: 16px 0; color: var(--muted-foreground); font: 400 12px/20px var(--font-mono); }
-.about-check-details { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--terminal) 80%, transparent); }
-.about-last-check { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; color: var(--editor-foreground); font: 400 12px/18px var(--font-mono); }
-.about-last-check > span:first-child { color: var(--muted-foreground); }
-.about-platforms { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; list-style: none; }
-.about-platforms li { padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--input-surface); color: var(--muted-foreground); font: 400 11px/16px var(--font-mono); }
-.about-download, .about-actions { margin-top: 16px; }
-.about-download p { margin: 8px 0 0; color: var(--muted-foreground); font: 400 12px/18px var(--font-mono); }
-.about-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-.about-actions button { border-radius: 12px; font-family: var(--font-mono); }
-.about-release-version, .about-release-date { color: var(--muted-foreground); font: 400 12px/18px var(--font-mono); overflow-wrap: anywhere; }
-.about-release-date { margin: 16px 0 0; }
-.about-release-log { padding: 16px; margin-top: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--terminal); color: var(--text-secondary); font: 400 12px/20px var(--font-mono); }
-.about-release-line { display: flex; align-items: flex-start; gap: 10px; min-height: 20px; }
-.about-release-line + .about-release-line { margin-top: 10px; padding-top: 4px; border-top: 1px solid var(--input-surface); }
-.about-release-marker { flex-shrink: 0; color: var(--info); font-weight: 700; }
-.about-release-line:nth-child(3n + 2) .about-release-marker { color: var(--primary); }
-.about-release-line:nth-child(3n) .about-release-marker { color: var(--warning); }
-.about-release-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.about-commit { padding: 2px 6px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 4px; background: color-mix(in srgb, currentColor 8%, transparent); color: var(--info); font-size: 11px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.about-commit[data-kind^='test'], .about-commit[data-kind^='fix(test'] { color: var(--video-accent); }
-.about-commit[data-kind^='perf'], .about-commit[data-kind^='feat'] { color: var(--primary); }
-.about-commit[data-kind^='sec'] { color: var(--warning); }
-.about-release-empty { margin: 0; color: var(--muted-foreground); }
-@keyframes about-spin { to { transform: rotate(360deg); } }
-@media (max-width: 1023px) { .about-identity-row { flex-wrap: wrap; } }
-@media (max-width: 639px) {
-  .about-page > .panel { padding: 20px; }
-  .about-identity-row { align-items: stretch; flex-direction: column; }
-  .about-brand { gap: 16px; }
-  .about-brand-title h2 { font-size: 22px; }
-  .about-version-divider { display: none; }
-  .about-version-caption { flex-basis: 100%; }
-  .about-check { width: 100%; }
-  .about-release-log { padding: 12px; }
-}
-@media (prefers-reduced-motion: reduce) { .about-checking { animation: none; } .about-switch > span { transition: none; } }
-@media (prefers-reduced-transparency: reduce) { .about-identity::before { display: none; } }
-</style>

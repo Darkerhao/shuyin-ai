@@ -3,6 +3,7 @@ import { chapterIdFromQuery, chapterQuery } from '../../types/chapter'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
 import AppIcon from '../../components/AppIcon.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import AudioPlayer from '../../components/AudioPlayer.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
 import OperationFeedback from '../../components/OperationFeedback.vue'
@@ -17,7 +18,9 @@ import VideoEnvironmentCheck from './VideoEnvironmentCheck.vue'
 import VideoSceneRevision from './VideoSceneRevision.vue'
 import { initialPosition, subtitleClock, subtitleRows, type VideoEditorDraft } from './subtitles'
 import { inspectStoryboard } from './storyboard'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -445,31 +448,37 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="video-page">
-    <div class="video-backbar">
+  <div class="grid min-w-0 grid-cols-1 gap-5 [&_.project-navigation]:m-0">
+    <div class="flex min-w-0 items-center justify-between gap-4 max-[600px]:flex-col max-[600px]:items-start max-[600px]:gap-3">
       <RouterLink
-        class="back-link"
+        class="back-link m-0 flex flex-wrap gap-1.5 font-mono text-xs leading-[18px] hover:text-[var(--video-accent)]"
         :to="{ path: `/projects/${id}/covers`, query: chapterQuery(chapterId) }"
       >
         <AppIcon name="back" />返回封面工坊<span v-if="title"> · {{ title }}</span>
       </RouterLink>
       <Button
         variant="outline"
+        class="h-auto min-h-[30px] shrink-0 px-3.5 py-1.5 font-mono text-xs leading-4 max-[600px]:self-end [&_svg]:text-[var(--video-accent)]"
         :disabled="busy || !loaded"
         @click="showDirectory"
       >
         <AppIcon name="folder" />打开书籍目录
       </Button>
     </div>
-    <header class="video-heading">
-      <div class="video-title-row">
-        <h1>视频制作</h1>
-        <span
+    <header>
+      <div class="flex flex-wrap items-center gap-3">
+        <h1 class="m-0 text-2xl font-bold leading-8 tracking-[-0.5px]">
+          视频制作
+        </h1>
+        <Badge
           v-if="loaded"
-          class="video-environment-badge"
-        >{{ config.engineRoot && config.nodePath ? 'Frametell · 已配置路径' : '视频环境待配置' }}</span>
+          variant="outline"
+          class="rounded-full border-[var(--video-border)] bg-[var(--video-surface)] px-2.5 py-0.5 font-mono text-xs font-normal leading-4 text-[var(--video-accent)]"
+        >
+          {{ config.engineRoot && config.nodePath ? 'Frametell · 已配置路径' : '视频环境待配置' }}
+        </Badge>
       </div>
-      <p class="muted">
+      <p class="muted mt-1 mb-0 text-sm leading-5">
         选择动画或静态图文，配上原声与字幕，制作完整的视频。
       </p>
     </header>
@@ -497,38 +506,46 @@ onBeforeUnmount(() => {
     >
       请在桌面应用中制作视频。
     </p>
-    <Button
-      v-else-if="!loaded"
-      :disabled="busy"
-      @click="load"
-    >
-      {{ busy ? '正在读取…' : '重新读取' }}
-    </Button>
+    <template v-else-if="!loaded">
+      <PageLoading
+        :open="busy"
+        label="正在读取视频制作…"
+      />
+      <Button
+        v-if="!busy"
+        @click="load"
+      >
+        <AppIcon name="refresh" />重新读取
+      </Button>
+    </template>
     <div
       v-else
-      class="video-workspace"
+      class="video-workspace grid min-w-0 grid-cols-1 gap-5 [&_.muted]:m-0 [&_.muted]:font-sans [&_.muted]:text-xs [&_.muted]:leading-[1.75] [&_button]:font-sans [&_button]:text-[13px] [&_input]:font-sans [&_input]:text-[13px] [&_label]:m-0"
     >
       <Collapsible
         v-slot="{ open: setupOpen }"
-        class="panel video-setup"
+        class="rounded-lg border border-border bg-card p-0 shadow-[var(--panel-shadow)]"
         :default-open="!jobs.length"
         :disabled="busy"
         :unmount-on-hide="false"
       >
-        <CollapsibleTrigger class="disclosure-trigger video-setup-trigger">
-          <AppIcon name="headphones" />
-          <span>
-            <span class="video-section-title">制作设置</span>
+        <CollapsibleTrigger class="disclosure-trigger video-setup-trigger flex w-full items-center gap-3.5 px-6 py-[18px] text-left hover:bg-accent max-[520px]:p-4">
+          <AppIcon
+            name="headphones"
+            class="size-[22px] text-[var(--video-accent)]"
+          />
+          <span class="grid min-w-0 flex-1 gap-1">
+            <span class="flex items-center border-0 p-0 text-base font-semibold leading-6 text-foreground">制作设置</span>
             <span class="muted">{{ jobs.length ? '音频、制作方式与运行环境；从原声制作另一版视频。' : '选择原声与制作方式，开始制作第一支视频。' }}</span>
           </span>
           <AppIcon name="chevron" />
         </CollapsibleTrigger>
-        <CollapsibleContent class="video-inputs">
-          <p class="muted">
+        <CollapsibleContent class="video-inputs grid min-w-0 grid-cols-1 gap-5 border-t border-border p-6 data-[state=closed]:border-0 data-[state=closed]:p-0 max-[520px]:p-4">
+          <p class="muted leading-4">
             横屏 1920 × 1080 · 24 fps · {{ mode === 'static' ? '单张背景图配原声和字幕，可套用典藏蓝金版式。' : '按实际字幕编排分镜，以所选画面风格绘制，全程使用原声音频与字幕时间轴。' }}
           </p>
-          <div class="video-form-grid">
-            <div class="video-field">
+          <div class="grid grid-cols-2 gap-x-4 gap-y-5 max-[980px]:grid-cols-1">
+            <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
               <label for="video-mode">制作方式</label>
               <Select
                 v-model="mode"
@@ -546,7 +563,7 @@ onBeforeUnmount(() => {
                 </SelectContent>
               </Select>
             </div>
-            <div class="video-field">
+            <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
               <label for="video-audio">制作音频</label><Select
                 v-model="audioId"
                 :disabled="running || busy"
@@ -567,7 +584,7 @@ onBeforeUnmount(() => {
                 </SelectContent>
               </Select>
             </div>
-            <div class="video-field">
+            <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
               <label for="video-provider">{{ mode === 'static' ? 'AI 字幕校对模型（可选）' : '字幕校对与分镜模型' }}</label><Select
                 v-model="providerId"
                 :disabled="running || busy"
@@ -590,7 +607,7 @@ onBeforeUnmount(() => {
             </div>
             <div
               v-if="mode !== 'static'"
-              class="video-field video-theme-field"
+              class="col-span-full grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]"
             >
               <label for="video-theme">新视频主题</label>
               <VideoThemePicker
@@ -599,7 +616,7 @@ onBeforeUnmount(() => {
                 :disabled="running || busy"
               />
             </div>
-            <div class="video-field video-subtitle-source">
+            <div class="col-span-full grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
               <label for="video-subtitle-source">字幕来源</label><Select
                 v-model="subtitleId"
                 :disabled="running || busy"
@@ -675,7 +692,7 @@ onBeforeUnmount(() => {
             请先在模型设置中配置可用的文本模型，用于字幕校对和生成分镜。
           </p>
           <Button
-            class="video-primary-action"
+            class="video-primary-action h-9 min-h-9 w-full rounded-md border-0 bg-primary px-5 font-semibold text-primary-foreground hover:enabled:brightness-95"
             :disabled="busy || !!createBlockReason"
             @click="create"
           >
@@ -683,33 +700,34 @@ onBeforeUnmount(() => {
           </Button>
           <p
             v-if="createBlockReason"
-            class="muted video-block-reason"
+            class="muted video-block-reason -mt-3 text-warning"
           >
             {{ createBlockReason }}
           </p>
           <Collapsible
-            class="video-runtime"
+            class="overflow-hidden rounded-lg border border-border bg-[color-mix(in_srgb,var(--input-surface)_75%,transparent)] p-0"
             :default-open="!config.engineRoot || !config.nodePath"
             :unmount-on-hide="false"
           >
-            <CollapsibleTrigger class="disclosure-trigger video-runtime-trigger">
-              <span>
-                <span class="video-section-title">视频运行环境 · 首次使用时配置</span>
-                <span class="muted">配置本机引擎、Node、字幕识别程序与语音模型路径，保存后可一键检查。</span>
+            <CollapsibleTrigger class="disclosure-trigger video-runtime-trigger flex w-full items-center justify-between gap-4 p-5 text-left hover:bg-secondary/40 max-[520px]:p-4">
+              <span class="grid min-w-0 gap-1">
+                <span class="flex items-center border-l-[3px] border-l-info pl-3 text-sm font-semibold leading-6 text-foreground">视频运行环境 · 首次使用时配置</span>
+                <span class="muted pl-[15px] text-xs max-[520px]:hidden">配置本机引擎、Node、字幕识别程序与语音模型路径，保存后可一键检查。</span>
               </span>
               <AppIcon name="chevron" />
             </CollapsibleTrigger>
-            <CollapsibleContent class="video-runtime-content">
-              <div class="video-form-grid">
+            <CollapsibleContent class="grid gap-5 border-t border-border px-6 pt-5 pb-6 data-[state=closed]:border-0 data-[state=closed]:p-0 max-[520px]:p-4">
+              <div class="grid grid-cols-2 gap-x-4 gap-y-5 max-[980px]:grid-cols-1">
                 <div
                   v-for="field in runtimeFields"
                   :key="field.key"
-                  class="video-field"
+                  class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_.muted]:text-xs [&_.muted]:leading-[1.65]"
                 >
-                  <label :for="`video-${field.key}`">{{ field.label }}</label><div class="video-path">
+                  <label :for="`video-${field.key}`">{{ field.label }}</label><div class="flex min-w-0 gap-2">
                     <Input
                       :id="`video-${field.key}`"
                       v-model="config[field.key]"
+                      class="min-w-0"
                       :disabled="busy || running"
                       :aria-describedby="`hint-${field.key}`"
                     /><Button
@@ -751,9 +769,11 @@ onBeforeUnmount(() => {
                 @apply="config = $event"
                 @choose="choosePath($event, $event === 'engineRoot' || $event === 'modelPath')"
               />
-              <details class="video-inline-details">
-                <summary>查看引擎依赖、许可与隐私说明</summary>
-                <p class="muted">
+              <details class="text-xs text-muted-foreground">
+                <summary class="cursor-pointer font-medium text-[var(--text-secondary)]">
+                  查看引擎依赖、许可与隐私说明
+                </summary>
+                <p class="muted mt-2">
                   独立安装的引擎还需要 Chrome/Edge、FFmpeg 和字体。转写在本地 CPU 运行，模型建议放 D 盘，不自动下载。动画模式会校对字幕并生成分镜；静态图文仅在主动 AI 校对时发送字幕、书名及首尾参考，不发送音频。Frametell 为 AGPL-3.0 引擎，当前不随书引捆绑分发。
                 </p>
               </details>
@@ -765,20 +785,23 @@ onBeforeUnmount(() => {
       <div
         v-if="jobs.length"
         ref="jobPanel"
-        class="video-task-workspace"
+        class="video-task-workspace grid min-w-0 scroll-mt-[calc(var(--workspace-sticky-top)+20px)] grid-cols-1 gap-5"
       >
-        <section class="panel video-job">
-          <div class="video-job-heading">
-            <div>
-              <h2 class="video-section-title">
+        <Card
+          as="section"
+          class="video-job grid min-w-0 grid-cols-1 gap-5 p-6 max-[520px]:p-4"
+        >
+          <div class="flex items-center justify-between gap-5 border-b border-border pb-4 max-[1100px]:flex-col max-[1100px]:items-stretch max-[1100px]:gap-3">
+            <div class="min-w-0">
+              <h2 class="m-0 flex items-center border-l-[3px] border-l-[var(--video-accent)] pl-3 text-base font-semibold leading-6 text-foreground">
                 当前制作任务
               </h2>
-              <p class="muted">
+              <p class="muted mt-1 pl-[15px] text-xs">
                 进度与成果随任务更新，可切换查看历史制作。
               </p>
               <p
                 v-if="selected?.plan.imageProviderId"
-                class="muted"
+                class="muted mt-1 pl-[15px] text-xs"
               >
                 本任务画作模型：{{ imageProviders.find(provider => provider.id === selected?.plan.imageProviderId)?.name ?? '原模型已停用或移除' }} · 已保存 {{ selected.plan.scenes.filter(scene => scene.image).length }} / {{ selected.plan.scenes.length }} 张
               </p>
@@ -787,7 +810,10 @@ onBeforeUnmount(() => {
               :disabled="busy"
               @update:model-value="switchJob"
             >
-              <SelectTrigger aria-label="选择视频历史任务">
+              <SelectTrigger
+                class="w-auto min-w-0 max-w-[360px] max-[1100px]:w-full max-[1100px]:max-w-none"
+                aria-label="选择视频历史任务"
+              >
                 <SelectValue>{{ selected ? jobLabel(selected) : '选择视频任务' }}</SelectValue>
               </SelectTrigger><SelectContent>
                 <SelectItem
@@ -806,7 +832,7 @@ onBeforeUnmount(() => {
             :sync-error="selected.status === 'running' ? progressError : ''"
           >
             <template #actions>
-              <div class="actions video-job-actions">
+              <div class="actions m-0 gap-3 max-[600px]:flex-col max-[600px]:items-stretch">
                 <Button
                   v-if="selected.plan.cues.length"
                   variant="outline"
@@ -818,7 +844,7 @@ onBeforeUnmount(() => {
                 <Button
                   v-if="selected.status === 'running'"
                   variant="outline"
-                  class="video-stop-action"
+                  class="border-destructive/35 text-destructive"
                   :disabled="busy"
                   @click="stop"
                 >
@@ -865,7 +891,7 @@ onBeforeUnmount(() => {
                 </Button>
                 <Button
                   v-if="selected.status === 'succeeded' && selected.videoAssetId"
-                  class="video-publish-action"
+                  class="ml-auto max-[600px]:ml-0"
                   as-child
                 >
                   <RouterLink :to="{ path: `/projects/${id}/publishing`, query: { ...chapterQuery(chapterId), task: 'new', videoJob: selected.id } }">
@@ -876,11 +902,16 @@ onBeforeUnmount(() => {
             </template>
             <div
               v-if="videoUrl"
-              class="video-cinema-stage"
+              class="video-cinema-stage grid gap-3 rounded-lg border border-border bg-[var(--terminal)] p-4 shadow-[var(--panel-shadow)]"
             >
-              <div class="video-cinema-header">
-                <span class="video-cinema-badge"><AppIcon name="check" />正式成片 · {{ selectedTheme }}</span>
-                <span class="video-cinema-meta">1920 × 1080 · {{ staticMode ? '静态背景' : `${selected.plan.scenes.length} 镜` }}</span>
+              <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <Badge
+                  variant="outline"
+                  class="video-cinema-badge inline-flex items-center gap-1.5 rounded-full border-primary/35 bg-primary/14 px-2.5 py-[3px] text-xs font-semibold text-primary [&_svg]:size-3.5"
+                >
+                  <AppIcon name="check" />正式成片 · {{ selectedTheme }}
+                </Badge>
+                <span class="font-mono text-xs leading-[18px] tabular-nums text-muted-foreground">1920 × 1080 · {{ staticMode ? '静态背景' : `${selected.plan.scenes.length} 镜` }}</span>
               </div>
               <video
                 :src="videoUrl"
@@ -891,19 +922,20 @@ onBeforeUnmount(() => {
               />
             </div>
           </VideoJobProgress>
-        </section>
+        </Card>
         <template v-if="selected">
           <nav
             v-if="editable && selected.plan.cues.length"
-            class="video-section-nav"
+            class="sticky top-[72px] z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-lg border border-border bg-card px-3.5 py-2.5 shadow-[var(--panel-shadow)] max-[520px]:[&>span]:basis-full"
             aria-label="视频编辑分区"
           >
-            <div class="video-section-links">
-              <span>工作区定位</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 text-xs text-muted-foreground">工作区定位</span>
               <Button
                 variant="ghost"
                 size="sm"
-                :class="{ 'is-active': activeSection === 'subtitles' }"
+                class="gap-1.5 [&_svg]:text-[var(--video-accent)]"
+                :class="activeSection === 'subtitles' ? 'border border-[var(--video-border)] bg-[var(--video-surface)] text-[var(--video-accent)]' : ''"
                 :aria-current="activeSection === 'subtitles' ? 'location' : undefined"
                 @click="goToSection('subtitles')"
               >
@@ -912,7 +944,8 @@ onBeforeUnmount(() => {
               <Button
                 variant="ghost"
                 size="sm"
-                :class="{ 'is-active': activeSection === 'storyboard' }"
+                class="gap-1.5 [&_svg]:text-[var(--video-accent)]"
+                :class="activeSection === 'storyboard' ? 'border border-[var(--video-border)] bg-[var(--video-surface)] text-[var(--video-accent)]' : ''"
                 :aria-current="activeSection === 'storyboard' ? 'location' : undefined"
                 @click="goToSection('storyboard')"
               >
@@ -922,7 +955,8 @@ onBeforeUnmount(() => {
                 v-if="completePlan"
                 variant="ghost"
                 size="sm"
-                :class="{ 'is-active': activeSection === 'preview' }"
+                class="gap-1.5 [&_svg]:text-[var(--video-accent)]"
+                :class="activeSection === 'preview' ? 'border border-[var(--video-border)] bg-[var(--video-surface)] text-[var(--video-accent)]' : ''"
                 :aria-current="activeSection === 'preview' ? 'location' : undefined"
                 @click="goToSection('preview')"
               >
@@ -931,7 +965,7 @@ onBeforeUnmount(() => {
             </div>
             <div
               v-if="subtitleEditor?.audio"
-              class="video-mini-player"
+              class="video-mini-player flex flex-wrap items-center gap-2 border-l border-border pl-3 max-[980px]:border-l-0 max-[980px]:pl-0"
               aria-label="原声快捷试听"
             >
               <Button
@@ -944,7 +978,7 @@ onBeforeUnmount(() => {
               >
                 <AppIcon :name="subtitleEditor.isPlaying ? 'pause' : 'play'" />{{ subtitleEditor.isPlaying ? '暂停原声' : '试听原声' }}
               </Button>
-              <span class="video-mini-time">
+              <span class="font-mono text-xs leading-[18px] tabular-nums text-[var(--text-secondary)]">
                 {{ subtitleClock(subtitleEditor.playbackTime) }}<template v-if="subtitleEditor.isPlaying && playbackCue >= 0"> · 第 {{ playbackCue + 1 }} 句<template v-if="playbackScene >= 0"> / 第 {{ playbackScene + 1 }} 镜</template></template>
               </span>
               <Button
@@ -968,17 +1002,18 @@ onBeforeUnmount(() => {
             重新读取字幕与草稿
           </Button>
           <template v-if="editable && selected.plan.cues.length">
-            <section
+            <Card
               id="video-workbench-subtitles"
-              class="panel video-proofread"
+              as="section"
+              class="grid min-w-0 scroll-mt-[calc(var(--workspace-sticky-top)+72px)] grid-cols-1 gap-5 p-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--video-accent)] max-[520px]:p-4"
               tabindex="-1"
               aria-labelledby="video-subtitles-heading"
               @focusin="activeSection = 'subtitles'"
             >
-              <div class="video-editor-heading">
+              <div class="grid gap-1.5">
                 <h2
                   id="video-subtitles-heading"
-                  class="video-section-title"
+                  class="m-0 flex items-center border-l-[3px] border-l-info pl-3 text-base font-semibold leading-6 text-foreground"
                 >
                   字幕校对
                 </h2><p class="muted">
@@ -991,11 +1026,11 @@ onBeforeUnmount(() => {
               >
                 当前是旧版文字图解分镜，不会按旧模板继续渲染。请保留字幕并升级手绘分镜，原音频和历史成片不变。
               </p>
-              <div class="actions video-draft-status">
+              <div class="actions -mt-3 mb-0">
                 <p
                   role="status"
                   aria-live="polite"
-                  class="muted"
+                  class="muted text-xs"
                 >
                   {{ autosave.error.value || autosave.status.value || '编辑会自动暂存；正式保存后才用于制作。' }}
                 </p>
@@ -1020,7 +1055,7 @@ onBeforeUnmount(() => {
                 :disabled="busy"
                 @playback="onPlayback"
               />
-              <div class="actions video-editor-actions">
+              <div class="actions m-0 gap-3 border-t border-border pt-4 max-[600px]:flex-col max-[600px]:items-stretch">
                 <Button
                   v-if="!staticMode"
                   id="video-regenerate-storyboard"
@@ -1061,8 +1096,11 @@ onBeforeUnmount(() => {
                   class="muted"
                 >仅修改错别字或分镜时，使用底部「保存校对」即可，无需重新生成全部分镜。</span>
               </div>
-            </section>
-            <section class="panel video-refinement">
+            </Card>
+            <Card
+              as="section"
+              class="grid min-w-0 scroll-mt-[calc(var(--workspace-sticky-top)+72px)] grid-cols-1 gap-5 p-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--video-accent)] max-[520px]:p-4"
+            >
               <VideoMusicSettings
                 v-model="backgroundMusic"
                 prefix="edit"
@@ -1073,16 +1111,17 @@ onBeforeUnmount(() => {
                 @refresh-assets="refreshMusic"
                 @working="musicWorking = $event"
               />
-            </section>
-            <section
+            </Card>
+            <Card
               v-if="staticMode"
               id="video-workbench-storyboard"
-              class="panel video-refinement"
+              as="section"
+              class="grid min-w-0 scroll-mt-[calc(var(--workspace-sticky-top)+72px)] grid-cols-1 gap-5 p-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--video-accent)] max-[520px]:p-4"
               tabindex="-1"
               aria-label="静态画面设置"
               @focusin="activeSection = 'storyboard'"
             >
-              <h2 class="video-section-title">
+              <h2 class="m-0 flex items-center border-l-[3px] border-l-[var(--video-accent)] pl-3 text-base font-semibold leading-6 text-foreground">
                 画面设置
               </h2>
               <VideoStaticSettings
@@ -1096,19 +1135,20 @@ onBeforeUnmount(() => {
                 @refresh-assets="refreshImages"
                 @working="imageWorking = $event"
               />
-            </section>
-            <section
+            </Card>
+            <Card
               v-else
               id="video-workbench-storyboard"
-              class="panel video-refinement"
+              as="section"
+              class="grid min-w-0 scroll-mt-[calc(var(--workspace-sticky-top)+72px)] grid-cols-1 gap-5 p-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--video-accent)] max-[520px]:p-4"
               tabindex="-1"
               aria-labelledby="video-storyboard-heading"
             >
-              <header class="video-refinement-heading">
-                <div class="video-editor-heading">
+              <header class="flex items-center justify-between gap-5 border-b border-border pb-4 max-[1100px]:flex-col max-[1100px]:items-stretch max-[1100px]:gap-3">
+                <div class="grid gap-1.5">
                   <h2
                     id="video-storyboard-heading"
-                    class="video-section-title"
+                    class="m-0 flex items-center border-l-[3px] border-l-[var(--video-accent)] pl-3 text-base font-semibold leading-6 text-foreground"
                   >
                     分镜精修
                   </h2>
@@ -1116,24 +1156,33 @@ onBeforeUnmount(() => {
                     按原声时间码逐镜调整，试听后再决定画面与文字。
                   </p>
                 </div>
-                <span class="video-scene-count">{{ selectedTheme }} · {{ scenes.length }} 镜</span>
+                <Badge
+                  variant="secondary"
+                  class="self-start whitespace-nowrap rounded-md bg-[var(--video-surface)] px-3 py-1 font-mono text-xs font-medium leading-5 text-[var(--video-accent)]"
+                >
+                  {{ selectedTheme }} · {{ scenes.length }} 镜
+                </Badge>
               </header>
               <aside
                 v-if="storyboardNotes.length"
-                class="video-storyboard-notes"
+                class="grid gap-2 rounded-r-lg border-l-[3px] border-l-warning bg-[var(--warning-surface)] p-4"
                 aria-label="分镜观看提醒"
               >
-                <h3>观看提醒</h3>
+                <h3 class="m-0 text-sm font-semibold text-warning">
+                  观看提醒
+                </h3>
                 <p class="muted">
                   请结合原声判断，必要的停留和回扣可以保留；不会自动改稿。
                 </p>
-                <ul>
+                <ul class="m-0 mt-2 max-h-[220px] overflow-y-auto p-0">
                   <li
                     v-for="note in storyboardNotes"
                     :key="`${note.sceneIndex}-${note.code}`"
+                    class="mt-1.5 flex items-baseline gap-2.5 font-sans text-[13px] leading-[1.7]"
                   >
                     <Button
                       variant="link"
+                      class="h-auto shrink-0 p-0 text-primary"
                       @click="focusScene(note.sceneIndex)"
                     >
                       第{{ note.sceneIndex + 1 }}镜
@@ -1142,7 +1191,7 @@ onBeforeUnmount(() => {
                   </li>
                 </ul>
               </aside>
-              <div class="video-scenes">
+              <div class="video-scenes grid max-h-[760px] grid-cols-2 items-start gap-5 overflow-auto p-[3px] max-[980px]:grid-cols-1">
                 <VideoSceneEditor
                   v-for="(scene, index) in scenes"
                   :key="index"
@@ -1173,19 +1222,20 @@ onBeforeUnmount(() => {
               >
                 共{{ Object.keys(visualCatalog.objects).length }}种通用物体，主题专属主体列在物体目录中，每镜最多3个。三维主题的普通物体保留原图解；天体、分子、产品与城市场景只作示意，不代表真实比例或历史复原。
               </p>
-            </section>
-            <section
+            </Card>
+            <Card
               v-if="completePlan"
               id="video-workbench-preview"
-              class="panel video-preview"
+              as="section"
+              class="grid min-w-0 scroll-mt-[calc(var(--workspace-sticky-top)+72px)] grid-cols-1 gap-5 p-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--video-accent)] max-[520px]:p-4"
               tabindex="-1"
               aria-labelledby="video-preview-heading"
               @focusin="activeSection = 'preview'"
             >
-              <div class="video-editor-heading">
+              <div class="grid gap-1.5">
                 <h2
                   id="video-preview-heading"
-                  class="video-section-title"
+                  class="m-0 flex items-center border-l-[3px] border-l-primary pl-3 text-base font-semibold leading-6 text-foreground"
                 >
                   试片与成片
                 </h2>
@@ -1195,14 +1245,19 @@ onBeforeUnmount(() => {
               </div>
               <div
                 v-if="!previewKey"
-                class="video-preview-empty"
+                class="grid min-h-[200px] content-center justify-items-center gap-2.5 rounded-lg border border-dashed border-[var(--input-border)] bg-[var(--input-surface)] p-6 text-center"
               >
-                <AppIcon name="video" />
-                <strong>{{ dirty ? '校对有修改，生成试片查看最新画面' : '先看一小段，再做整片' }}</strong>
-                <p>{{ staticMode ? '选择开头或字幕起点，检查原声、字幕与背景。' : '选择起始分镜，先检查原声、字幕与画面是否合拍。' }}</p>
+                <AppIcon
+                  name="video"
+                  class="size-7 text-[var(--video-accent)]"
+                />
+                <strong class="text-sm font-medium">{{ dirty ? '校对有修改，生成试片查看最新画面' : '先看一小段，再做整片' }}</strong>
+                <p class="m-0 text-xs leading-[1.7] text-muted-foreground">
+                  {{ staticMode ? '选择开头或字幕起点，检查原声、字幕与背景。' : '选择起始分镜，先检查原声、字幕与画面是否合拍。' }}
+                </p>
               </div>
-              <div class="video-preview-controls">
-                <div class="video-field">
+              <div class="grid grid-cols-[minmax(0,2fr)_minmax(100px,1fr)_auto] items-end gap-4 max-[980px]:grid-cols-1">
+                <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
                   <label for="preview-first-scene">{{ staticMode ? '试片起点' : '从哪一镜开始' }}</label>
                   <Select
                     v-model="previewFirstScene"
@@ -1222,7 +1277,7 @@ onBeforeUnmount(() => {
                     </SelectContent>
                   </Select>
                 </div>
-                <div class="video-field">
+                <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
                   <label for="preview-seconds">片段时长</label>
                   <Select
                     v-model="previewSeconds"
@@ -1253,10 +1308,15 @@ onBeforeUnmount(() => {
                 从所选起点截取，片尾不足时使用剩余时长；原音频、字幕和已有成片保持不变。
               </p>
               <template v-if="previewKey && selected.preview">
-                <div class="video-preview-stage">
-                  <div class="video-cinema-header">
-                    <span class="video-preview-badge"><AppIcon name="video" />试片预览（非正式成片）</span>
-                    <span class="video-cinema-meta">原声 {{ selected.preview.start.toFixed(2) }}—{{ selected.preview.end.toFixed(2) }} 秒 · 检查完仍需确认完整视频</span>
+                <div class="grid gap-3 rounded-lg border border-info/35 bg-[var(--terminal)] p-4 shadow-[var(--panel-shadow)]">
+                  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <Badge
+                      variant="outline"
+                      class="inline-flex items-center gap-1.5 rounded-full border-info/35 bg-info/12 px-2.5 py-[3px] text-xs font-semibold text-info [&_svg]:size-3.5"
+                    >
+                      <AppIcon name="video" />试片预览（非正式成片）
+                    </Badge>
+                    <span class="font-mono text-xs leading-[18px] tabular-nums text-muted-foreground">原声 {{ selected.preview.start.toFixed(2) }}—{{ selected.preview.end.toFixed(2) }} 秒 · 检查完仍需确认完整视频</span>
                   </div>
                   <video
                     v-if="previewUrl"
@@ -1268,7 +1328,7 @@ onBeforeUnmount(() => {
                   />
                   <p
                     v-else
-                    class="muted video-preview-loading"
+                    class="muted py-6 text-center"
                     role="status"
                   >
                     正在读取本次试片…
@@ -1276,14 +1336,14 @@ onBeforeUnmount(() => {
                 </div>
                 <div
                   v-if="!staticMode"
-                  class="video-thumbnails"
+                  class="grid grid-cols-3 gap-3 max-[600px]:grid-cols-1"
                 >
                   <Button
                     v-for="frame in previewFrames"
                     :key="frame.sceneIndex"
                     type="button"
                     variant="outline"
-                    class="video-thumbnail h-auto whitespace-normal"
+                    class="grid h-auto min-w-0 gap-2 whitespace-normal rounded-lg border-border bg-card p-2 text-left [&_img]:aspect-video [&_img]:h-auto [&_img]:w-full [&_img]:rounded [&_span]:text-xs [&_span]:[overflow-wrap:anywhere]"
                     :aria-label="`查看第${frame.sceneIndex + 1}镜校对`"
                     @click="focusScene(frame.sceneIndex)"
                   >
@@ -1304,24 +1364,26 @@ onBeforeUnmount(() => {
                   缩略图来自本次试片，最多展示12镜。点击可定位校对；修改后需重新生成试片。
                 </p>
               </template>
-              <div class="video-render-action">
+              <div class="flex items-center justify-between gap-6 border-t border-border pt-4 max-[1100px]:flex-col max-[1100px]:items-stretch max-[1100px]:gap-3">
                 <div>
-                  <h3>画面确认后，制作完整视频</h3>
-                  <p class="muted">
+                  <h3 class="m-0 mb-1.5 text-[15px] font-semibold">
+                    画面确认后，制作完整视频
+                  </h3>
+                  <p class="muted max-w-[640px]">
                     {{ renderBlockReason || '使用当前校对与完整原声，保留原音频和已有成片。' }}
                   </p>
                 </div>
                 <Button
                   data-test="render-video"
-                  class="video-primary-action"
+                  class="video-primary-action h-9 min-h-9 shrink-0 rounded-md border-0 bg-primary px-5 font-semibold text-primary-foreground hover:enabled:brightness-95"
                   :disabled="busy || running || !completePlan || !paintingsReady"
                   @click="resume(true)"
                 >
                   <AppIcon name="video" />确认并生成视频
                 </Button>
               </div>
-            </section>
-            <div class="sticky-actions video-sticky-actions">
+            </Card>
+            <div class="sticky-actions mt-0 border-border">
               <span
                 class="save-status"
                 :class="{ 'is-dirty': dirty, 'is-saved': !dirty }"
@@ -1368,59 +1430,30 @@ onBeforeUnmount(() => {
           </template>
         </template>
       </div>
-      <section
+      <Card
         v-else
-        class="panel video-empty"
+        as="section"
+        class="grid justify-items-center gap-3 px-6 py-10 text-center"
       >
-        <AppIcon name="video" />
-        <h2>还没有视频任务</h2>
+        <AppIcon
+          name="video"
+          class="size-8 text-[var(--video-accent)]"
+        />
+        <h2 class="m-0 text-base font-semibold">
+          还没有视频任务
+        </h2>
         <p class="muted">
           选择本书音频和制作方式，准备字幕后，在这里查看进度和成片。
         </p>
-      </section>
+      </Card>
     </div>
   </div>
 </template>
 
 <style scoped>
-.video-page, .video-workspace, .video-task-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
-.video-backbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
-.video-backbar .back-link { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; font: 400 12px/18px var(--font-mono); }
-.video-backbar .back-link:hover, .video-backbar button .app-icon { color: var(--video-accent); }
-.video-backbar button { min-height: 30px; height: auto; padding: 6px 14px; flex-shrink: 0; font: 400 12px/16px var(--font-mono); }
-.video-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.video-heading h1 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: -.5px; }
-.video-heading p { margin: 4px 0 0; font-size: 14px; line-height: 20px; }
-.video-environment-badge { padding: 2px 10px; border: 1px solid var(--video-border); border-radius: 999px; background: var(--video-surface); color: var(--video-accent); font: 400 12px/16px var(--font-mono); }
-.video-page :deep(.project-navigation) { margin: 0; }
-.video-inputs, .video-job, .video-proofread, .video-refinement, .video-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 24px; min-width: 0; }
-.video-inputs { gap: 20px; }
-.video-setup { padding: 0; }
-.video-setup-trigger { display: flex; align-items: center; gap: 14px; width: 100%; padding: 18px 24px; text-align: left; }
-.video-setup-trigger > span { flex: 1; min-width: 0; display: grid; gap: 4px; }
-.video-setup-trigger > .app-icon:first-child { color: var(--video-accent); width: 22px; height: 22px; }
-.video-setup-trigger > .app-icon:last-child { transform: rotate(90deg); transition: transform 180ms; }
-.video-setup-trigger[data-state='open'] > .app-icon:last-child { transform: rotate(-90deg); }
-.video-setup-trigger::after { display: none; }
-.video-setup-trigger:hover { background: var(--accent); }
-.video-setup-trigger .video-section-title { border: 0; padding: 0; }
-.video-setup .video-inputs { border-top: 1px solid var(--border); }
-.video-setup .video-inputs[data-state='closed'] { padding: 0; border: 0; }
-.video-workspace .panel { margin: 0; background: var(--panel-surface); box-shadow: var(--panel-shadow); }
-.video-workspace .muted { margin: 0; font: 400 12px/1.75 var(--font-sans); }
-.video-inputs > .muted { line-height: 16px; }
-.video-workspace :deep(button), .video-workspace :deep(input) { font-family: var(--font-sans); font-size: 13px; }
-.video-workspace :deep(label) { margin: 0; }
-.video-workspace :deep([data-slot='select-trigger']) { background: var(--input-surface); }
-.video-section-title { display: flex; align-items: center; margin: 0; padding-left: 12px; border-left: 3px solid var(--video-accent); color: var(--foreground); font-size: 16px; line-height: 24px; font-weight: 650; }
-.video-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; }
-.video-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
-.video-field label { color: var(--text-secondary); font: 500 13px/20px var(--font-sans); }
-.video-field [role='combobox'] { width: 100%; min-width: 0; }
-.video-inputs [role='combobox'] { height: 42px; padding: 12px; }
-.video-subtitle-source { grid-column: 1 / -1; }
-.video-workspace :deep([data-slot='select-value']) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.video-field .muted { font-size: 12px; line-height: 1.65; }
+.video-setup-trigger > .app-icon:last-child, .video-runtime-trigger > .app-icon { transform: rotate(90deg); transition: transform 180ms; }
+.video-setup-trigger[data-state='open'] > .app-icon:last-child, .video-runtime-trigger[data-state='open'] > .app-icon { transform: rotate(-90deg); }
+.video-setup-trigger::after, .video-runtime-trigger::after { display: none; }
 .video-inputs :deep(.audio-player:not([data-theme='oled'])) { background: var(--player-surface); border-color: var(--player-line); }
 .video-workspace :deep(.audio-waveform) { padding: 12px; border: 1px solid var(--player-line); border-radius: 12px; background: var(--player-surface); }
 .video-workspace :deep(.waveform-surface), .video-workspace :deep(.waveform-image) { height: 48px; }
@@ -1431,90 +1464,6 @@ onBeforeUnmount(() => {
 .video-workspace :deep(.player-state) { padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--player-accent) 30%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--player-accent) 10%, transparent); }
 .video-workspace :deep(.player-jump) { width: auto; gap: 4px; background: var(--input-surface); }
 .video-workspace :deep(.player-jump span) { display: inline; font-size: 10px; }
-.video-primary-action { height: auto; min-height: 44px; padding: 12px 24px; border: 0; border-radius: 10px; color: var(--video-action-foreground); font-weight: 650; background: var(--video-action-gradient); box-shadow: var(--video-glow); }
-.video-primary-action:hover:not(:disabled) { filter: brightness(1.07); }
-.video-inputs > .video-primary-action { width: 100%; }
-.video-block-reason { margin-top: -12px; color: var(--warning); }
-.video-theme-field { grid-column: 1 / -1; }
-.video-runtime { padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--input-surface) 75%, transparent); }
-.video-inline-details { font-size: 12px; color: var(--muted-foreground); }
-.video-inline-details summary { cursor: pointer; font-weight: 500; color: var(--text-secondary); }
-.video-inline-details p { margin-top: 8px; }
-.video-runtime-trigger { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; text-align: left; }
-.video-runtime-trigger > span { display: grid; gap: 4px; min-width: 0; }
-.video-runtime-trigger .video-section-title { font-size: 14px; }
-.video-runtime-trigger .video-section-title { border-color: var(--info); }
-.video-runtime-trigger .muted { padding-left: 15px; font-size: 12px; }
-.video-runtime-trigger > .app-icon { transform: rotate(90deg); transition: transform 180ms; }
-.video-runtime-trigger::after { display: none; }
-.video-runtime-trigger[data-state='open'] > .app-icon { transform: rotate(-90deg); }
-.video-runtime-trigger:hover { background: color-mix(in srgb, var(--secondary) 40%, transparent); }
-.video-runtime-content { display: grid; gap: 20px; padding: 20px 24px 24px; border-top: 1px solid var(--border); }
-.video-runtime-content[data-state='closed'] { padding: 0; border: 0; }
-.video-path { display: flex; gap: 8px; min-width: 0; }
-.video-path input { min-width: 0; }
-.video-job-heading, .video-refinement-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
-.video-job-heading > div { min-width: 0; }
-.video-job-heading p { margin-top: 4px; padding-left: 15px; font-size: 12px; }
-.video-job-heading [role='combobox'] { width: auto; min-width: 0; max-width: 360px; }
-.video-task-workspace { scroll-margin-top: calc(var(--workspace-sticky-top) + 20px); }
-.video-section-nav { position: sticky; top: 72px; z-index: 20; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); box-shadow: var(--panel-shadow); }
-.video-section-links { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.video-section-links > span { padding-inline: 8px; font-size: 12px; color: var(--muted-foreground); }
-.video-section-links button { gap: 6px; }
-.video-section-links button.is-active { background: var(--video-surface); color: var(--video-accent); border: 1px solid var(--video-border); }
-.video-section-links .app-icon { color: var(--video-accent); }
-.video-mini-player { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-left: 12px; border-left: 1px solid var(--border); }
-.video-mini-time { font: 400 12px/18px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-.video-sticky-actions { margin-top: 0; border-color: var(--video-border); box-shadow: var(--video-glow); }
-.video-proofread, .video-refinement, .video-preview { scroll-margin-top: calc(var(--workspace-sticky-top) + 72px); }
-.video-proofread:focus-visible, .video-refinement:focus-visible, .video-preview:focus-visible { outline: 2px solid var(--video-accent); outline-offset: 4px; }
-.video-job-actions { gap: 12px; margin: 0; }
-.video-stop-action { color: var(--destructive); border-color: color-mix(in srgb, var(--destructive) 33%, transparent); }
-.video-publish-action { margin-left: auto; }
-.video-proofread .video-section-title { border-color: var(--info); }
-.video-scene-count { padding: 4px 12px; border-radius: 6px; color: var(--video-accent); background: var(--video-surface); font: 500 12px/20px var(--font-mono); white-space: nowrap; align-self: flex-start; }
-.video-editor-heading { display: grid; gap: 6px; }
-.video-draft-status { margin: -12px 0 0; }
-.video-draft-status p { font-size: 12px; }
-.video-editor-actions { margin: 0; padding-top: 16px; border-top: 1px solid var(--border); gap: 12px; }
-.video-preview-controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr) auto; gap: 16px; align-items: end; }
-.video-preview .video-section-title { border-color: var(--primary); }
-.video-preview-empty { display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 200px; padding: 24px; border: 1px dashed var(--input-border); border-radius: 12px; background: var(--input-surface); text-align: center; }
-.video-preview-empty > .app-icon { width: 28px; height: 28px; color: var(--video-accent); }
-.video-preview-empty strong { font-size: 14px; font-weight: 500; }
-.video-preview-empty p { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
-.video-cinema-stage, .video-preview-stage { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--video-border); border-radius: 16px; background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--video-accent) 12%, transparent), transparent 65%), var(--terminal); box-shadow: var(--panel-shadow); }
-.video-preview-stage { border-color: color-mix(in srgb, var(--info) 35%, var(--border)); background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--info) 9%, transparent), transparent 65%), var(--terminal); }
-.video-cinema-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.video-cinema-badge, .video-preview-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-.video-cinema-badge { border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
-.video-preview-badge { border: 1px solid color-mix(in srgb, var(--info) 35%, transparent); background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); }
-.video-cinema-badge .app-icon, .video-preview-badge .app-icon { width: 14px; height: 14px; }
-.video-cinema-meta { font: 400 12px/18px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.video-preview-loading { padding: 24px 0; text-align: center; }
-.video-thumbnails { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.video-thumbnail { display: grid; gap: 8px; text-align: left; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--card); min-width: 0; }
-.video-thumbnail img { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 4px; }
-.video-thumbnail span { font-size: 12px; overflow-wrap: anywhere; }
-.video-storyboard-notes { display: grid; gap: 8px; padding: 16px; border-left: 3px solid var(--warning); background: var(--warning-surface); border-radius: 0 8px 8px 0; }
-.video-storyboard-notes h3 { margin: 0; color: var(--warning); font-size: 14px; font-weight: 600; }
-.video-storyboard-notes ul { padding: 0; margin: 8px 0 0; max-height: 220px; overflow-y: auto; }
-.video-storyboard-notes li { display: flex; gap: 10px; align-items: baseline; margin-top: 6px; font: 400 13px/1.7 var(--font-sans); }
-.video-storyboard-notes button { padding: 0; height: auto; color: var(--primary); flex-shrink: 0; }
-.video-scenes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; max-height: 760px; overflow: auto; padding: 3px; }
-.video-render-action { display: flex; align-items: center; justify-content: space-between; gap: 24px; border-top: 1px solid var(--border); padding-top: 16px; }
-.video-render-action .muted { max-width: 640px; }
-.video-render-action h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
-.video-render-action button { flex-shrink: 0; }
-.video-empty { display: grid; justify-items: center; gap: 12px; padding: 40px 24px; text-align: center; }
-.video-empty > .app-icon { width: 32px; height: 32px; color: var(--video-accent); }
-.video-empty h2 { margin: 0; font-size: 16px; }
 video { display: block; width: 100%; max-height: 640px; aspect-ratio: 16 / 9; background: #020617; border: 1px solid color-mix(in srgb, var(--input-border) 70%, transparent); border-radius: 12px; box-shadow: 0 18px 36px -14px #00000080; }
-@media (max-width: 1100px) { .video-job-heading, .video-refinement-heading, .video-render-action { align-items: stretch; flex-direction: column; gap: 12px; } .video-job-heading [role='combobox'] { width: 100%; max-width: none; } }
-@media (max-width: 980px) { .video-form-grid, .video-scenes, .video-preview-controls { grid-template-columns: minmax(0, 1fr); } .video-mini-player { padding-left: 0; border-left: 0; } }
-@media (max-width: 600px) { .video-backbar { align-items: flex-start; flex-direction: column; gap: 12px; } .video-backbar button { align-self: flex-end; } .video-publish-action { margin-left: 0; } .video-thumbnails { grid-template-columns: minmax(0, 1fr); } .video-job-actions, .video-editor-actions { align-items: stretch; flex-direction: column; } }
-@media (max-width: 520px) { .video-inputs, .video-job, .video-proofread, .video-refinement, .video-preview { padding: 16px; } .video-runtime-content { padding: 16px; } .video-runtime-trigger, .video-setup-trigger { padding: 16px; } .video-runtime-trigger .muted { display: none; } .video-section-nav > span { flex-basis: 100%; } }
 @media (prefers-reduced-motion: reduce) { .video-setup-trigger > .app-icon, .video-runtime-trigger > .app-icon { transition: none; } }
-@media (prefers-reduced-transparency: reduce) { .video-workspace .panel { background: var(--card); } }
 </style>

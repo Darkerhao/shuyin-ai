@@ -2,6 +2,7 @@
 import { chapterIdFromQuery, chapterOwner, chapterQuery } from '../../types/chapter'
 import { displayPath } from '@/lib/displayPath'
 import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -23,6 +24,7 @@ import { useOperation } from '../../composables/useOperation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
 import { readDraft } from '../../services/drafts'
 import AppIcon from '../../components/AppIcon.vue'
+import PageLoading from '../../components/PageLoading.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import OperationFeedback from '../../components/OperationFeedback.vue'
@@ -541,8 +543,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="covers-page">
-    <div class="page-return-row">
+  <div class="covers-page text-foreground [&_.project-navigation]:m-0 [&_.project-navigation]:mb-6 [&_label]:m-0 [&_label]:mb-1.5 [&_label]:font-sans [&_label]:text-xs [&_label]:font-medium [&_label]:leading-[18px]">
+    <div class="page-return-row m-0 mb-6">
       <RouterLink
         class="back-link"
         :to="{ path: `/projects/${id}/writing`, query: chapterQuery(chapterId) }"
@@ -551,6 +553,7 @@ onMounted(async () => {
       </RouterLink>
       <Button
         variant="outline"
+        class="border-[var(--input-border)]/80 px-4 py-2 text-[var(--cover-accent)]"
         as-child
       >
         <RouterLink :to="{ path: `/projects/${id}/video`, query: chapterQuery(chapterId) }">
@@ -558,10 +561,13 @@ onMounted(async () => {
         </RouterLink>
       </Button>
     </div>
-    <header class="page-heading">
-      <div>
-        <div class="cover-page-title">
-          <h1>封面工坊</h1><Badge variant="outline">
+    <header class="page-heading m-0 mb-6">
+      <div class="w-full">
+        <div class="cover-page-title flex flex-wrap items-center gap-3 max-[600px]:gap-2">
+          <h1>封面工坊</h1><Badge
+            variant="outline"
+            class="rounded-full border-[var(--cover-accent)]/30 bg-[var(--cover-accent)]/15 px-2.5 py-0.5 font-mono text-xs font-normal leading-4 tracking-[-0.75px] text-[var(--cover-accent)]"
+          >
             {{ !ready || previewError || backgroundError || backgroundLoading ? '排版待核对' : '当前尺寸排版就绪' }}
           </Badge>
         </div><p class="muted">
@@ -588,7 +594,7 @@ onMounted(async () => {
     <OperationFeedback :error="autosave.error.value" />
     <section
       v-if="linkedCover"
-      class="mb-4 rounded-xl border bg-card p-4"
+      class="mb-4 rounded-lg border bg-card p-4"
       aria-label="本次流程成品封面"
     >
       <p class="text-sm text-muted-foreground">
@@ -603,9 +609,10 @@ onMounted(async () => {
       v-else-if="ready && route.query.coverVersion"
       error="指定封面版本不存在，请核对原流程。"
     />
-    <section
+    <Card
       v-if="generatedImage && generation"
-      class="panel"
+      as="section"
+      class="gap-0 p-6"
       aria-label="生成的封面背景"
     >
       <h2>{{ generation.coverText ? 'AI 整图封面已生成' : '背景已生成' }} · {{ generation.size?.width }} × {{ generation.size?.height }}</h2>
@@ -643,7 +650,7 @@ onMounted(async () => {
           保留当前封面
         </Button>
       </div>
-    </section>
+    </Card>
     <p
       v-if="generating"
       class="notice"
@@ -655,16 +662,16 @@ onMounted(async () => {
       :message="writingError"
       variant="warning"
     />
+    <PageLoading
+      :open="!ready && desktop && busy"
+      label="正在读取封面工坊…"
+    />
     <Button
-      v-if="!ready && desktop"
-      :disabled="busy"
+      v-if="!ready && desktop && !busy"
       type="button"
       @click="load"
     >
-      <AppIcon
-        name="refresh"
-        :class="{ spin: busy }"
-      />{{ busy ? '读取中…' : '重新读取' }}
+      <AppIcon name="refresh" />重新读取
     </Button>
     <ConfirmAction
       v-if="deletingPreset && selectedPreset"
@@ -676,11 +683,12 @@ onMounted(async () => {
       <p>删除后无法恢复此个人样式，当前封面和已保存的封面历史保持原样。</p>
     </ConfirmAction>
     <template v-if="ready">
-      <section
-        class="panel cover-size-bar"
+      <Card
+        as="section"
+        class="m-0 mb-6 flex-row items-center justify-between gap-4 p-5 max-[1279px]:flex-wrap max-[600px]:p-4"
         aria-label="封面尺寸设置"
       >
-        <div class="cover-size-description">
+        <div class="min-w-0 max-[1279px]:basis-full [&_svg]:text-[var(--cover-accent)]">
           <label
             for="cover-size"
           >当前编辑尺寸</label><Select
@@ -690,7 +698,7 @@ onMounted(async () => {
           >
             <SelectTrigger
               id="cover-size"
-              class="w-full min-w-0 sm:w-64"
+              class="w-full min-w-0 font-bold text-[var(--cover-accent)] sm:w-64"
             >
               <SelectValue />
             </SelectTrigger>
@@ -705,14 +713,15 @@ onMounted(async () => {
             </SelectContent>
           </Select>
 
-          <p class="muted">
+          <p class="muted m-0 mt-1.5 font-sans text-xs leading-[18px]">
             {{ embeddedText ? '当前为整图封面，文字已融入图片。其他比例请分别生成，确保文字完整。' : '文字、排版、背景和画面描述只修改当前尺寸。需要共用时主动应用，之后仍可分别调整。' }}
           </p>
         </div>
-        <div class="actions wrap">
+        <div class="actions wrap m-0 shrink-0 gap-3 max-[600px]:shrink max-[600px]:flex-wrap">
           <Button
             type="button"
             variant="outline"
+            class="px-4 py-2.5 max-[600px]:whitespace-normal"
             :disabled="busy || embeddedText"
             @click="shareCover(true)"
           >
@@ -721,13 +730,14 @@ onMounted(async () => {
           <Button
             type="button"
             variant="outline"
+            class="border-[var(--cover-accent)]/50 px-4 py-2.5 text-[var(--cover-accent)] max-[600px]:whitespace-normal"
             :disabled="busy || embeddedText"
             @click="shareCover(false)"
           >
             {{ isBlueGold ? '应用版式与文字到三尺寸' : '将当前封面应用到全部尺寸' }}
           </Button>
         </div>
-      </section>
+      </Card>
       <div class="cover-jump actions">
         <Button
           variant="outline"
@@ -758,13 +768,16 @@ onMounted(async () => {
         </Button>
       </p>
       <div
-        class="cover-workbench"
+        class="cover-workbench grid grid-cols-12 items-start gap-6 max-[1023px]:grid-cols-1"
         :data-view="coverView"
       >
-        <div class="cover-controls panel">
-          <div class="studio-editor-heading">
-            <h2><AppIcon name="sliders" /> 编辑封面</h2><Badge
-              class="editor-save-status"
+        <Card class="cover-controls col-span-5 m-0 gap-0 p-5 max-[1023px]:col-auto max-[600px]:p-4 [&_.muted]:font-sans [&_.muted]:text-xs [&_.muted]:leading-[18px]">
+          <div class="mb-5 flex items-center justify-between border-b border-border pb-3">
+            <h2 class="m-0 flex items-center gap-2 font-sans text-xs font-bold leading-4 tracking-[0.6px] text-heading [&_svg]:text-[var(--cover-accent)]">
+              <AppIcon name="sliders" /> 编辑封面
+            </h2><Badge
+              class="rounded px-2 py-0.5 font-sans text-[11px] font-medium leading-4"
+              :class="dirty ? 'border-warning/35 bg-[var(--warning-surface)] text-warning' : 'border-[var(--active-border)] bg-accent text-primary'"
               :data-dirty="dirty"
               variant="secondary"
             >
@@ -773,10 +786,11 @@ onMounted(async () => {
           </div>
           <Tabs
             v-model="activeTab"
+            class="gap-0"
             :unmount-on-hide="false"
           >
             <TabsList
-              class="w-full"
+              class="m-0 mb-5 flex w-full"
               aria-label="封面编辑"
             >
               <TabsTrigger
@@ -793,7 +807,10 @@ onMounted(async () => {
               @submit.prevent="save(false)"
             >
               <fieldset :disabled="busy">
-                <TabsContent value="text">
+                <TabsContent
+                  value="text"
+                  class="data-[state=active]:block [&_#cover-title]:font-semibold [&_#cover-title]:text-heading [&_textarea]:min-h-0"
+                >
                   <p
                     v-if="embeddedText"
                     class="notice"
@@ -810,7 +827,7 @@ onMounted(async () => {
                     id-prefix="cover"
                   />
                   <Collapsible
-                    class="cover-suggestions"
+                    class="mt-4 rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_60%,transparent)] p-3 text-xs text-muted-foreground"
                     :unmount-on-hide="false"
                   >
                     <CollapsibleTrigger class="disclosure-trigger">
@@ -842,13 +859,16 @@ onMounted(async () => {
                     </CollapsibleContent>
                   </Collapsible>
                 </TabsContent>
-                <TabsContent value="style">
+                <TabsContent
+                  value="style"
+                  class="data-[state=active]:block"
+                >
                   <section
                     v-if="writing?.coverDesign"
-                    class="cover-recommendation"
+                    class="rounded-lg border border-border bg-[var(--terminal)] p-4"
                     aria-label="AI 推荐排版"
                   >
-                    <h3>
+                    <h3 class="m-0 mb-3 flex items-center gap-1.5 font-sans text-xs font-semibold leading-4 text-primary">
                       <AppIcon name="sparkle" />AI 为本书推荐排版方案
                     </h3>
                     <CoverDesignPreview
@@ -862,6 +882,7 @@ onMounted(async () => {
                     <Button
                       type="button"
                       variant="outline"
+                      class="mt-3 w-full"
                       :disabled="busy"
                       @click="applyWritingDesign"
                     >
@@ -874,11 +895,11 @@ onMounted(async () => {
                   >
                     一键生成内容时会同时推荐字号与配色；也可直接选择下方样式。
                   </p>
-                  <h3 class="preset-heading">
+                  <h3 class="mt-4 mb-2 font-sans text-xs font-semibold leading-4 text-[var(--text-secondary)]">
                     精选推荐样式
                   </h3>
                   <div
-                    class="preset-grid"
+                    class="grid grid-cols-2 gap-2.5"
                     aria-label="默认封面样式"
                   >
                     <Button
@@ -887,7 +908,7 @@ onMounted(async () => {
                       :key="key"
                       type="button"
                       variant="ghost"
-                      class="style-card"
+                      class="block h-auto min-w-0 whitespace-normal rounded-lg border border-transparent p-3 text-left font-sans transition-[border-color] duration-150 hover:border-primary aria-pressed:border-primary"
                       :style="{ backgroundColor: template.style.backgroundColor, color: template.style.textColor }"
                       :aria-label="template.label"
                       :aria-pressed="isTemplateApplied(key)"
@@ -900,16 +921,19 @@ onMounted(async () => {
                       />
                       <template v-else>
                         <span
-                          class="preset-accent"
+                          class="mb-1.5 block h-0.5 w-5"
                           :style="{ backgroundColor: template.style.accentColor }"
                         />
-                        <strong>故事有引力</strong><span :style="{ color: template.style.subtitleColor }">一本书，一种新视角</span>
+                        <strong class="block text-xs leading-4">故事有引力</strong><span
+                          class="block text-[10px] leading-[14px]"
+                          :style="{ color: template.style.subtitleColor }"
+                        >一本书，一种新视角</span>
                       </template>
-                      <b>{{ template.label }} · {{ template.description.split(' · ')[0] }}</b>
+                      <b class="mt-2 block text-[11px] leading-[18px]">{{ template.label }} · {{ template.description.split(' · ')[0] }}</b>
                     </Button>
                   </div>
-                  <div class="typography-controls">
-                    <div class="form-grid">
+                  <div class="mt-4 rounded-lg border border-border bg-[color-mix(in_srgb,var(--input-surface)_80%,transparent)] p-4 font-sans text-xs leading-4 [&_input[type=color]]:h-[34px] [&_input[type=color]]:cursor-pointer [&_input[type=color]]:p-0.5 [&_input[type=number]]:text-center">
+                    <div class="grid grid-cols-2 gap-3 [&>*]:min-w-0 [&_label]:m-0 [&_label]:mb-1">
                       <div>
                         <label for="cover-font">字体</label><Select
                           v-model="draft.fontFamily"
@@ -971,7 +995,7 @@ onMounted(async () => {
                         />
                       </div>
                     </div>
-                    <div class="cover-colors">
+                    <div class="mt-3 grid grid-cols-2 gap-x-3 gap-y-4 border-t border-border pt-1 [&>*]:min-w-0 [&_label]:m-0 [&_label]:mb-1">
                       <div>
                         <label for="cover-text-color">主标题色</label><Input
                           id="cover-text-color"
@@ -991,7 +1015,7 @@ onMounted(async () => {
                     </div>
                   </div>
                   <Collapsible
-                    class="cover-suggestions"
+                    class="mt-4 rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_60%,transparent)] p-3 text-xs text-muted-foreground"
                     :unmount-on-hide="false"
                   >
                     <CollapsibleTrigger class="disclosure-trigger">
@@ -1022,7 +1046,7 @@ onMounted(async () => {
                           </SelectItem>
                         </SelectContent>
                       </Select>
-                      <div class="cover-colors">
+                      <div class="mt-3 grid grid-cols-2 gap-x-3 gap-y-4 [&>*]:min-w-0 [&_label]:mt-4">
                         <div>
                           <label for="cover-bg-color">底色</label><Input
                             id="cover-bg-color"
@@ -1106,9 +1130,9 @@ onMounted(async () => {
             </form>
             <TabsContent
               value="background"
-              class="background-panel"
+              class="space-y-4 data-[state=active]:block"
             >
-              <div class="background-source">
+              <div>
                 <label for="cover-background">背景来源</label>
                 <Select
                   :model-value="draft.backgroundAssetId"
@@ -1145,7 +1169,7 @@ onMounted(async () => {
               <Button
                 type="button"
                 variant="outline"
-                class="choose-image"
+                class="flex w-full py-2.5 text-[var(--text-secondary)] [&_svg]:text-[var(--cover-accent)]"
                 :disabled="busy"
                 title="支持 PNG、JPEG、WebP"
                 @click="chooseImage"
@@ -1166,10 +1190,13 @@ onMounted(async () => {
               </label>
               <div
                 v-if="draft.backgroundAssetId && !embeddedText"
-                class="cover-mask"
+                class="cover-mask rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_70%,transparent)] p-3.5"
               >
-                <div class="studio-field-heading">
-                  <label for="cover-overlay">底色蒙层遮罩</label><strong>{{ Math.round(draft.overlayOpacity * 100) }}%</strong>
+                <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
+                  <label
+                    for="cover-overlay"
+                    class="m-0 font-inherit"
+                  >底色蒙层遮罩</label><strong class="font-bold text-primary">{{ Math.round(draft.overlayOpacity * 100) }}%</strong>
                 </div>
                 <Slider
                   id="cover-overlay"
@@ -1182,10 +1209,11 @@ onMounted(async () => {
                   @update:model-value="draft.overlayOpacity = $event![0]!"
                 />
               </div>
-              <div class="background-actions">
+              <div class="flex gap-2">
                 <Button
                   type="button"
                   variant="outline"
+                  class="min-w-0 flex-1 py-2 text-[var(--text-secondary)]"
                   :disabled="busy || backgroundLoading || !draft.backgroundAssetId"
                   @click="loadBackground(draft.backgroundAssetId)"
                 >
@@ -1194,7 +1222,7 @@ onMounted(async () => {
                 <Button
                   type="button"
                   variant="outline"
-                  class="ai-toggle"
+                  class="min-w-0 flex-1 gap-1.5 border-[var(--active-border)] bg-[var(--input-surface)] py-2 font-semibold text-primary aria-[expanded=false]:bg-primary aria-[expanded=false]:text-primary-foreground"
                   :disabled="busy"
                   :aria-expanded="useAi"
                   @click="toggleAi"
@@ -1204,20 +1232,20 @@ onMounted(async () => {
               </div>
               <section
                 v-if="useAi"
-                class="ai-background"
+                class="relative rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_80%,transparent)] p-4 [&_label]:m-0 [&_label]:mb-1.5 [&_label]:font-sans [&_label]:text-xs [&_label]:font-medium [&_label]:leading-[18px]"
                 aria-label="可选 AI 背景"
               >
-                <div class="ai-heading">
-                  <h3>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="m-0 flex items-center gap-2 font-sans text-xs font-semibold leading-4 text-primary">
                     <i
-                      class="status-dot"
+                      class="status-dot size-1.5 bg-primary"
                       aria-hidden="true"
                     />AI 封面生成
                   </h3>
                   <Button
                     type="button"
                     variant="outline"
-                    class="ai-collapse"
+                    class="h-auto gap-1.5 rounded-md border-border bg-card px-2.5 py-1 font-medium text-[var(--text-secondary)] [&_svg]:size-3 [&_svg]:text-primary"
                     aria-label="收起 AI 生图面板"
                     :disabled="busy"
                     @click="useAi = false"
@@ -1233,8 +1261,14 @@ onMounted(async () => {
                     模型设置
                   </RouterLink> 添加。
                 </p>
-                <form @submit.prevent="generateBackground">
-                  <fieldset :disabled="busy || !imageModels.length">
+                <form
+                  class="mt-3.5"
+                  @submit.prevent="generateBackground"
+                >
+                  <fieldset
+                    class="space-y-3.5"
+                    :disabled="busy || !imageModels.length"
+                  >
                     <div class="mb-4 space-y-2">
                       <label class="flex items-center gap-2">
                         <Checkbox
@@ -1259,12 +1293,13 @@ onMounted(async () => {
                       </p>
                       <span class="text-sm font-medium">生成方式</span>
                       <div
-                        class="ai-generation-modes grid grid-cols-2 gap-2"
+                        class="grid grid-cols-2 gap-2"
                         role="group"
                         aria-label="AI 封面生成方式"
                       >
                         <Button
                           type="button"
+                          class="aria-pressed:border-[var(--cover-accent)] aria-pressed:bg-[var(--cover-accent)]/12 aria-pressed:text-[var(--cover-accent)]"
                           :variant="generationMode === 'background' ? 'secondary' : 'outline'"
                           :aria-pressed="generationMode === 'background'"
                           @click="generationMode = 'background'"
@@ -1273,6 +1308,7 @@ onMounted(async () => {
                         </Button>
                         <Button
                           type="button"
+                          class="aria-pressed:border-[var(--cover-accent)] aria-pressed:bg-[var(--cover-accent)]/12 aria-pressed:text-[var(--cover-accent)]"
                           :variant="generationMode === 'complete' ? 'secondary' : 'outline'"
                           :aria-pressed="generationMode === 'complete'"
                           @click="generationMode = 'complete'"
@@ -1307,7 +1343,7 @@ onMounted(async () => {
                         修改文字后需要重新生成，当前图片保持原样。
                       </p>
                     </div>
-                    <div class="ai-model-field">
+                    <div class="[&_[data-slot=select-value]]:font-medium">
                       <label for="cover-model">图片模型</label>
                       <Select
                         v-model="providerId"
@@ -1321,7 +1357,7 @@ onMounted(async () => {
                           <SelectValue placeholder="请选择图片模型">
                             <i
                               v-if="selectedImageModel"
-                              class="status-dot"
+                              class="status-dot size-1.5 bg-primary"
                             /><span>{{ selectedImageModel ? `${selectedImageModel.name} (${selectedImageModel.modelName})` : '请选择图片模型' }}</span>
                           </SelectValue>
                         </SelectTrigger>
@@ -1336,11 +1372,15 @@ onMounted(async () => {
                         </SelectContent>
                       </Select>
                     </div>
-                    <div class="ai-description-field">
-                      <div class="studio-field-heading">
-                        <label for="cover-description">画面描述</label><Button
+                    <div class="pb-1.5 [&_textarea]:block [&_textarea]:border-[var(--input-border)]/80 [&_textarea]:p-3 [&_textarea]:font-sans [&_textarea]:text-[13px] [&_textarea]:leading-[1.7]">
+                      <div class="mb-1.5 flex h-[16.5px] items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
+                        <label
+                          for="cover-description"
+                          class="m-0 text-[var(--text-secondary)]"
+                        >画面描述</label><Button
                           type="button"
                           variant="ghost"
+                          class="h-auto border-0 bg-transparent p-0 font-mono text-[10px] leading-[15px] text-inherit"
                           :disabled="!description.trim()"
                           @click="copyText(description, '画面描述')"
                         >
@@ -1350,7 +1390,8 @@ onMounted(async () => {
                       <Textarea
                         id="cover-description"
                         v-model="description"
-                        rows="4"
+                        class="min-h-44"
+                        rows="7"
                         maxlength="2000"
                         required
                         :placeholder="suggestedPrompt || (generationMode === 'complete' ? '描述画面主题、风格与希望的文字视觉效果' : '描述画面主体、场景、氛围和文字留白区域')"
@@ -1380,14 +1421,14 @@ onMounted(async () => {
                         class="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-all text-xs"
                       >{{ promptPreview }}</pre>
                     </div>
-                    <p class="ai-usage">
+                    <p class="m-0 font-sans text-xs leading-[1.7] text-muted-foreground [&_strong]:text-[var(--cover-accent)]">
                       按 <strong>{{ currentSize.label }}</strong> {{ generationMode === 'complete' ? '生成完整封面，文字直接融入图片。采用前请核对中文是否准确；修改图片内的文字需要重新生成。' : '请求无文字背景，中文由本地排版。' }}
                       服务返回尺寸不符时保留原封面并提示错误。书名、作者、画面描述{{ generationMode === 'complete' ? '及上方封面文字' : '' }}会发送至所选服务，可能产生模型费用。
                     </p>
-                    <div class="ai-generate-actions">
+                    <div class="pt-1">
                       <Button
                         type="submit"
-                        class="generate-background"
+                        class="flex w-full gap-2 bg-[var(--action-gradient)] py-2.5 font-bold text-primary-foreground shadow-[var(--primary-glow)]"
                         :disabled="!description.trim() || !providerId || (generationMode === 'complete' && !draft.title.trim())"
                       >
                         <AppIcon name="bolt" />{{ generationMode === 'complete' ? '生成当前尺寸整图封面' : '生成当前尺寸背景' }}
@@ -1398,7 +1439,7 @@ onMounted(async () => {
                 <Button
                   type="button"
                   variant="outline"
-                  class="refresh-models"
+                  class="mt-2 flex w-full gap-1.5 py-2 text-[var(--text-secondary)] [&_svg]:size-3.5 [&_svg]:text-[var(--cover-accent)]"
                   :disabled="busy"
                   @click="loadImageModels"
                 >
@@ -1420,13 +1461,14 @@ onMounted(async () => {
                 </div>
               </section>
               <section
-                class="cover-prompt-source"
+                class="rounded-lg border border-border bg-[var(--terminal)] p-3.5 font-sans text-xs leading-4"
                 aria-label="本书的画面提示词"
               >
-                <div class="studio-field-heading">
-                  <strong>{{ currentSize.label.split(' · ')[0] }} · 专属画面提示词</strong><Button
+                <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
+                  <strong class="font-bold text-heading">{{ currentSize.label.split(' · ')[0] }} · 专属画面提示词</strong><Button
                     type="button"
                     variant="ghost"
+                    class="h-auto border-0 bg-transparent p-0 font-inherit text-muted-foreground"
                     aria-label="复制封面提示词"
                     :disabled="!suggestedPrompt.trim()"
                     @click="copyText(suggestedPrompt, '封面提示词')"
@@ -1445,13 +1487,15 @@ onMounted(async () => {
                 <Textarea
                   id="cover-suggested-prompt"
                   aria-label="书籍专属画面提示词"
+                  class="mt-2 block min-h-36 rounded-md border-border p-2.5 font-sans text-xs leading-[1.6] text-[var(--text-secondary)]"
                   :model-value="suggestedPrompt"
-                  rows="3"
+                  rows="6"
                   readonly
                 />
                 <Button
                   type="button"
                   variant="secondary"
+                  class="mt-3 rounded-md px-3 py-1.5 font-sans text-xs font-medium leading-4 text-primary"
                   :disabled="busy || !suggestedPrompt.trim()"
                   @click="usePrompt"
                 >
@@ -1460,17 +1504,18 @@ onMounted(async () => {
               </section>
             </TabsContent>
           </Tabs>
-        </div>
-        <section
+        </Card>
+        <Card
           id="cover-preview"
+          as="section"
           tabindex="-1"
-          class="cover-preview panel"
+          class="cover-preview relative col-span-7 m-0 scroll-mt-[var(--workspace-sticky-top)] gap-0 overflow-visible p-6 max-[1023px]:col-auto max-[600px]:p-4"
           aria-label="封面预览"
         >
-          <div class="section-heading">
-            <h2>
+          <div class="section-heading m-0 mb-5">
+            <h2 class="flex items-center gap-2 font-sans text-[13px] font-semibold leading-[18px]">
               <i
-                class="status-dot"
+                class="status-dot size-1.5 bg-primary"
                 aria-hidden="true"
               /> 封面展示台
             </h2>
@@ -1480,7 +1525,7 @@ onMounted(async () => {
             >
               <Checkbox v-model="showGuides" />显示安全区
             </label>
-            <span class="preview-dimensions">{{ draft.width }} × {{ draft.height }}</span>
+            <span class="font-mono text-xs leading-4 text-muted-foreground">{{ draft.width }} × {{ draft.height }}</span>
           </div>
           <p
             v-if="backgroundLoading"
@@ -1548,17 +1593,19 @@ onMounted(async () => {
           </p>
           <div
             v-else
-            class="cover-inline-actions"
+            class="cover-inline-actions mt-5 flex items-center justify-between gap-3 pt-1 font-mono text-xs leading-4 text-muted-foreground max-[1279px]:flex-wrap max-[600px]:text-[11px] [&>span]:text-[11px]"
           >
-            <div>
+            <div class="flex items-center gap-3">
               <Button
                 variant="ghost"
+                class="h-auto border-0 bg-transparent p-0 font-inherit text-inherit hover:text-[var(--cover-accent)]"
                 :disabled="busy"
                 @click="editInline('title')"
               >
                 在画布编辑主标题
               </Button><span>·</span><Button
                 variant="ghost"
+                class="h-auto border-0 bg-transparent p-0 font-inherit text-inherit hover:text-[var(--cover-accent)]"
                 :disabled="busy"
                 @click="editInline('subtitle')"
               >
@@ -1569,21 +1616,25 @@ onMounted(async () => {
           </div>
           <div
             v-if="!embeddedText"
-            class="background-adjustments"
+            class="background-adjustments mt-5 rounded-lg border border-border bg-[color-mix(in_srgb,var(--input-surface)_60%,transparent)] p-4 font-sans text-xs leading-4"
           >
-            <div class="studio-field-heading">
-              <strong>拖动画布调整背景，也可用下方滑块精确微调</strong><Button
+            <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-[var(--text-secondary)]">
+              <strong class="font-semibold">拖动画布调整背景，也可用下方滑块精确微调</strong><Button
                 type="button"
                 variant="ghost"
+                class="h-auto border-0 bg-transparent p-0 font-sans text-xs font-medium leading-4 text-primary"
                 :disabled="busy || !background"
                 @click="Object.assign(draft, { backgroundX: 0.5, backgroundY: 0.5, backgroundZoom: 1 })"
               >
                 重置背景位置
               </Button>
             </div>
-            <div class="adjustment-field">
-              <div class="studio-field-heading">
-                <label for="background-zoom">背景缩放</label><span>{{ draft.backgroundZoom.toFixed(2) }} 倍</span>
+            <div class="mt-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
+                <label
+                  for="background-zoom"
+                  class="m-0 font-inherit"
+                >背景缩放</label><span>{{ draft.backgroundZoom.toFixed(2) }} 倍</span>
               </div>
               <Slider
                 id="background-zoom"
@@ -1596,9 +1647,12 @@ onMounted(async () => {
                 @update:model-value="draft.backgroundZoom = $event?.[0] ?? 1"
               />
             </div>
-            <div class="adjustment-field">
-              <div class="studio-field-heading">
-                <label for="background-x">背景水平位置</label><span>{{ backgroundOffset.x }} px</span>
+            <div class="mt-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
+                <label
+                  for="background-x"
+                  class="m-0 font-inherit"
+                >背景水平位置</label><span>{{ backgroundOffset.x }} px</span>
               </div>
               <Slider
                 id="background-x"
@@ -1611,9 +1665,12 @@ onMounted(async () => {
                 @update:model-value="draft.backgroundX = $event?.[0] ?? 0.5"
               />
             </div>
-            <div class="adjustment-field">
-              <div class="studio-field-heading">
-                <label for="background-y">背景垂直位置</label><span>{{ backgroundOffset.y }} px</span>
+            <div class="mt-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
+                <label
+                  for="background-y"
+                  class="m-0 font-inherit"
+                >背景垂直位置</label><span>{{ backgroundOffset.y }} px</span>
               </div>
               <Slider
                 id="background-y"
@@ -1627,12 +1684,12 @@ onMounted(async () => {
               />
             </div>
           </div>
-          <div class="cover-previews">
-            <div class="studio-field-heading">
-              <strong>{{ coverSizes.length }} 个独立封面 · 点击缩略图切换编辑</strong><span class="png-format"><i class="status-dot" />高清 PNG 格式</span>
+          <div class="mt-5 border-t border-border pt-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-[var(--text-secondary)]">
+              <strong class="font-bold max-[600px]:text-[11px]">{{ coverSizes.length }} 个独立封面 · 点击缩略图切换编辑</strong><span class="inline-flex items-center gap-1 whitespace-nowrap font-bold text-primary"><i class="status-dot size-1.5" />高清 PNG 格式</span>
             </div>
             <div
-              class="cover-thumbnails"
+              class="mt-3 grid grid-cols-3 gap-3"
               aria-label="三种比例并排预览"
             >
               <Button
@@ -1640,13 +1697,13 @@ onMounted(async () => {
                 :key="size.label"
                 type="button"
                 variant="ghost"
-                class="size-preview"
+                class="size-preview flex h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 whitespace-normal rounded-lg border border-border bg-[var(--input-surface)] p-2 text-center text-muted-foreground transition-[transform,border-color,background-color] duration-150 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-primary"
                 :aria-label="`编辑${size.label}`"
                 :aria-pressed="editor.activeSize === index"
                 :disabled="busy"
                 @click="changeSize(index)"
               >
-                <span class="size-preview-stage">
+                <span class="relative flex h-[clamp(88px,12vw,148px)] items-center justify-center rounded-md bg-[var(--terminal)] p-2.5 [&_canvas]:block [&_canvas]:h-auto [&_canvas]:max-h-full [&_canvas]:w-auto [&_canvas]:max-w-full [&_canvas]:rounded-[2px] [&_canvas]:object-contain [&_canvas]:shadow-[0_8px_12px_-5px_#00000066]">
                   <canvas
                     :ref="el => setPreviewCanvas(el, index)"
                     :style="{ aspectRatio: `${size.width}/${size.height}` }"
@@ -1655,10 +1712,10 @@ onMounted(async () => {
                   />
                   <span
                     v-if="editor.activeSize === index"
-                    class="size-preview-selected"
+                    class="absolute right-1 bottom-1 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground [&_svg]:size-[13px]"
                   ><AppIcon name="check" /><span class="sr-only">当前编辑</span></span>
                 </span>
-                <strong>{{ size.label.split(' · ')[0] }}</strong><span>{{ size.width }} × {{ size.height }}</span>
+                <strong class="mt-2.5 block font-mono text-xs font-bold leading-[18px]">{{ size.label.split(' · ')[0] }}</strong><span class="block font-mono text-[11px] font-normal leading-4 text-muted-foreground">{{ size.width }} × {{ size.height }}</span>
                 <span
                   v-if="editor.covers[index]!.backgroundAssetId && !backgrounds[editor.covers[index]!.backgroundAssetId!]?.image"
                   class="text-destructive"
@@ -1666,13 +1723,14 @@ onMounted(async () => {
               </Button>
             </div>
             <div
-              class="export-formats"
+              class="mt-3 flex flex-wrap items-center justify-between gap-3 pt-2 font-sans text-xs leading-4"
               aria-label="批量导出尺寸"
             >
-              <div>
+              <div class="flex flex-wrap gap-4">
                 <label
                   v-for="(size, index) in coverSizes"
                   :key="size.label"
+                  class="m-0 flex cursor-pointer items-center gap-1.5 font-inherit text-[var(--text-secondary)]"
                   :for="`cover-export-${index}`"
                 ><Checkbox
                   :id="`cover-export-${index}`"
@@ -1681,27 +1739,27 @@ onMounted(async () => {
                   @update:model-value="selectExport(index, $event === true)"
                 />{{ size.label.split(' · ')[0] }}</label>
               </div>
-              <span>批量导出选中</span>
+              <span class="whitespace-nowrap text-[11px] text-muted-foreground">批量导出选中</span>
             </div>
           </div>
-        </section>
+        </Card>
       </div>
       <Collapsible
         v-model:open="historyOpen"
-        class="history-panel"
+        class="history-panel mt-6 rounded-lg border border-border bg-card p-4"
         :unmount-on-hide="false"
       >
-        <CollapsibleTrigger class="disclosure-trigger history-trigger">
-          <AppIcon name="clock" /><span>封面历史 · {{ versions.length }} 个版本</span><span class="history-expand">展开历史</span>
+        <CollapsibleTrigger class="disclosure-trigger flex w-full items-center gap-2 font-sans text-xs font-medium leading-4 after:ml-0 after:text-muted-foreground [&_svg]:text-primary">
+          <AppIcon name="clock" /><span>封面历史 · {{ versions.length }} 个版本</span><span class="ml-auto text-xs text-primary">展开历史</span>
         </CollapsibleTrigger>
         <div
           v-if="selected"
-          class="history-current"
+          class="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_70%,transparent)] p-3 font-sans text-xs leading-4"
         >
-          <div>
-            <strong>v{{ selected.versionNo }} · {{ selected.config.width }} × {{ selected.config.height }} · {{ selected.exportedPath ? '已导出' : '编辑配置' }} · {{ new Date(selected.createdAt).toLocaleString() }}</strong><p
+          <div class="min-w-0">
+            <strong class="leading-[17px] text-[var(--editor-foreground)]">v{{ selected.versionNo }} · {{ selected.config.width }} × {{ selected.config.height }} · {{ selected.exportedPath ? '已导出' : '编辑配置' }} · {{ new Date(selected.createdAt).toLocaleString() }}</strong><p
               v-if="selected.exportedPath"
-              class="file-path"
+              class="file-path m-0 mt-0.5 truncate rounded-none bg-transparent p-0 text-[11px] text-muted-foreground"
               :title="displayPath(selected.exportedPath)"
             >
               {{ displayPath(selected.exportedPath) }}
@@ -1710,6 +1768,7 @@ onMounted(async () => {
           <Button
             type="button"
             variant="outline"
+            class="h-auto shrink-0 rounded-md px-3 py-1.5 font-inherit text-primary"
             :disabled="busy"
             @click="switchVersion(selected.id)"
           >
@@ -1719,11 +1778,13 @@ onMounted(async () => {
         <CollapsibleContent>
           <div
             v-if="historyOpen && recentExports.length"
-            class="cover-history-gallery"
+            class="my-4"
             aria-label="最近导出的封面"
           >
-            <p>最近导出 · 点击封面放大查看，恢复编辑请使用下方版本选择。</p>
-            <div class="cover-history-grid">
+            <p class="text-xs text-muted-foreground">
+              最近导出 · 点击封面放大查看，恢复编辑请使用下方版本选择。
+            </p>
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3 [&_figure]:m-0 [&_figure]:min-w-0">
               <CoverThumbnail
                 v-for="version in recentExports"
                 :key="version.id"
@@ -1759,7 +1820,7 @@ onMounted(async () => {
             </SelectContent>
           </Select>
           <Collapsible
-            class="preview-details"
+            class="mt-4 rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_60%,transparent)] p-3 text-xs text-muted-foreground"
             :unmount-on-hide="false"
           >
             <CollapsibleTrigger class="disclosure-trigger">
@@ -1788,15 +1849,15 @@ onMounted(async () => {
           </Collapsible>
         </CollapsibleContent>
       </Collapsible>
-      <div class="sticky-actions">
+      <div class="sticky-actions bottom-4 mt-6 border-border bg-card shadow-[var(--panel-shadow)]">
         <span
-          class="save-status"
+          class="save-status text-muted-foreground"
           :class="{ 'is-dirty': dirty }"
         ><i
-          class="status-dot"
+          class="status-dot size-1.5 bg-primary"
           aria-hidden="true"
         />{{ operation || (dirty ? autosave.status.value || '有未保存修改' : '编辑配置已保存') }}</span>
-        <div class="actions wrap">
+        <div class="actions wrap gap-2.5">
           <Button
             type="submit"
             form="cover-edit-form"
@@ -1831,181 +1892,17 @@ onMounted(async () => {
   </div>
 </template>
 <style scoped>
-.covers-page { color: var(--foreground); }
-.covers-page .panel { box-shadow: var(--panel-shadow); }
-.covers-page .page-return-row { margin: 0 0 24px; }
-.covers-page .page-return-row > :deep(a[data-slot='button']) { padding: 8px 16px; color: var(--cover-accent); border-color: color-mix(in srgb, var(--input-border) 80%, transparent); }
-.covers-page .page-heading { margin: 0 0 24px; }
-.cover-page-title { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.cover-page-title :deep([data-slot='badge']) { padding: 2px 10px; border: 1px solid color-mix(in srgb, var(--cover-accent) 30%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--cover-accent) 15%, transparent); color: var(--cover-accent); font: 400 12px/16px var(--font-mono); letter-spacing: -.75px; }
-.covers-page .page-heading > div { width: 100%; }
-.covers-page :deep(.project-navigation) { margin: 0 0 24px; }
-.covers-page :deep(.project-navigation .is-current) { color: var(--cover-accent); border-color: color-mix(in srgb, var(--cover-accent) 40%, transparent); background: color-mix(in srgb, var(--cover-accent) 15%, transparent); box-shadow: 0 0 15px #f59e0b40; }
-.covers-page :deep(.project-navigation .is-current .step-state[data-tone='neutral']) { background: var(--cover-accent); }
-.covers-page :deep([data-slot='button']) { font-family: var(--font-sans); }
-.covers-page :deep([data-slot='select-trigger']) { height: 38px; padding: 10px 14px; font: 400 12px/16px var(--font-sans); border-radius: 12px; }
-.covers-page :deep([data-slot='select-value']) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.covers-page :deep([data-slot='input']) { height: 38px; padding: 10px 16px; font: 400 13px/18px var(--font-sans); border-radius: 12px; }
-.covers-page label { margin: 0 0 6px; font: 500 12px/18px var(--font-sans); }
-.cover-size-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; margin: 0 0 24px; }
-.cover-size-description { min-width: 0; }
-.cover-size-description :deep([data-slot='select-trigger']) { color: var(--cover-accent); font-weight: 700; }
-.cover-size-description :deep(.app-icon) { color: var(--cover-accent); }
-.cover-size-description .muted { margin: 6px 0 0; font: 400 12px/18px var(--font-sans); }
-.cover-size-bar .actions { flex-shrink: 0; gap: 12px; margin: 0; }
-.cover-size-bar .actions button { padding: 10px 16px; }
-.cover-size-bar .actions button:last-child { border-color: color-mix(in srgb, var(--cover-accent) 50%, transparent); color: var(--cover-accent); }
-.cover-workbench { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; align-items: start; }
-.cover-controls { grid-column: span 5; padding: 20px; margin: 0; }
-.cover-controls :deep([data-slot='tabs']) { gap: 0; }
-.cover-preview { grid-column: span 7; padding: 24px; margin: 0; position: relative; overflow: visible; scroll-margin-top: var(--workspace-sticky-top); }
-.studio-editor-heading { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
-.studio-editor-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--heading); font: 700 12px/16px var(--font-sans); letter-spacing: .6px; }
-.studio-editor-heading .app-icon { color: var(--cover-accent); }
-.editor-save-status { font: 400 10px/15px var(--font-mono); color: var(--primary); background: color-mix(in srgb, var(--primary) 15%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); padding: 2px 8px; border-radius: 4px; }
-.editor-save-status[data-dirty='true'] { color: var(--cover-accent); background: color-mix(in srgb, var(--cover-accent) 15%, transparent); border-color: color-mix(in srgb, var(--cover-accent) 40%, transparent); }
-.cover-controls :deep([data-slot='tabs-list']) { display: flex; width: 100%; height: 44px; min-height: 44px; padding: 4px; margin: 0 0 20px; border: 1px solid color-mix(in srgb, var(--secondary) 80%, transparent); border-radius: 12px; gap: 0; background: color-mix(in srgb, var(--terminal) 80%, transparent); backdrop-filter: none; }
-.cover-controls :deep([data-slot='tabs-trigger']) { height: 34px; min-height: 34px; padding: 8px 0; border: 1px solid transparent; border-radius: 8px; font: 500 13px/18px var(--font-sans); }
-.cover-controls :deep([data-slot='tabs-trigger'][data-state='active']) { color: var(--cover-accent); background: var(--secondary); border-color: color-mix(in srgb, var(--cover-accent) 40%, transparent); box-shadow: 0 1px 2px #0000000d; font-weight: 700; }
-.cover-controls :deep([data-slot='tabs-content'][data-state='active']) { display: block; }
-.cover-controls :deep(textarea) { min-height: 0; padding: 12px; font: 400 13px/1.65 var(--font-sans); border-radius: 12px; }
-.cover-controls :deep(#cover-title) { color: var(--heading); font-size: 14px; line-height: 20px; font-weight: 700; }
-.cover-controls :deep([data-slot='tabs-content'][data-state='active']:not(.background-panel)) > label { margin-top: 16px; }
-.cover-controls :deep([data-slot='tabs-content'][data-state='active']:not(.background-panel)) > label:first-child { margin-top: 0; }
-.cover-controls .muted { font: 400 12px/18px var(--font-sans); }
-.cover-controls .form-grid, .cover-colors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
-.cover-controls .form-grid > *, .cover-colors > * { min-width: 0; }
-.cover-controls .form-grid label, .cover-colors label { margin-top: 16px; }
-.background-panel > * + * { margin-top: 16px; }
-.background-panel .choose-image { display: flex; width: 100%; padding: 10px 0; color: var(--text-secondary); }
-.background-panel .choose-image .app-icon { color: var(--cover-accent); }
-.cover-mask { padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--terminal) 70%, transparent); }
-.studio-field-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 400 12px/16px var(--font-mono); color: var(--muted-foreground); }
-.studio-field-heading label, .studio-field-heading strong { margin: 0; font: inherit; }
-.studio-field-heading strong { font-weight: 700; }
-.studio-field-heading button { padding: 0; border: 0; height: auto; font: inherit; background: transparent; color: inherit; }
-.cover-mask .studio-field-heading strong { color: var(--cover-accent); }
-.covers-page :deep([data-slot='slider']) { height: 16px; margin-top: 8px; }
-.covers-page :deep([data-slot='slider-track']) { height: 6px; background: var(--input-border); }
-.covers-page :deep([data-slot='slider-range']) { background: var(--cover-accent); }
-.covers-page :deep([data-slot='slider-thumb']) { width: 16px; height: 16px; border: 0; background: var(--cover-accent); box-shadow: none; }
-.background-actions { display: flex; gap: 8px; }
-.background-actions > button { min-width: 0; flex: 1; padding: 8px 0; color: var(--text-secondary); }
-.background-actions > .ai-toggle { gap: 6px; font-weight: 700; border-color: color-mix(in srgb, var(--cover-accent) 60%, transparent); color: var(--cover-accent); background: var(--input-surface); box-shadow: 0 0 12px #f59e0b40; }
-.background-actions .ai-toggle[aria-expanded='false'] { background: linear-gradient(90deg,#f59e0b,#fb923c); color: var(--on-bright); }
-.ai-background { position: relative; padding: 16px; border: 1px solid color-mix(in srgb, var(--cover-accent) 40%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--terminal) 90%, transparent); box-shadow: var(--panel-shadow); }
-.ai-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.ai-heading h3 { display: flex; align-items: center; gap: 8px; margin: 0; font: 700 12px/16px var(--font-mono); color: var(--cover-accent); letter-spacing: .6px; }
-.ai-heading .status-dot, .ai-model-field .status-dot { width: 8px; height: 8px; background: var(--cover-accent); }
-.ai-heading > .ai-collapse { gap: 6px; padding: 4px 10px; font-weight: 600; border-radius: 8px; color: var(--cover-accent); background: color-mix(in srgb, var(--cover-accent) 10%, transparent); border-color: color-mix(in srgb, var(--cover-accent) 30%, transparent); box-shadow: 0 1px 2px #0000000d; }
-.ai-heading .app-icon { width: 12px; height: 12px; color: var(--cover-accent); }
-.ai-background form { margin-top: 14px; }
-.ai-generation-modes [aria-pressed='true'] { border-color: var(--cover-accent); color: var(--cover-accent); background: color-mix(in srgb, var(--cover-accent) 12%, var(--card)); }
-.ai-background fieldset > * + * { margin-top: 14px; }
-.ai-background label { font: 500 12px/18px var(--font-sans); margin: 0 0 6px; }
-.ai-model-field :deep([data-slot='select-trigger']) { height: 34px; padding: 8px 12px; }
-.ai-model-field :deep([data-slot='select-trigger'] > .app-icon) { color: var(--cover-accent); }
-.ai-model-field :deep([data-slot='select-value']) { font-weight: 500; }
-.ai-description-field { padding-bottom: 6px; }
-.ai-description-field .studio-field-heading { height: 16.5px; margin-bottom: 6px; }
-.ai-description-field label { margin: 0; color: var(--text-secondary); }
-.ai-description-field button { font: 400 10px/15px var(--font-mono); }
-.ai-description-field :deep(textarea) { display: block; padding: 12px; font: 400 13px/1.7 var(--font-sans); border-color: color-mix(in srgb, var(--input-border) 80%, transparent); }
-.ai-usage { font: 400 12px/1.7 var(--font-sans); color: var(--muted-foreground); margin: 0; }
-.ai-usage strong { color: var(--cover-accent); }
-.ai-generate-actions { padding-top: 4px; }
-.ai-generate-actions > .generate-background { display: flex; width: 100%; padding: 10px 0; gap: 8px; font-weight: 700; background: var(--action-gradient); color: var(--primary-foreground); box-shadow: var(--primary-glow); }
-.ai-background > .refresh-models { display: flex; width: 100%; margin-top: 8px; padding: 8px 0; gap: 6px; color: var(--text-secondary); }
-.refresh-models .app-icon { width: 14px; height: 14px; color: var(--cover-accent); }
-.cover-prompt-source { padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--terminal); font: 400 12px/16px var(--font-mono); }
-.cover-prompt-source .studio-field-heading strong { color: var(--cover-accent); }
-.cover-prompt-source .studio-field-heading button { color: var(--muted-foreground); }
-.cover-prompt-source :deep(textarea) { display: block; margin-top: 8px; padding: 10px; border-color: var(--border); border-radius: 8px; color: var(--text-secondary); font: 400 11px/17.875px var(--font-mono); }
-.cover-prompt-source > button { margin-top: 12px; padding: 6px 12px; border-radius: 8px; color: var(--cover-accent); font: 400 11px/16px var(--font-mono); }
-.cover-preview > .section-heading { margin: 0 0 20px; }
-.cover-preview h2 { display: flex; align-items: center; gap: 8px; font: 700 12px/16px var(--font-mono); }
-.cover-preview h2 .status-dot { width: 8px; height: 8px; background: var(--primary); }
-.preview-dimensions { font: 400 12px/16px var(--font-mono); color: var(--muted-foreground); }
-.canvas-stage { position: relative; display: flex; align-items: center; justify-content: center; padding: 28px 20px; background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--cover-accent) 10%, transparent), transparent 70%), var(--terminal); border: 1px solid color-mix(in srgb, var(--cover-accent) 20%, var(--border)); border-radius: 16px; overflow: hidden; }
+.canvas-stage { position: relative; display: flex; align-items: center; justify-content: center; padding: 28px 20px; background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--cover-accent) 10%, transparent), transparent 70%), var(--terminal); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .canvas-stage > canvas { display: block; max-width: 100%; height: auto; border-radius: 4px; box-shadow: 0 22px 40px -16px #00000080, 0 0 0 1px #ffffff12; }
 .canvas-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--cover-accent) 30%, transparent); border-radius: 999px; background: #000000bf; color: #fcd34d; font: 400 10px/15px var(--font-mono); text-align: center; pointer-events: none; opacity: 0; transition: opacity 150ms; }
 .canvas-stage:hover .canvas-hint, .canvas-stage:focus-within .canvas-hint { opacity: 1; }
 .cover-inline-editor { position: absolute; z-index: 2; min-height: 38px; background: var(--card); color: var(--foreground); }
-.cover-inline-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 20px; padding-top: 4px; color: var(--muted-foreground); font: 400 12px/16px var(--font-mono); }
-.cover-inline-actions > div { display: flex; align-items: center; gap: 12px; }
-.cover-inline-actions button { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; height: auto; }
-.cover-inline-actions button:hover { color: var(--cover-accent); }
-.cover-inline-actions > span { font-size: 11px; }
-.background-adjustments { margin-top: 20px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--input-surface) 60%, transparent); font: 400 12px/16px var(--font-mono); }
-.background-adjustments > .studio-field-heading { color: var(--text-secondary); }
-.background-adjustments > .studio-field-heading strong { font-weight: 600; }
-.background-adjustments > .studio-field-heading button { color: var(--cover-accent); font: 400 12px/16px var(--font-mono); }
-.adjustment-field { margin-top: 12px; }
-.adjustment-field .studio-field-heading { font-size: 11px; }
-.adjustment-field label { margin: 0; font: inherit; }
-.adjustment-field :deep([data-slot='slider']) { height: 12px; margin-top: 4px; }
-.adjustment-field :deep([data-slot='slider-track']) { height: 4px; }
-.cover-previews { margin-top: 20px; padding-top: 8px; border-top: 1px solid var(--border); }
-.cover-previews > .studio-field-heading { color: var(--text-secondary); }
-.png-format { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-weight: 700; white-space: nowrap; }
-.png-format .status-dot { width: 6px; height: 6px; }
-.cover-thumbnails { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 12px; }
-.cover-thumbnails > .size-preview { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; width: 100%; min-width: 0; height: auto; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--input-surface); color: var(--muted-foreground); text-align: center; white-space: normal; transition: transform 200ms, border-color 200ms, box-shadow 200ms, background-color 200ms; }
-.size-preview[aria-pressed='true'] { border-color: var(--cover-accent); color: var(--cover-accent); box-shadow: inset 0 0 0 1px var(--cover-accent), var(--cover-glow); background: color-mix(in srgb, var(--cover-accent) 6%, var(--card)); }
-.size-preview-stage { position: relative; display: flex; align-items: center; justify-content: center; height: clamp(88px, 12vw, 148px); padding: 10px; background: var(--terminal); border-radius: 6px; }
-.size-preview canvas { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 2px; box-shadow: 0 8px 12px -5px #00000066; }
-.size-preview-selected { position: absolute; right: 4px; bottom: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--card); background: var(--cover-accent); }
-.size-preview-selected .app-icon { width: 13px; height: 13px; }
-.size-preview > strong { display: block; margin-top: 10px; font: 700 12px/18px var(--font-mono); }
-.size-preview > span:not(.size-preview-stage) { display: block; font: 400 11px/16px var(--font-mono); color: var(--muted-foreground); }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) { .size-preview:hover:not(:disabled), .size-preview[aria-pressed='true'] { transform: translateY(-3px); } }
-.cover-history-gallery { margin: 16px 0; }
-.cover-history-gallery > p { font-size: 12px; color: var(--muted-foreground); }
-.cover-history-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
-.cover-history-grid :deep(figure) { min-width: 0; margin: 0; }
-.export-formats { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 8px; font: 400 12px/16px var(--font-mono); }
-.export-formats > div { display: flex; flex-wrap: wrap; gap: 16px; }
-.export-formats label { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-secondary); font: inherit; cursor: pointer; }
-.export-formats > span { color: var(--cover-accent); font-size: 11px; white-space: nowrap; }
-.export-formats :deep([data-slot='checkbox'][data-state='checked']) { background: var(--cover-accent); border-color: var(--cover-accent); color: var(--primary-foreground); }
-.cover-suggestions, .preview-details { margin-top: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--terminal) 60%, transparent); color: var(--muted-foreground); font-size: 12px; }
-.cover-recommendation { padding: 16px; border: 1px solid color-mix(in srgb, var(--cover-accent) 30%, transparent); border-radius: 12px; background: var(--terminal); }
-.cover-recommendation h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; color: var(--cover-accent); font: 700 12px/16px var(--font-mono); }
-.cover-recommendation > button { width: 100%; margin-top: 12px; padding: 8px 0; border-color: color-mix(in srgb, var(--cover-accent) 40%, transparent); color: var(--cover-accent); background: color-mix(in srgb, var(--cover-accent) 15%, transparent); font-weight: 700; }
-.preset-heading { margin: 16px 0 8px; color: var(--text-secondary); font: 600 12px/16px var(--font-mono); }
-.preset-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
-.cover-controls .style-card { display: block; height: auto; min-width: 0; padding: 12px; border: 1px solid transparent; border-radius: 12px; text-align: left; white-space: normal; font-family: var(--font-mono); transition: border-color 150ms; }
-.style-card .preset-accent { display: block; width: 20px; height: 2px; margin-bottom: 6px; }
-.style-card strong { display: block; font-size: 12px; line-height: 16px; }
-.style-card > span:not(.preset-accent) { display: block; font-size: 9px; line-height: 13.5px; }
-.style-card b { display: block; margin-top: 8px; font-size: 10px; line-height: 18.5px; }
-.style-card:hover, .style-card[aria-pressed='true'] { border-color: var(--cover-accent); }
-.typography-controls { margin-top: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--input-surface) 80%, transparent); font: 400 12px/16px var(--font-mono); }
-.typography-controls .form-grid { gap: 12px; }
-.typography-controls .form-grid label, .typography-controls .cover-colors label { margin: 0 0 4px; }
-.typography-controls .cover-colors { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--border); }
-.covers-page .typography-controls :deep([data-slot='input']), .covers-page .typography-controls :deep([data-slot='select-trigger']) { height: 30px; padding: 6px 10px; border-radius: 8px; font: inherit; }
-.covers-page .typography-controls :deep(input[type='number']) { text-align: center; }
-.covers-page .typography-controls :deep(input[type='color']) { height: 34px; padding: 2px; cursor: pointer; }
-.covers-page > .history-panel { margin-top: 24px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-surface); }
-.history-trigger { display: flex; width: 100%; align-items: center; gap: 8px; font: 400 12px/16px var(--font-mono); }
-.history-trigger .app-icon { color: var(--cover-accent); }
-.history-trigger::after { margin-left: 0; color: var(--cover-accent); }
-.history-expand { margin-left: auto; color: var(--cover-accent); font-size: 11px; }
-.history-current { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--terminal) 70%, transparent); font: 400 11px/16px var(--font-mono); }
-.history-current > div { min-width: 0; }
-.history-current strong { color: var(--editor-foreground); line-height: 17px; }
-.history-current .file-path { margin: 2px 0 0; padding: 0; border-radius: 0; background: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 10px; }
-.history-current > button { flex-shrink: 0; height: auto; padding: 6px 12px; border-radius: 8px; color: var(--cover-accent); font: inherit; }
-.covers-page > .sticky-actions { margin-top: 24px; border-color: color-mix(in srgb, var(--cover-accent) 40%, transparent); bottom: 16px; box-shadow: var(--panel-shadow); background: var(--panel-surface); }
-.sticky-actions .save-status { color: var(--muted-foreground); }
-.sticky-actions .status-dot { width: 8px; height: 8px; background: var(--cover-accent); }
-.sticky-actions .actions { gap: 12px; }
-.sticky-actions .actions button:nth-child(2) { color: var(--cover-accent); border-color: color-mix(in srgb, var(--cover-accent) 50%, transparent); }
-.sticky-actions .actions > button:last-child { font-weight: 700; background: linear-gradient(90deg,#fbbf24,#fb923c,#f59e0b); color: var(--on-bright); box-shadow: var(--cover-glow); }
 .cover-jump { display: none; }
-@media (prefers-reduced-transparency: reduce) { .covers-page .panel, .covers-page .sticky-actions { backdrop-filter: none; background: var(--card); } }
-@media (max-width: 1279px) { .cover-size-bar { flex-wrap: wrap; } .cover-size-description { flex-basis: 100%; } .cover-inline-actions { flex-wrap: wrap; } }
-@media (max-width: 1023px) { .cover-workbench { grid-template-columns: minmax(0,1fr); } .cover-controls, .cover-preview { grid-column: auto; } .cover-jump { display: flex; margin: 0 0 16px; position: sticky; top: var(--workspace-sticky-top); z-index: 6; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); } .cover-workbench[data-view='edit'] .cover-preview, .cover-workbench[data-view='preview'] .cover-controls { display: none; } .cover-jump [aria-pressed='true'] { color: var(--cover-accent); background: color-mix(in srgb, var(--cover-accent) 15%, transparent); } .cover-controls, .cover-preview { scroll-margin-top: calc(var(--workspace-sticky-top) + 64px); } }
-@media (max-width: 600px) { .cover-size-bar, .cover-controls, .cover-preview { padding: 16px; } .cover-size-bar .actions { flex-shrink: 1; flex-wrap: wrap; } .cover-size-bar .actions button { white-space: normal; } .studio-field-heading { flex-wrap: wrap; } .ai-heading { flex-wrap: wrap; } .export-formats { flex-wrap: wrap; } .cover-page-title { gap: 8px; } .cover-previews .studio-field-heading > strong { font-size: 11px; } .cover-inline-actions { font-size: 11px; } }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) { .size-preview:hover:not(:disabled), .size-preview[aria-pressed='true'] { transform: translateY(-3px); } }
+@media (max-width: 1023px) {
+  .cover-jump { display: flex; margin: 0 0 16px; position: sticky; top: var(--workspace-sticky-top); z-index: 6; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .cover-workbench[data-view='edit'] .cover-preview, .cover-workbench[data-view='preview'] .cover-controls { display: none; }
+  .cover-jump [aria-pressed='true'] { color: var(--cover-accent); background: color-mix(in srgb, var(--cover-accent) 15%, transparent); }
+  .cover-controls, .cover-preview { scroll-margin-top: calc(var(--workspace-sticky-top) + 64px); }
+}
 </style>

@@ -327,7 +327,7 @@ watch(router.currentRoute, async (to, from) => {
         <RouterLink
           v-if="update && route.path !== '/about'"
           to="/about"
-          class="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-accent px-4 py-3 text-sm text-primary"
+          class="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-accent px-4 py-3 text-sm text-primary"
           aria-live="polite"
         >
           <span>书引 AI v{{ update.version }} {{ updateStatus === 'ready' ? '已下载，可以安装' : updateStatus === 'downloading' ? '正在后台下载' : updateStatus === 'restart' ? '已安装，请重启' : '可用' }}</span>
