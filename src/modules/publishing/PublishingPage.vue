@@ -480,6 +480,25 @@ onMounted(() => { if (desktop) void loadTask() })
       <AppIcon name="refresh" />重新读取
     </Button>
     <template v-if="loaded">
+      <Alert
+        v-if="selected?.contentCheckWarnings?.length"
+        variant="warning"
+        role="status"
+        aria-label="音频内容提醒"
+        class="block px-4 py-3 text-xs leading-relaxed"
+      >
+        <p class="m-0 font-medium">
+          音频内容提醒（发布前请试听确认）：
+        </p>
+        <ul class="m-0 mt-1 pl-[18px]">
+          <li
+            v-for="(warning, index) in selected.contentCheckWarnings"
+            :key="index"
+          >
+            {{ warning }}
+          </li>
+        </ul>
+      </Alert>
       <Card
         as="section"
         class="gap-0 p-6 max-[560px]:p-5"

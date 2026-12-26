@@ -25,8 +25,16 @@ const { busy, error, message, run } = useOperation()
 const filters = ['ready', 'draft', 'published'] as const
 const visible = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
-  return tasks.value.filter(task => task.status === status.value && [task.projectTitle, task.title].some(text => text.toLocaleLowerCase().includes(query)))
+  return tasks.value.filter(task => task.status === status.value && [task.projectTitle, task.chapterTitle ?? '', task.title].some(text => text.toLocaleLowerCase().includes(query)))
 })
+function taskScheduleLabel(task: PublishQueueItem) {
+  return task.scheduledAt ? `定时 ${task.scheduledAt.slice(0, 16).replace('T', ' ')}（北京时间）` : '立即发布'
+}
+function taskCollectionName(task: PublishQueueItem) {
+  if ((task.platform ?? 'douyin') === 'kuaishou') return task.kuaishouCollection || ''
+  if (!task.douyinCollection) return ''
+  return task.douyinCollection.name ?? '不加入合集'
+}
 const load = () => run(async () => { tasks.value = await listPublishQueue(); loaded.value = true })
 async function copyLink(link: string) {
   error.value = ''; message.value = ''
@@ -195,13 +203,23 @@ onMounted(() => { if (desktop) void load() })
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="min-w-0 flex-1">
             <p class="m-0 mb-2 font-sans text-xs tabular-nums text-muted-foreground">
-              {{ publishPlatforms[task.platform ?? 'douyin'] }} · {{ task.projectTitle }}
+              {{ publishPlatforms[task.platform ?? 'douyin'] }} · {{ task.projectTitle }}{{ task.chapterTitle ? ` · ${task.chapterTitle}` : '' }}
             </p>
             <h2 class="m-0 break-words text-lg leading-[26px] font-bold text-heading">
               {{ task.title || (task.platform === 'kuaishou' && task.description.slice(0, 30)) || '未填写发布标题' }}
             </h2>
             <p class="muted mt-2 mb-0 font-sans text-xs tabular-nums">
               {{ task.record ? '发布于 ' + new Date(task.record.publishedAt).toLocaleString() : '创建于 ' + new Date(task.createdAt).toLocaleString() }}
+            </p>
+            <p
+              v-if="task.status !== 'published'"
+              class="muted mt-1.5 mb-0 font-sans text-xs tabular-nums"
+            >
+              {{ taskScheduleLabel(task) }}<template v-if="(task.platform ?? 'douyin') === 'douyin'">
+                · {{ task.allowDownload ? '允许保存' : '不允许保存' }}
+              </template><template v-if="taskCollectionName(task)">
+                · 合集：{{ taskCollectionName(task) }}
+              </template>
             </p>
           </div>
           <Badge
@@ -218,6 +236,25 @@ onMounted(() => { if (desktop) void load() })
           class="block border-[var(--cover-border)] px-3 py-2.5 text-xs"
         >
           待完成：{{ task.checklist.filter(item => !item.passed).map(item => item.label).join('；') || '重新生成有效任务包' }}
+        </Alert>
+        <Alert
+          v-if="task.contentCheckWarnings?.length"
+          variant="warning"
+          role="status"
+          aria-label="音频内容提醒"
+          class="block px-3 py-2.5 text-xs"
+        >
+          <p class="m-0 font-medium">
+            音频内容提醒（发布前请试听确认）：
+          </p>
+          <ul class="m-0 mt-1 pl-[18px]">
+            <li
+              v-for="(warning, index) in task.contentCheckWarnings"
+              :key="index"
+            >
+              {{ warning }}
+            </li>
+          </ul>
         </Alert>
         <template v-if="task.record">
           <p

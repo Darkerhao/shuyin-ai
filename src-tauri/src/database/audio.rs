@@ -637,7 +637,7 @@ impl Database {
         .map_err(|error| error.to_string())?;
         self.with_connection(|connection| {
             let transaction = connection.transaction().map_err(|error| error.to_string())?;
-            if automation.is_none() && transaction.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE project_id=?1 AND json_extract(input_json,'$.workflowVersion')=2 AND status NOT IN ('completed','cancelled'))",[project_id],|row| row.get::<_,bool>(0)).map_err(|error| error.to_string())? {
+            if automation.is_none() && transaction.query_row(&format!("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE project_id=?1 AND json_extract(input_json,'$.workflowVersion')=2 AND status IN {})", super::automation::PRODUCTION_QUEUE_STATUSES),[project_id],|row| row.get::<_,bool>(0)).map_err(|error| error.to_string())? {
                 return Err("本书正在自动制作，请查看本次音频任务，或停止流程后手动制作。".into());
             }
             if let Some(existing) = active_job(&transaction)? {

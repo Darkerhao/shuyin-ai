@@ -1,5 +1,9 @@
 # 书引 AI 项目 AI 编程规则
 
+## 生产队列与最终发布解耦边界（2026-12-26）
+
+「放入待发布池」模式仅自动完成内容、音频、封面、视频与本地发布任务包导出，不打开或操纵抖音窗口，也不代表作品已上传或已发布；「制作后自动上传抖音」模式仍停在 `awaiting_publish` 等待人工检查与点击发布。两类模式均保留 `publish_started` 单次上传防重保护、已取消流程／已发布任务拦截及人工结果登记边界；`PublishQueuePage` 列表点击只打开详情页，不得自动触发上传。旧任务缺失 `publishDelivery` 时必须按 `upload` 兼容读取，不得静默改写原授权。
+
 ## 典藏蓝金封面（2026-12-19）
 
 仅典藏蓝金使用 publishing-v17、publishing-revision-v15、content-check-v8、cover-background-v4、cover-complete-v4。书名单独呈现，画面独立留白。无字模式禁止文字和装饰。整图只绘制最终非空清单，校核改字仅使受影响的整图失效。详见[版式设计与实施验证](COVER-BLUE-GOLD-DESIGN.md)。

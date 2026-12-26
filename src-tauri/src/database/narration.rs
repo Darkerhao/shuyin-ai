@@ -82,7 +82,7 @@ impl Database {
             let book = projects::get(&tx,&input.project_id)?;
             if book.input.status == "archived" { return Err("请先恢复已归档的项目。".into()); }
             if tx.query_row("SELECT EXISTS(SELECT 1 FROM ai_tasks WHERE kind='local_narration' AND status IN ('pending','running'))", [], |r|r.get::<_,bool>(0)).map_err(|e|e.to_string())? { return Err("已有单人配音正在生成，请等待完成或取消。".into()); }
-            if tx.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE project_id=?1 AND status NOT IN ('completed','cancelled'))", [&input.project_id], |r|r.get::<_,bool>(0)).map_err(|e|e.to_string())? {return Err("请先结束本书的自动制作流程，再开始单人配音。".into());}
+            if tx.query_row(&format!("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE project_id=?1 AND status IN {})", super::automation::PRODUCTION_QUEUE_STATUSES), [&input.project_id], |r|r.get::<_,bool>(0)).map_err(|e|e.to_string())? {return Err("请先结束本书的自动制作流程，再开始单人配音。".into());}
             let id = projects::new_id(&tx)?;
             let mut frozen = serde_json::to_value(input).map_err(|e|e.to_string())?;
             frozen["settings"] = serde_json::to_value(settings).map_err(|e|e.to_string())?;

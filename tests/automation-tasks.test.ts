@@ -156,3 +156,29 @@ it('shows FIFO positions and cancellation without offering to jump the queue', a
   await flushPromises();
   expect(wrapper.get('[data-status="queued"]').text()).toContain('排队中 · 第 1 位');
 });
+
+it('shows pool delivery wording, keeps summary as working alongside awaiting_publish, and links to the ready pool', async () => {
+  const poolRun = fixture({ status: 'running', stage: 'publishing', publishTaskId: 'pub1' })
+  poolRun.input.selection.publishDelivery = 'pool'
+  const awaitingRun = fixture({
+    id: 'awaiting1',
+    status: 'awaiting_publish',
+    stage: 'publishing',
+    publishTaskId: 'pub0',
+    error: '视频、文案、双封面、禁止保存和定时发布设置已填写。请在抖音窗口检查并点击发布；平台若要求声明，请按实际内容确认。',
+  })
+  const wrapper = await render(poolRun)
+  expect(wrapper.get('summary.automation-studio-trigger').text()).toContain('进行中 · 生成待发布任务包')
+  expect(wrapper.text()).toContain('放入待发布池')
+  expect(wrapper.text()).toContain('本条制作完成后会自动生成任务包放入「发布任务 · 待发布」')
+
+  automationRuns.value = [awaitingRun, poolRun, fixture({ id: 'queued1', status: 'queued', stage: 'writing' })]
+  await flushPromises()
+  expect(wrapper.get('.automation-trigger-status').text()).toBe('进行中 · 生成待发布任务包')
+  expect(wrapper.text()).toContain('视频、文案、双封面、禁止保存和定时发布设置已填写')
+  expect(wrapper.find('a[href="/publishing?status=ready"]').text()).toBe('前往待发布池')
+
+  automationRuns.value = [awaitingRun, { ...poolRun, status: 'waiting_user', error: '模型失败' }]
+  await flushPromises()
+  expect(wrapper.get('.automation-trigger-status').text()).toBe('需要处理')
+});

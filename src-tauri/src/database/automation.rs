@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+pub(super) const PRODUCTION_SLOT_STATUSES: &str = "('running','paused','waiting_user')";
+pub(super) const PRODUCTION_QUEUE_STATUSES: &str = "('running','paused','waiting_user','queued')";
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartAutomationInput {
@@ -47,6 +50,14 @@ pub struct StartAutomationInput {
     pub scheduled_at: Option<String>,
     #[serde(default)]
     pub schedule_from_run_id: Option<String>,
+    #[serde(default = "default_publish_delivery")]
+    pub publish_delivery: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bind_account: Option<bool>,
+}
+
+fn default_publish_delivery() -> String {
+    "upload".into()
 }
 
 fn scheduled_publish_mode() -> String {
@@ -78,7 +89,8 @@ pub struct FrozenInput {
     pub model_retry: ModelRetry,
     #[serde(default = "enabled_retry")]
     pub image_model_retry: ModelRetry,
-    pub account: crate::douyin::flow::Account,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<crate::douyin::flow::Account>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chapter_source: Option<super::chapters::ChapterSource>,
 }
@@ -240,6 +252,10 @@ impl AutomationRun {
             slot,
         }
     }
+}
+
+pub struct AutomaticPublishTarget {
+    pub account: Option<crate::douyin::flow::Account>,
 }
 
 pub struct CoverStep {
@@ -480,7 +496,8 @@ fn reset_generation(connection: &Connection, run: &AutomationRun) -> Result<(), 
 }
 
 pub(super) fn recover(connection: &Connection) -> Result<(), String> {
-    connection.execute(&format!("UPDATE automation_runs SET status='paused',run_id=run_id+1,error='应用已重开或恢复备份。请核对原任务后继续，已有音频和网页上传不会自动重发。',updated_at={NOW} WHERE status IN ('running','waiting_user','awaiting_publish')"), []).map_err(|e| e.to_string())?;
+    connection.execute(&format!("UPDATE automation_runs SET status='paused',run_id=run_id+1,error='应用已重开或恢复备份。请核对原任务后继续，已有音频和网页上传不会自动重发。',updated_at={NOW} WHERE status IN ('running','waiting_user')"), []).map_err(|e| e.to_string())?;
+    connection.execute(&format!("UPDATE automation_runs SET run_id=run_id+1,error='应用已重开或恢复备份，原抖音窗口已关闭。请前往发布详情核对原草稿或已发布作品并记录结果。',updated_at={NOW} WHERE status='awaiting_publish'"), []).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -567,32 +584,38 @@ impl Database {
         allow_existing: bool,
     ) -> Result<(), String> {
         self.with_connection(|connection| {
-            let row: Option<(String, String, bool)> = connection
+            let row: Option<(String, String, bool, String)> = connection
                 .query_row(
-                    "SELECT id,status,publish_started FROM automation_runs WHERE publish_task_id=?1",
+                    "SELECT r.id,r.status,r.publish_started,t.status
+                     FROM automation_runs r
+                     JOIN publish_tasks t ON t.id=r.publish_task_id
+                     WHERE r.publish_task_id=?1",
                     [task_id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()
                 .map_err(|e| e.to_string())?;
-            let Some((id, status, started)) = row else {
+            let Some((id, status, started, task_status)) = row else {
                 return Ok(());
             };
-            if matches!(status.as_str(), "completed" | "cancelled") {
-                return Err("自动流程已结束，已停止上传。".into());
+            if status == "cancelled" || task_status == "published" {
+                return Err("自动流程已取消或作品已发布，已停止上传。".into());
             }
             if started {
                 return if allow_existing {
                     Ok(())
                 } else {
-                    Err("上次上传已经开始，请先核对官方页草稿或已发布作品，不会自动再次上传。".into())
+                    Err(
+                        "上次上传已经开始，请先核对官方页草稿或已发布作品，不会自动再次上传。"
+                            .into(),
+                    )
                 };
             }
             connection
                 .execute(
                     &format!(
                         "UPDATE automation_runs SET publish_started=1,updated_at={NOW}
-                         WHERE id=?1 AND status NOT IN ('completed','cancelled')"
+                         WHERE id=?1 AND status!='cancelled'"
                     ),
                     [&id],
                 )
@@ -779,13 +802,19 @@ impl Database {
     pub fn create_automation(
         &self,
         mut input: StartAutomationInput,
-        account: crate::douyin::flow::Account,
+        account: Option<crate::douyin::flow::Account>,
     ) -> Result<AutomationRun, String> {
         if input.request_key.trim().is_empty()
             || input.request_key.len() > 100
             || !matches!(input.format.as_str(), "deep_dive" | "brief")
         {
             return Err("自动任务标识或音频形式无效。".into());
+        }
+        if !matches!(input.publish_delivery.as_str(), "pool" | "upload") {
+            return Err("请选择有效的发布交付方式。".into());
+        }
+        if input.publish_delivery == "upload" && account.is_none() {
+            return Err("请先打开抖音窗口、登录并确认本次自动制作使用的账号。".into());
         }
         crate::video::validate_new_theme(&input.theme)?;
         if !matches!(input.publish_mode.as_str(), "immediate" | "scheduled") {
@@ -842,7 +871,7 @@ impl Database {
             if let Some(predecessor_id) = &input.schedule_from_run_id {
                 let latest: Option<String> = transaction
                     .query_row(
-                        "SELECT id FROM automation_runs WHERE status NOT IN ('completed','cancelled') ORDER BY rowid DESC LIMIT 1",
+                        &format!("SELECT id FROM automation_runs WHERE status IN {PRODUCTION_QUEUE_STATUSES} ORDER BY rowid DESC LIMIT 1"),
                         [],
                         |row| row.get(0),
                     )
@@ -857,7 +886,7 @@ impl Database {
             if transaction.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE project_id=?1 AND chapter_id IS ?2 AND status NOT IN ('completed','cancelled'))",params![input.project_id,chapter_id],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())? {
                 return Err("当前书籍或章节已有自动流程，请处理原任务，不能重复加入队列。".into());
             }
-            let queued = transaction.query_row("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE status NOT IN ('completed','cancelled'))",[],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())?;
+            let queued = transaction.query_row(&format!("SELECT EXISTS(SELECT 1 FROM automation_runs WHERE status IN {PRODUCTION_QUEUE_STATUSES})"),[],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())?;
             if !queued && transaction.query_row("SELECT EXISTS(SELECT 1 FROM ai_tasks WHERE project_id=?1 AND status IN ('pending','running')) OR EXISTS(SELECT 1 FROM audio_jobs WHERE status NOT IN ('succeeded','cancelled')) OR EXISTS(SELECT 1 FROM video_jobs WHERE status='running')",[&input.project_id],|row|row.get::<_,bool>(0)).map_err(|e|e.to_string())? {
                 return Err("已有未完成的内容、音频或视频任务，请先处理原任务。".into());
             }
@@ -895,7 +924,7 @@ impl Database {
     pub fn next_automation(&self) -> Result<Option<AutomationRun>, String> {
         self.with_connection(|connection| {
             let tx = connection.transaction().map_err(|e|e.to_string())?;
-            let active: Option<String> = tx.query_row("SELECT id FROM automation_runs WHERE status IN ('running','paused','waiting_user','awaiting_publish')",[],|row|row.get(0)).optional().map_err(|e|e.to_string())?;
+            let active: Option<String> = tx.query_row(&format!("SELECT id FROM automation_runs WHERE status IN {PRODUCTION_SLOT_STATUSES}"),[],|row|row.get(0)).optional().map_err(|e|e.to_string())?;
             if let Some(id) = active {
                 let run = load(&tx, &id)?;
                 return Ok((run.status == "running").then_some(run));
@@ -942,10 +971,10 @@ impl Database {
             Ok(())
         })
     }
-    pub fn automation_publish_account(
+    pub fn automation_publish_target(
         &self,
         task_id: &str,
-    ) -> Result<Option<crate::douyin::flow::Account>, String> {
+    ) -> Result<Option<AutomaticPublishTarget>, String> {
         self.with_connection(|connection| {
             let id: Option<String> = connection
                 .query_row(
@@ -955,8 +984,33 @@ impl Database {
                 )
                 .optional()
                 .map_err(|e| e.to_string())?;
-            id.map(|id| load(connection, &id).map(|run| run.input.account))
-                .transpose()
+            id.map(|id| {
+                load(connection, &id).map(|run| AutomaticPublishTarget {
+                    account: run.input.account,
+                })
+            })
+            .transpose()
+        })
+    }
+    #[cfg(test)]
+    pub fn automation_publish_account(
+        &self,
+        task_id: &str,
+    ) -> Result<Option<crate::douyin::flow::Account>, String> {
+        Ok(self
+            .automation_publish_target(task_id)?
+            .and_then(|target| target.account))
+    }
+    pub fn complete_automation_production(&self, run: &AutomationRun) -> Result<(), String> {
+        self.with_connection(|connection| {
+            let changed = connection.execute(
+                &format!("UPDATE automation_runs SET status='completed',error='',updated_at={NOW} WHERE id=?1 AND run_id=?2 AND status='running' AND stage='publishing' AND publish_task_id IS NOT NULL"),
+                params![run.id, run.run_id],
+            ).map_err(|e| e.to_string())?;
+            if changed != 1 {
+                return Err("自动流程已变化，未完成生产交接。".into());
+            }
+            Ok(())
         })
     }
     pub fn set_automation_stage(&self, run: &AutomationRun, stage: &str) -> Result<(), String> {
@@ -989,6 +1043,7 @@ impl Database {
             let run = load(connection,id)?;
             if matches!(run.status.as_str(),"completed"|"cancelled") { return Err("该流程已经结束。".into()); }
             if run.status == "queued" && action != "cancel" { return Err("排队任务会按顺序自动开始，可取消排队。".into()); }
+            if run.status == "awaiting_publish" && action != "cancel" { return Err("等待最终发布的流程无需在制作队列恢复，请在发布详情继续处理或停止流程。".into()); }
             if action == "resume" { run.require_current_workflow()?; }
             let status = match action { "pause" => "paused", "resume" if run.status != "running" => "running", "cancel" => "cancelled", _ => return Err("当前流程不支持此操作。".into()) };
             connection.execute(&format!("UPDATE automation_runs SET status=?1,run_id=run_id+1,error='',input_json=CASE WHEN ?1='running' THEN json_set(input_json,'$.modelRetry.enabled',json('true'),'$.imageModelRetry.enabled',json('true')) ELSE input_json END,updated_at={NOW} WHERE id=?2"),params![status,id]).map_err(|e|e.to_string())?;
