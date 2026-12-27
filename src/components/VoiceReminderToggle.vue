@@ -14,6 +14,7 @@ let disposed = false
 initializeVoiceReminders()
 onMounted(async () => {
   globalThis.addEventListener('pointerdown', activateVoiceReminders)
+  globalThis.addEventListener('click', activateVoiceReminders)
   globalThis.addEventListener('keydown', activateVoiceReminders)
   if (!isTauri()) return
   try {
@@ -26,6 +27,7 @@ onBeforeUnmount(() => {
   disposed = true
   unlisten?.()
   globalThis.removeEventListener('pointerdown', activateVoiceReminders)
+  globalThis.removeEventListener('click', activateVoiceReminders)
   globalThis.removeEventListener('keydown', activateVoiceReminders)
   stopVoiceReminders()
 })

@@ -210,6 +210,13 @@ async function confirmAndInstall() { confirmInstall.value = false; await install
             </li>
           </ul>
         </div>
+        <Alert
+          v-if="error"
+          variant="destructive"
+          class="block break-words text-xs leading-5"
+        >
+          {{ error }}
+        </Alert>
         <div
           v-if="status === 'downloading'"
           class="about-download"
@@ -229,7 +236,7 @@ async function confirmAndInstall() { confirmInstall.value = false; await install
           <Button
             v-if="status === 'available'"
             type="button"
-            @click="downloadUpdate"
+            @click="downloadUpdate(false)"
           >
             <AppIcon name="download" />{{ error ? '重试下载' : '下载更新' }}
           </Button>

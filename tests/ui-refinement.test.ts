@@ -25,7 +25,7 @@ vi.mock('../src/services/projects', async original => ({ ...await original<typeo
 vi.mock('../src/services/workflow', async original => ({ ...await original<typeof workflow>(), workflowSnapshot: vi.fn(), projectProgress: vi.fn() }))
 vi.mock('../src/composables/useAppUpdates', async () => {
   const { ref } = await import('vue')
-  return { useAppUpdates: () => ({ initialize: async () => {}, status: ref('idle'), update: ref(null), error: ref(''), settingsError: ref('') }) }
+  return { useAppUpdates: () => ({ initialize: async () => {}, status: ref('idle'), update: ref(null), error: ref(''), toastError: ref(''), settingsError: ref('') }) }
 })
 const saved: Project = { ...emptyProject(), id: 'p1', title: '文城', author: '余华', workspacePath: 'D:/书籍/文城', createdAt: '2026-11-03T00:00:00Z', updatedAt: '2026-11-03T00:00:00Z', archivedAt: null }
 const mounted: ReturnType<typeof mount>[] = []

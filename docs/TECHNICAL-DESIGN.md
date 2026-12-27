@@ -277,7 +277,7 @@ Rust `completion.rs`向主窗口发送`workflow-completed`，载荷只含完成�
 
 评审修正：发布任务包以本次实际导出目录作为完成标识，同一发布任务再次导出仍能提醒；新下载归档与缓存重试归档共用`AudioAutomation::audio_completed`。分镜/试片完成必须先让`end_video_job`原子UPDATE确实影响一行，取消、过期代次或重复完成返回错误，不再发送成功通知。
 
-顶栏`VoiceReminderToggle`生命周期覆盖整个应用，注册一个事件监听并在卸载时释放。`services/voiceReminders.ts`按类型与标识去重，以Web Audio的同一时钟串行调度短语音；不依赖页面计时器轮播。开关关闭时停止所有当前/预约节点，并用代次丢弃尚在下载或解码的旧请求。重开后首次用户交互恢复音频上下文，播放失败给出可试听的提示，不让提醒错误影响业务。
+顶栏`VoiceReminderToggle`生命周期覆盖整个应用，注册一个事件监听并在卸载时释放，同时监听`pointerdown`、`click`和`keydown`在首次用户交互时激活音频上下文。`services/voiceReminders.ts`按类型与标识去重，以Web Audio的同一时钟串行调度短语音；不依赖页面计时器轮播。开关关闭时停止所有当前/预约节点，并用代次丢弃尚在下载或解码的旧请求。重开后若尚未经用户交互激活音频上下文，提前触发的提醒会静默跳过而不弹错误框；已激活后若上下文再次进入`suspended`，播报前会尝试恢复，仅在恢复失败或仍不可用时提示重试。应用更新反馈使用`announce=false`，不触发工作流错误语音。
 
 播放反馈复用同一音频节点集合：成功启动节点后公开只读`playing`，最后一个节点`ended`或显式停止时复位；排队语音之间的短间隔保持播报状态，旧节点的迟到结束事件不能清除新队列状态。顶栏据此切换喇叭/声波、试听/停止图标及可访问名称；停止试听复用原停止入口并保留总开关。CSS只为按钮及图标提供短过渡和状态声波，遵循`prefers-reduced-motion`，不增加计时器、依赖或持久化状态。
 
@@ -387,7 +387,7 @@ App 顶栏复用 Button/AppIcon；新增主题按钮后，小于1536px收起辅�
 
 ## 关于与更新样式对齐（2026-11-05）
 
-`AboutPage.vue` 在原组件中重排三张卡片并维护 scoped 样式，复用共享主题、本地 Inter/JetBrains Mono、Button、Progress 和 ConfirmAction。自动更新改为带 `role="switch"`、`aria-checked`、关联标签和说明的原生按钮，直接调用原 `setAutomatic`，没有新增偏好状态。检查中禁用检查按钮，下载与安装状态沿用唯一 `useAppUpdates`；错误详情继续由 App 的 OperationFeedback 提示。
+`AboutPage.vue` 在原组件中重排三张卡片并维护 scoped 样式，复用共享主题、本地 Inter/JetBrains Mono、Button、Progress 和 ConfirmAction。自动更新改为带 `role="switch"`、`aria-checked`、关联标签和说明的原生按钮，直接调用原 `setAutomatic`，没有新增偏好状态。检查中禁用检查按钮，下载与安装状态沿用唯一 `useAppUpdates`；启动后台检查或下载失败仅记录在 `AboutPage` 的内联错误提示中，不弹出全局常驻错误框也不播报语音；手动检查、下载、安装或重启失败及更新设置读取失败仍通过 App 的 OperationFeedback 提示（`announce=false`）。
 
 更新日志按原始行展示，将实际说明中的 Conventional Commit 类型标为彩色标签；所有片段仍用 Vue 文本插值，保留空行、长文本换行及缺失说明提示，不使用 HTML 渲染。更新卡展示真实时间与状态，平台标签描述支持范围。渐变品牌符号按参考稿绘制，使用描述性的 DESKTOP 标记，不加入无依据的 Pro 版本或内核稳定性声明。没有新增服务、依赖、IPC、权限、SQL 迁移或版本号调整。见[关于与更新样式验收](ABOUT-STYLE-VERIFICATION.md)。
 

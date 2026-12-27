@@ -19,7 +19,7 @@ import { displayPath } from './lib/displayPath'
 import { chapterQuery } from './types/chapter'
 import { Button } from '@/components/ui/button'
 
-const { initialize, version: appVersion, status: updateStatus, update, error: updateError, settingsError } = useAppUpdates()
+const { initialize, version: appVersion, status: updateStatus, update, toastError: updateToastError, settingsError } = useAppUpdates()
 const updateMessage = computed(() => updateStatus.value === 'current' ? '当前已是最新版本。' : update.value
   ? `书引 AI v${update.value.version} ${updateStatus.value === 'ready' ? '已下载，请在关于与更新中确认安装。' : updateStatus.value === 'restart' ? '已安装，请重启应用。' : updateStatus.value === 'available' ? '可用，可在关于与更新中查看。' : ''}` : '')
 onMounted(() => { void initialize() })
@@ -117,9 +117,10 @@ watch(router.currentRoute, async (to, from) => {
   <OperationFeedback :error="preferences.error.value || directoryError" />
   <OperationFeedback :error="themeError" />
   <OperationFeedback
-    :error="updateError || settingsError"
+    :error="(updateToastError ?? '') || settingsError"
     :message="['current', 'available', 'ready', 'restart'].includes(updateStatus) ? updateMessage : ''"
     variant="info"
+    :announce="false"
   />
   <div class="app-shell">
     <a
