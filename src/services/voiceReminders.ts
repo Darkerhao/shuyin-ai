@@ -11,6 +11,7 @@ const error = ref('')
 const received = new Set<string>()
 const sources = new Set<globalThis.AudioBufferSourceNode>()
 let context: globalThis.AudioContext | undefined
+let activated = false
 let pending = Promise.resolve()
 let activation = Promise.resolve()
 let nextStart = 0
@@ -28,6 +29,7 @@ export function initializeVoiceReminders() {
 
 export function activateVoiceReminders() {
   if (!enabled.value) return
+  activated = true
   try {
     context ??= new globalThis.AudioContext()
     if (context.state !== 'running') {
@@ -49,12 +51,15 @@ export function stopVoiceReminders() {
 
 export function playVoiceReminder(kind: ReminderKind) {
   if (!enabled.value || !Object.hasOwn(phrases, kind)) return
+  if (!activated && !context) return
   const requestedEpoch = epoch
   pending = pending.then(async () => {
     if (!enabled.value || requestedEpoch !== epoch) return
     await activation
     const audio = context
-    if (!audio || audio.state !== 'running') throw new Error('audio_unavailable')
+    if (!audio) throw new Error('audio_unavailable')
+    if (audio.state !== 'running') await audio.resume()
+    if (audio.state !== 'running') throw new Error('audio_unavailable')
     const response = await globalThis.fetch(clips[`../assets/voice/${kind}.wav`]!)
     if (!response.ok) throw new Error('clip_unavailable')
     const buffer = await audio.decodeAudioData(await response.arrayBuffer())

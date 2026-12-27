@@ -207,6 +207,39 @@ it('uses the next user interaction to activate audio after restoring an enabled 
   expect(sources).toHaveLength(1)
 })
 
+it('silently skips reminders before the first user interaction on a restored enabled session', async () => {
+  localStorage.setItem('shuyin.voice-reminders', 'true')
+  service.initializeVoiceReminders()
+  service.playVoiceReminder('error')
+  service.receiveWorkflowCompletion({ id: 'before-gesture', kind: 'audio' })
+  await flushPromises()
+  expect(fetch).not.toHaveBeenCalled()
+  expect(service.voiceReminders.error.value).toBe('')
+  expect(sources).toHaveLength(0)
+  service.activateVoiceReminders()
+  service.receiveWorkflowCompletion({ id: 'after-gesture', kind: 'audio' })
+  await flushPromises()
+  expect(sources).toHaveLength(1)
+  expect(service.voiceReminders.error.value).toBe('')
+})
+
+it('resumes an activated context suspended later and still reports resume failures', async () => {
+  service.setVoiceReminders(true)
+  await flushPromises()
+  const context = audioContexts[0]!
+  context.state = 'suspended'
+  service.playVoiceReminder('audio')
+  await flushPromises()
+  expect(context.resume).toHaveBeenCalledTimes(2)
+  expect(sources).toHaveLength(2)
+  expect(service.voiceReminders.error.value).toBe('')
+  context.state = 'suspended'
+  context.resume.mockRejectedValueOnce(new Error('device unavailable'))
+  service.playVoiceReminder('video')
+  await flushPromises()
+  expect(service.voiceReminders.error.value).toContain('未能播放')
+})
+
 it('ignores unknown event types and does not speak arbitrary event text', async () => {
   service.setVoiceReminders(true)
   service.receiveWorkflowCompletion({ id: 'unknown', kind: 'failed' } as unknown as WorkflowCompletion)

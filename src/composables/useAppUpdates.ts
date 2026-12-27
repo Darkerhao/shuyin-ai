@@ -11,6 +11,7 @@ const saving = ref(false)
 const status = ref<'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'installing' | 'restart'>('idle')
 const update = shallowRef<Update | null>(null)
 const error = ref('')
+const toastError = ref('')
 const settingsError = ref('')
 const checkedAt = ref('')
 const downloaded = ref(0)
@@ -38,8 +39,10 @@ async function initialize() {
 
 async function checkForUpdates(background = false) {
   if (!api.isDesktop() || busy.value || status.value === 'ready' || status.value === 'restart') return
+  const silent = background === true
   status.value = 'checking'
   error.value = ''
+  toastError.value = ''
   try {
     await update.value?.close()
     update.value = null
@@ -47,17 +50,20 @@ async function checkForUpdates(background = false) {
     checkedAt.value = new Date().toLocaleString('zh-CN')
     status.value = update.value ? 'available' : 'current'
     // Respect a preference disabled while the request was in flight.
-    if (background && automatic.value && update.value) await downloadUpdate()
+    if (silent && automatic.value && update.value) await downloadUpdate(true)
   } catch (cause) {
     status.value = 'idle'
     error.value = `检查更新失败：${errorMessage(cause)}`
+    if (!silent) toastError.value = error.value
   }
 }
 
-async function downloadUpdate() {
+async function downloadUpdate(background = false) {
   if (!update.value || status.value !== 'available') return
+  const silent = background === true
   status.value = 'downloading'
   error.value = ''
+  toastError.value = ''
   downloaded.value = 0
   total.value = undefined
   try {
@@ -69,6 +75,7 @@ async function downloadUpdate() {
   } catch (cause) {
     status.value = 'available'
     error.value = `下载或签名校验失败：${errorMessage(cause)}`
+    if (!silent) toastError.value = error.value
   }
 }
 
@@ -77,16 +84,21 @@ async function installUpdate() {
   const installed = status.value === 'restart'
   status.value = 'installing'
   error.value = ''
+  toastError.value = ''
   try {
     if (!installed) await update.value.install()
   } catch (cause) {
     status.value = 'ready'
     error.value = `安装失败：${errorMessage(cause)}`
+    toastError.value = error.value
     return
   }
   // Windows exits inside install(); macOS/Linux need an explicit relaunch.
   status.value = 'restart'
-  try { await api.restartApp() } catch (cause) { error.value = `更新已安装，重启失败：${errorMessage(cause)}。请关闭后重新打开应用。` }
+  try { await api.restartApp() } catch (cause) {
+    error.value = `更新已安装，重启失败：${errorMessage(cause)}。请关闭后重新打开应用。`
+    toastError.value = error.value
+  }
 }
 
 async function setAutomatic(enabled: boolean) {
@@ -110,7 +122,7 @@ async function setAutomatic(enabled: boolean) {
 export function useAppUpdates() {
   return {
     version: readonly(version), automatic: readonly(automatic), initialized: readonly(initialized), saving: readonly(saving),
-    status: readonly(status), update: readonly(update), error: readonly(error), settingsError: readonly(settingsError),
+    status: readonly(status), update: readonly(update), error: readonly(error), toastError: readonly(toastError), settingsError: readonly(settingsError),
     checkedAt: readonly(checkedAt), downloaded: readonly(downloaded), total: readonly(total), progress, busy,
     initialize, checkForUpdates, downloadUpdate, installUpdate, setAutomatic,
   }
