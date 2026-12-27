@@ -1306,11 +1306,21 @@ async fn drive(
                 snapshot,
             )
             .await?;
-            wait_cover(&window, publisher, snapshot, ratio, &before).await?;
-            let result = page_action(&window, "coverReady", json!({"ratio":ratio})).await?;
-            session
-                .cover_previews
-                .push((ratio.into(), result["previewKey"].clone()));
+            let Some(preview_key) =
+                wait_cover(&window, publisher, snapshot, ratio, &before["previewKey"]).await?
+            else {
+                let label = if ratio == "landscape" {
+                    "横封面"
+                } else {
+                    "竖封面"
+                };
+                session.wait(
+                    "covers",
+                    &format!("未能自动核对{label}预览。请在抖音窗口检查双封面并点击完成，再采用网页结果。"),
+                );
+                return Ok(());
+            };
+            session.cover_previews.push((ratio.into(), preview_key));
             session.cover_pending = false;
             publish(app, publisher, session)?;
         }

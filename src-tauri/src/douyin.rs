@@ -385,17 +385,17 @@ async fn wait_cover(
     publisher: &DouyinPublisher,
     snapshot: &PublishSnapshot,
     ratio: &str,
-    before: &serde_json::Value,
-) -> Result<(), String> {
+    previous_key: &serde_json::Value,
+) -> Result<Option<serde_json::Value>, String> {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         running(publisher, snapshot)?;
         let current = page_action(window, "coverReady", serde_json::json!({"ratio":ratio})).await?;
-        if current["ready"] == true && current["previewKey"] != before["previewKey"] {
-            return Ok(());
+        if current["ready"] == true && &current["previewKey"] != previous_key {
+            return Ok(Some(current["previewKey"].clone()));
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("封面处理超时，请在官方窗口检查。不会再次上传。".into());
+            return Ok(None);
         }
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
