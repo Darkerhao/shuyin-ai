@@ -1,4 +1,4 @@
-// Editor controls: retained official DOM (2026-10-26) and its public bundles checked 2026-11-06.
+// Editor controls from the retained official DOM and public page bundles.
 ((action, payload = {}) => {
   const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible'
   const unique = (elements, message) => {
@@ -266,14 +266,26 @@
     }
     if (action === 'coverReady') {
       const popup = modal()
-      const label = payload.ratio === 'landscape' ? '横封面预览（4:3）' : '竖封面预览（3:4）'
+      const landscape = payload.ratio === 'landscape'
+      const label = landscape ? '横封面预览（4:3）' : '竖封面预览（3:4）'
       if (!popup.innerText.includes(label)) throw new Error('封面设置比例不符，请人工核对。')
-      const targetRatio = payload.ratio === 'landscape' ? 4 / 3 : 3 / 4
-      const image = [...popup.querySelectorAll('[class^="outer-img-wrap-"] > img')].find(img => img.complete && img.naturalWidth >= 100 && img.naturalHeight >= 100 && Math.abs(img.naturalWidth / img.naturalHeight - targetRatio) <= 0.05)
       const finish = [...popup.querySelectorAll('button')].find(button => visible(button) && button.innerText.trim() === '完成')
-      let previewKey = 0
-      for (const c of image?.currentSrc ?? '') previewKey = (Math.imul(previewKey, 31) + c.charCodeAt(0)) | 0
-      return { ok: true, ready: Boolean(image && finish && !finish.disabled), previewKey, size: image ? [image.naturalWidth, image.naturalHeight] : null }
+      // The phone preview paints the current cover onto the lower canvas.
+      const canvas = popup.querySelector(`[class^="previewphone-"] canvas#${landscape ? 'videoHor' : 'video'}`)
+      let previewKey = null
+      if (canvas?.width && canvas.height && visible(canvas)) {
+        try {
+          const pixels = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data
+          if (pixels?.some((channel, index) => index % 4 === 3 && channel !== 0)) {
+            let key = 0
+            for (const channel of pixels) key = (Math.imul(key, 31) + channel) | 0
+            previewKey = `${canvas.width}x${canvas.height}:${key}`
+          }
+        } catch (error) {
+          if (error.name !== 'SecurityError') throw error
+        }
+      }
+      return { ok: true, ready: previewKey !== null && Boolean(finish && !finish.disabled), previewKey }
     }
     if (action === 'switchCover') {
       const popup = modal()

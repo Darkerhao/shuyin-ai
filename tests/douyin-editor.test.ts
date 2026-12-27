@@ -442,22 +442,39 @@ describe('official editor adapter safeguards (local DOM fixtures)', () => {
     expect(inspect()).toMatchObject({ uploading: false, blocked: true })
   })
 
-  it('validates cover preview by aspect ratio instead of exact original resolution', () => {
-    document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><span>横封面预览（4:3）</span><div class="outer-img-wrap-a"><img id="cover-img"></div><button>完成</button></div>')
-    const img = document.querySelector('#cover-img') as HTMLImageElement
-    Object.defineProperties(img, {
-      complete: { configurable: true, value: true },
-      currentSrc: { configurable: true, value: 'https://example.test/thumb.png' },
-      naturalWidth: { configurable: true, value: 720 },
-      naturalHeight: { configurable: true, value: 540 },
-    })
-    expect(act('coverReady', { ratio: 'landscape' })).toMatchObject({ ok: true, ready: true, size: [720, 540] })
-    Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 1080 })
-    Object.defineProperty(img, 'naturalHeight', { configurable: true, value: 1920 })
-    expect(act('coverReady', { ratio: 'landscape' })).toMatchObject({ ok: true, ready: false })
-    Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 40 })
-    Object.defineProperty(img, 'naturalHeight', { configurable: true, value: 30 })
-    expect(act('coverReady', { ratio: 'landscape' })).toMatchObject({ ok: true, ready: false })
+  it.each([
+    ['landscape', '横封面预览（4:3）', 'videoHor', 90, 68],
+    ['portrait', '竖封面预览（3:4）', 'video', 62, 84],
+  ])('reads the painted %s cover from the official phone preview canvas', (ratio, label, id, width, height) => {
+    document.body.insertAdjacentHTML('beforeend', `<div role="dialog"><div class="previewphone-a">
+      <div class="canvas-container"><canvas id="${id}" width="${width}" height="${height}"></canvas><canvas class="upper-canvas"></canvas></div>
+      <span>${label}</span></div><button>完成</button></div>`)
+    const canvas = document.querySelector<HTMLCanvasElement>(`canvas#${id}`)!
+    const finish = document.querySelector<HTMLButtonElement>('[role="dialog"] button')!
+    const pixels = new Uint8ClampedArray(width * height * 4)
+    const getImageData = vi.fn(() => ({ data: pixels }))
+    vi.spyOn(canvas, 'getContext').mockReturnValue({ getImageData } as unknown as CanvasRenderingContext2D)
+
+    const empty = act('coverReady', { ratio })
+    expect(empty).toMatchObject({ ok: true, ready: false })
+    pixels.set([25, 50, 75, 255])
+    finish.disabled = true
+    const disabled = act('coverReady', { ratio })
+    expect(disabled).toMatchObject({ ok: true, ready: false })
+    finish.disabled = false
+    const before = act('coverReady', { ratio })
+    expect(before).toMatchObject({ ok: true, ready: true })
+    expect(before.previewKey).not.toBe(empty.previewKey)
+    expect(before.previewKey).toBe(disabled.previewKey)
+    expect(act('coverReady', { ratio }).previewKey).toBe(before.previewKey)
+
+    pixels.set([75, 50, 25, 255])
+    const after = act('coverReady', { ratio })
+    expect(after.ready).toBe(true)
+    expect(after.previewKey).not.toBe(before.previewKey)
+    expect(getImageData).toHaveBeenCalledWith(0, 0, width, height)
+    getImageData.mockImplementationOnce(() => { throw new DOMException('Canvas is tainted', 'SecurityError') })
+    expect(act('coverReady', { ratio })).toMatchObject({ ok: true, ready: false })
   })
 
   it('reports scroll metadata and dispatches scroll events for virtualized collections', () => {

@@ -1,5 +1,15 @@
 # 智能辅助流程改版实施与本地验证
 
+## 封面预览已显示却无法继续（2026-12-27）
+
+留存的抖音创作者中心公开构建 `6837.03591e68.js` 将当前横、竖封面画到右侧预览的 `canvas#videoHor` 和 `canvas#video`。原 `coverReady` 查询的 `outer-img-wrap-* > img` 用于模板列表。它读不到正在编辑的封面，即使抖音已画出预览、允许点击「完成」，宿主也可能等满 120 秒才退出。任务包 `(77)` 的两张 PNG 分别为 1440×1080、1080×1440。截图当时的页面 DOM 未留存，复现依据是留存的官方构建和按该结构构造的页面。
+
+适配器读取当前比例的可见预览画布，从非空画布的像素计算标识。标识须与上传前不同，且「完成」须可用。宿主沿用此次读到的标识，再保存和回读双封面。预览超时后直接进入「已核对双封面，采用网页结果」，沿用当前任务及已上传视频。无数据库迁移。
+
+`npx vitest run tests/douyin-editor.test.ts -t "official phone preview canvas"` 在修复前复现两种比例的错误判定。修复后 `npx vitest run tests/douyin-editor.test.ts tests/douyin.test.ts` 通过 59 项，覆盖空画布、像素变化、确认按钮禁用和画布不可读取。`cargo test --manifest-path src-tauri/Cargo.toml --locked --lib douyin` 通过 34 项。`npm run lint`、`npm run build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check` 通过。
+
+以 `npx tauri build --debug --no-bundle --config output/douyin-cover-verify-20261227/tauri-isolated.json` 构建隔离的 Windows 应用。使用本地拦截页面分别运行 `node output/douyin-cover-verify-20261227/verify-native.cjs` 和同一命令加 `--manual`，验证双封面自动保存和竖封面预览超时后通过页面按钮接续。两条路径都只上传一次成片、各选择一次封面、保存一次双封面，并继续到合集与最终核对，最终发布点击次数为零。结果见 `output/douyin-cover-verify-20261227/native-auto.json` 与 `native-manual.json`。正式账号及安装版待复验。
+
 ## 已加入合集仍等待：名称混入作品数（2026-11-03）
 
 ### 根因与最小修复
