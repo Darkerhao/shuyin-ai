@@ -19,7 +19,7 @@ import { getChapter, getProject, isDesktop, listAssets, openAsset, videoAssetMet
 import { listVersions } from '../../services/ai'
 import { listCovers, readCoverExport } from '../../services/covers'
 import { listJobs as listVideoJobs } from '../../services/video'
-import { nextKuaishouScheduledAt, publishInput, publishScheduleDateRange, publishScheduleError, publishTagsError, publishStatuses, publishPlatforms, type KuaishouPublishPreset, type PublishInput, type PublishQueueItem, type PublishTask } from '../../types/publishing'
+import { nextKuaishouScheduledAt, publishInput, publishScheduleDateRange, publishScheduleError, publishTagsError, publishDisplayStatus, publishStatuses, publishPlatforms, type KuaishouPublishPreset, type PublishInput, type PublishQueueItem, type PublishTask } from '../../types/publishing'
 import type { Asset } from '../../types/project'
 import type { CoverVersion } from '../../types/cover'
 import type { WritingVersion } from '../../types/ai'
@@ -64,7 +64,7 @@ const dirty = computed(() => JSON.stringify(draft.value) !== original.value)
 const platform = computed(() => draft.value.platform ?? 'douyin')
 const platformLabel = computed(() => publishPlatforms[platform.value])
 const isKuaishou = computed(() => platform.value === 'kuaishou')
-const published = computed(() => selected.value?.status === 'published')
+const taskLocked = computed(() => selected.value?.status === 'published' || !!selected.value?.douyinSubmission)
 const kuaishouPreset = ref<KuaishouPublishPreset | null>(null)
 const kuaishouLastScheduledAt = ref<string | null>(null)
 async function loadKuaishouDefaults() {
@@ -105,14 +105,14 @@ const scheduledTime = computed({
   get: () => draft.value.scheduledAt?.slice(0, 16) ?? '',
   set: (value: string | number) => { draft.value.scheduledAt = value ? `${value}:00+08:00` : '' },
 })
-const scheduleError = computed(() => published.value ? '' : publishScheduleError(draft.value.scheduledAt, Date.now(), platform.value))
+const scheduleError = computed(() => taskLocked.value ? '' : publishScheduleError(draft.value.scheduledAt, Date.now(), platform.value))
 const scheduleDateRange = computed(() => {
   void publishMode.value
   void draft.value.scheduledAt
-  return published.value ? { minDate: undefined, maxDate: undefined } : publishScheduleDateRange(platform.value, Date.now())
+  return taskLocked.value ? { minDate: undefined, maxDate: undefined } : publishScheduleDateRange(platform.value, Date.now())
 })
 const recordTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai'
-const tagsError = computed(() => published.value ? '' : publishTagsError(draft.value.tags))
+const tagsError = computed(() => taskLocked.value ? '' : publishTagsError(draft.value.tags))
 const videos = computed(() => assets.value.filter(a => a.assetType === 'video'))
 const audios = computed(() => assets.value.filter(a => a.assetType === 'audio'))
 const landscape = computed(() => covers.value.filter(c => c.exportedPath && c.config.width === 1440 && c.config.height === 1080))
@@ -216,10 +216,10 @@ const preferenceBusy = ref(false)
 const busy = computed(() => operationBusy.value || douyinBusy.value || preferenceBusy.value)
 const restoringDraft = ref(false)
 const draftOwner = computed(() => selected.value ? `${props.id}:${selected.value.id}` : `${chapterOwner(props.id, chapterId.value)}:new`)
-const draftReady = computed(() => loaded.value && !published.value && !restoringDraft.value)
+const draftReady = computed(() => loaded.value && !taskLocked.value && !restoringDraft.value)
 const autosave = useEditorDraft(() => draftOwner.value, 'publishing', draft, () => selected.value?.updatedAt ?? null, dirty, draftReady, prepareLeave)
 
-const taskLabel = (task: PublishTask) => `${task.title || (task.platform === 'kuaishou' && task.description.slice(0, 30)) || '未填写标题'} · ${publishStatuses[task.status]} · ${new Date(task.createdAt).toLocaleString()}` + ' · ' + publishPlatforms[task.platform ?? 'douyin']
+const taskLabel = (task: PublishTask) => `${task.title || (task.platform === 'kuaishou' && task.description.slice(0, 30)) || '未填写标题'} · ${publishStatuses[publishDisplayStatus(task)]} · ${new Date(task.createdAt).toLocaleString()}` + ' · ' + publishPlatforms[task.platform ?? 'douyin']
 const assetLabel = (asset: Asset) => `${asset.originalName}${asset.existsStatus !== 'available' ? '（文件不可用）' : ''}`
 
 function defaults(): PublishInput {
@@ -251,7 +251,7 @@ async function restoreDraft(task: PublishTask | null) {
   restoringDraft.value = true
   accept(task)
   try {
-    if (!published.value) {
+    if (!taskLocked.value) {
       const recovery = await readDraft<PublishInput>(draftOwner.value, 'publishing')
       if (recovery) {
         draft.value = { ...draft.value, ...recovery.content, projectId: props.id, chapterId: chapterId.value }
@@ -463,7 +463,7 @@ function confirmPublish() {
   record.value = { publishedAt: new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16), postUrl: '', notes: '' }
   recordOpen.value = true
   nextTaskId.value = null; nextTasks.value = []
-  void api.listPublishQueue().then(tasks => { if (recordOpen.value) nextTasks.value = tasks.filter(task => task.status === 'ready' && task.id !== selected.value?.id) }).catch(cause => { error.value = String(cause) })
+  void api.listPublishQueue().then(tasks => { if (recordOpen.value) nextTasks.value = tasks.filter(task => publishDisplayStatus(task) === 'ready' && task.id !== selected.value?.id) }).catch(cause => { error.value = String(cause) })
 }
 async function recordSuccess(startNext = false) {
   const target = startNext ? nextTasks.value.find(task => task.id === nextTaskId.value) : null
@@ -483,7 +483,7 @@ onMounted(() => { if (desktop) void loadTask() })
 <template>
   <div
     class="publishing-page grid min-w-0 gap-5 pb-12 max-[560px]:pb-8"
-    :class="{ 'is-published': published }"
+    :class="{ 'is-published': taskLocked }"
   >
     <div class="page-return-row mb-0 flex-wrap">
       <RouterLink
@@ -497,7 +497,7 @@ onMounted(() => { if (desktop) void loadTask() })
           to="/publishing"
           class="back-link text-xs max-[560px]:text-[11px]"
         >
-          {{ published ? '继续处理下一篇' : '发布任务列表' }}
+          {{ taskLocked ? '继续处理下一篇' : '发布任务列表' }}
         </RouterLink>
         <Badge
           variant="success"
@@ -524,7 +524,7 @@ onMounted(() => { if (desktop) void loadTask() })
           </Badge>
         </div>
         <p class="muted">
-          {{ title || '书籍' }} · 选好素材与文案，开始辅助发布，检查后亲自发布。
+          {{ title || '书籍' }} · 查看发布材料、提交状态与实际发布记录。
         </p>
       </div>
     </header>
@@ -591,7 +591,7 @@ onMounted(() => { if (desktop) void loadTask() })
             class="px-2.5 py-0.5 font-medium"
             :data-status="selected?.status ?? 'draft'"
           >
-            {{ selected ? publishStatuses[selected.status] : '新任务' }}
+            {{ selected ? publishStatuses[publishDisplayStatus(selected)] : '新任务' }}
           </Badge>
         </div>
         <div class="form-grid mb-4">
@@ -675,8 +675,15 @@ onMounted(() => { if (desktop) void loadTask() })
           </Button>
         </div>
       </Card>
+      <Alert
+        v-if="selected?.douyinSubmission && !selected.record"
+        :variant="selected.douyinSubmission === 'unknown' ? 'warning' : 'info'"
+        class="block"
+      >
+        {{ selected.douyinSubmission === 'unknown' ? '自动提交结果未确认。请检查抖音窗口和作品管理，不要重复投稿。' : '抖音已受理本次投稿。审核或定时发布完成后，可以在下方记录实际发布时间。' }}
+      </Alert>
       <Collapsible
-        v-if="!published"
+        v-if="!taskLocked"
         v-show="assetsOpen"
         id="publish-assets"
         v-model:open="assetsOpen"
@@ -717,7 +724,7 @@ onMounted(() => { if (desktop) void loadTask() })
             >文案来源版本</label>
             <Select
               :model-value="draft.writingVersionId"
-              :disabled="busy || published || recordOpen"
+              :disabled="busy || taskLocked || recordOpen"
               @update:model-value="selectWriting"
             >
               <SelectTrigger
@@ -756,7 +763,7 @@ onMounted(() => { if (desktop) void loadTask() })
               id="publish-title"
               v-model="draft.title"
               class="h-[42px] text-base font-semibold"
-              :disabled="busy || published || recordOpen"
+              :disabled="busy || taskLocked || recordOpen"
               maxlength="30"
               aria-describedby="publish-title-count"
               @input="draft.titleConfirmed = false"
@@ -775,7 +782,7 @@ onMounted(() => { if (desktop) void loadTask() })
               id="publish-description"
               v-model="draft.description"
               class="block min-h-[320px] px-3.5 py-3 text-sm leading-[1.8]"
-              :disabled="busy || published || recordOpen"
+              :disabled="busy || taskLocked || recordOpen"
               rows="10"
               maxlength="1000"
               aria-describedby="publish-description-count"
@@ -789,7 +796,7 @@ onMounted(() => { if (desktop) void loadTask() })
               id="publish-tags"
               v-model="draft.tags"
               class="text-sm font-normal text-primary"
-              :disabled="busy || published || recordOpen"
+              :disabled="busy || taskLocked || recordOpen"
               maxlength="500"
               placeholder="#读书 #好书分享"
               :aria-invalid="!!tagsError"
@@ -876,7 +883,7 @@ onMounted(() => { if (desktop) void loadTask() })
             >音频成品</label>
             <Select
               v-model="draft.audioAssetId"
-              :disabled="busy || published || recordOpen"
+              :disabled="busy || taskLocked || recordOpen"
               @update:model-value="resetReview"
             >
               <SelectTrigger
@@ -944,7 +951,7 @@ onMounted(() => { if (desktop) void loadTask() })
             >最终成片</label>
             <Select
               v-model="draft.videoAssetId"
-              :disabled="busy || published || recordOpen"
+              :disabled="busy || taskLocked || recordOpen"
               @update:model-value="resetReview"
             >
               <SelectTrigger
@@ -1008,7 +1015,7 @@ onMounted(() => { if (desktop) void loadTask() })
               可在视频制作中生成并选用成片，也可关联外部成片。发布检查会验证 MP4/MOV 文件、可读取画面和音轨。
             </p>
             <Button
-              v-if="!published"
+              v-if="!taskLocked"
               type="button"
               variant="outline"
               :disabled="busy || recordOpen"
@@ -1054,7 +1061,7 @@ onMounted(() => { if (desktop) void loadTask() })
               <div>
                 <label for="publish-landscape">横版封面 · 4:3</label><Select
                   v-model="draft.landscapeCoverId"
-                  :disabled="busy || published || recordOpen"
+                  :disabled="busy || taskLocked || recordOpen"
                   @update:model-value="draft.coversConfirmed = false"
                 >
                   <SelectTrigger
@@ -1079,7 +1086,7 @@ onMounted(() => { if (desktop) void loadTask() })
               <div>
                 <label for="publish-portrait">竖版封面 · 3:4</label><Select
                   v-model="draft.portraitCoverId"
-                  :disabled="busy || published || recordOpen"
+                  :disabled="busy || taskLocked || recordOpen"
                   @update:model-value="draft.coversConfirmed = false"
                 >
                   <SelectTrigger
@@ -1124,7 +1131,7 @@ onMounted(() => { if (desktop) void loadTask() })
                 {{ platformLabel }}发布设置
               </h2>
               <div
-                v-if="isKuaishou && !published"
+                v-if="isKuaishou && !taskLocked"
                 class="flex flex-wrap items-center gap-2"
               >
                 <Button
@@ -1151,7 +1158,7 @@ onMounted(() => { if (desktop) void loadTask() })
               </div>
             </div>
             <p
-              v-if="isKuaishou && kuaishouPreset && !published"
+              v-if="isKuaishou && kuaishouPreset && !taskLocked"
               class="muted -mt-2 mb-4"
             >
               已保存快手默认设置：新建快手任务自动套用当前配置{{ kuaishouPreset.publishMode === 'scheduled' ? `，定时时间自动顺延至上一篇的下一天${kuaishouPreset.scheduledTime ? ` ${kuaishouPreset.scheduledTime}` : ''}` : '' }}。
@@ -1161,7 +1168,7 @@ onMounted(() => { if (desktop) void loadTask() })
                 <label for="publish-visibility">可见范围</label>
                 <Select
                   v-model="draft.visibility"
-                  :disabled="busy || published || recordOpen"
+                  :disabled="busy || taskLocked || recordOpen"
                 >
                   <SelectTrigger id="publish-visibility">
                     <SelectValue />
@@ -1190,7 +1197,7 @@ onMounted(() => { if (desktop) void loadTask() })
                   <Checkbox
                     id="publish-allow-download"
                     v-model="draft.allowDownload"
-                    :disabled="busy || published || recordOpen"
+                    :disabled="busy || taskLocked || recordOpen"
                     aria-describedby="publish-download-help"
                   />允许保存视频
                 </label>
@@ -1205,7 +1212,7 @@ onMounted(() => { if (desktop) void loadTask() })
                 <label for="publish-mode">发布时间</label>
                 <Select
                   v-model="publishMode"
-                  :disabled="busy || published || recordOpen"
+                  :disabled="busy || taskLocked || recordOpen"
                 >
                   <SelectTrigger id="publish-mode">
                     <SelectValue />
@@ -1226,7 +1233,7 @@ onMounted(() => { if (desktop) void loadTask() })
                     v-model="scheduledTime"
                     :min-date="scheduleDateRange.minDate"
                     :max-date="scheduleDateRange.maxDate"
-                    :disabled="busy || published || recordOpen"
+                    :disabled="busy || taskLocked || recordOpen"
                     :aria-invalid="!!scheduleError"
                     aria-describedby="publish-schedule-help publish-schedule-error"
                   />
@@ -1254,7 +1261,7 @@ onMounted(() => { if (desktop) void loadTask() })
                   list="publish-collection-options"
                   maxlength="200"
                   placeholder="填写快手账号已有合集完整名称，留空则不加入合集"
-                  :disabled="busy || published || recordOpen"
+                  :disabled="busy || taskLocked || recordOpen"
                   aria-describedby="publish-collection-hint"
                   @blur="normalizeKuaishouCollection"
                 />
@@ -1282,7 +1289,7 @@ onMounted(() => { if (desktop) void loadTask() })
                     <Checkbox
                       id="publish-kuaishou-duet"
                       v-model="kuaishouAllowDuet"
-                      :disabled="busy || published || recordOpen"
+                      :disabled="busy || taskLocked || recordOpen"
                       aria-describedby="publish-kuaishou-interaction-help"
                     />允许别人跟我拍同框
                   </label>
@@ -1293,7 +1300,7 @@ onMounted(() => { if (desktop) void loadTask() })
                     <Checkbox
                       id="publish-kuaishou-download"
                       v-model="draft.allowDownload"
-                      :disabled="busy || published || recordOpen"
+                      :disabled="busy || taskLocked || recordOpen"
                       aria-describedby="publish-kuaishou-interaction-help"
                     />允许下载此作品
                   </label>
@@ -1304,7 +1311,7 @@ onMounted(() => { if (desktop) void loadTask() })
                     <Checkbox
                       id="publish-kuaishou-nearby"
                       v-model="kuaishouShowNearby"
-                      :disabled="busy || published || recordOpen"
+                      :disabled="busy || taskLocked || recordOpen"
                       aria-describedby="publish-kuaishou-interaction-help"
                     />作品展示在同城页
                   </label>
@@ -1319,7 +1326,7 @@ onMounted(() => { if (desktop) void loadTask() })
             </div>
           </Card>
           <div
-            v-if="!published"
+            v-if="!taskLocked"
             class="flex flex-wrap items-center justify-between gap-3 min-[1101px]:col-span-2 max-[560px]:[&>button]:flex-auto"
           >
             <Button
@@ -1373,7 +1380,7 @@ onMounted(() => { if (desktop) void loadTask() })
           <div v-if="!isKuaishou">
             <dt><AppIcon name="pen" />发布标题</dt><dd>
               {{ titleCount }} / 30 字 · {{ draft.titleConfirmed ? '已核对' : automaticMaterialsChecked ? '自动流程已校验' : '待核对' }}<Button
-                v-if="!draft.title.trim() && !published"
+                v-if="!draft.title.trim() && !taskLocked"
                 variant="link"
                 size="sm"
                 :disabled="busy || recordOpen"
@@ -1386,7 +1393,7 @@ onMounted(() => { if (desktop) void loadTask() })
           <div>
             <dt><AppIcon name="book" />发布内容</dt><dd>
               {{ descriptionCount }} / 1000 字<Button
-                v-if="!draft.description.trim() && !published"
+                v-if="!draft.description.trim() && !taskLocked"
                 variant="link"
                 size="sm"
                 :disabled="busy || recordOpen"
@@ -1414,7 +1421,7 @@ onMounted(() => { if (desktop) void loadTask() })
           <div v-if="!isKuaishou || draft.audioAssetId">
             <dt><AppIcon name="headphones" />制作原声</dt><dd>
               <span>{{ audio ? assetLabel(audio) : '尚未选择' }}</span><Button
-                v-if="audio?.existsStatus !== 'available' && !published"
+                v-if="audio?.existsStatus !== 'available' && !taskLocked"
                 variant="link"
                 size="sm"
                 :disabled="busy || recordOpen"
@@ -1442,7 +1449,7 @@ onMounted(() => { if (desktop) void loadTask() })
                 在文件夹中定位
               </Button>
               <Button
-                v-if="video?.existsStatus !== 'available' && !published"
+                v-if="video?.existsStatus !== 'available' && !taskLocked"
                 variant="link"
                 size="sm"
                 :disabled="busy || recordOpen"
@@ -1457,7 +1464,7 @@ onMounted(() => { if (desktop) void loadTask() })
               <span v-if="isKuaishou">{{ coverIds.length ? '上传前选择一张封面或使用视频帧' : '在快手截取视频帧' }}</span>
               <span v-else>已选 {{ Number(!!selectedLandscape) + Number(!!selectedPortrait) }} / 2 · {{ draft.coversConfirmed ? '已核对' : automaticCoversChecked ? '自动流程已校验，发布前请检查' : '待核对横竖两张图' }}</span>
               <Button
-                v-if="!isKuaishou && (!selectedLandscape || !selectedPortrait) && !published"
+                v-if="!isKuaishou && (!selectedLandscape || !selectedPortrait) && !taskLocked"
                 variant="link"
                 size="sm"
                 :disabled="busy || recordOpen"
@@ -1473,7 +1480,7 @@ onMounted(() => { if (desktop) void loadTask() })
             </dd>
           </div>
         </dl>
-        <template v-if="!published">
+        <template v-if="!taskLocked">
           <AutomationAccountPreference
             v-if="desktop && automaticMaterialsChecked"
             :disabled="operationBusy || recordOpen"
@@ -1600,7 +1607,7 @@ onMounted(() => { if (desktop) void loadTask() })
             :desktop="desktop"
             :supported="assistedSupported"
             :task="selected"
-            :disabled="operationBusy || recordOpen || published"
+            :disabled="operationBusy || recordOpen || taskLocked"
             :prepare-task="prepareAssistantTask"
             :hide-start="true"
             @working="douyinBusy = $event"
@@ -1641,7 +1648,7 @@ onMounted(() => { if (desktop) void loadTask() })
                   :class="item.passed ? 'text-primary' : 'text-warning'"
                 /><span>{{ item.label }}</span>
                 <Button
-                  v-if="!item.passed && !published"
+                  v-if="!item.passed && !taskLocked"
                   variant="ghost"
                   size="sm"
                   class="ml-auto shrink-0"
@@ -1708,7 +1715,10 @@ onMounted(() => { if (desktop) void loadTask() })
             {{ isKuaishou ? '打开快手创作者服务平台' : '打开抖音创作者中心' }}
           </Button>
         </div>
-        <p class="muted">
+        <p
+          v-if="!selected?.douyinSubmission"
+          class="muted"
+        >
           任务包保留视频原路径，上传和最终发布由你在平台完成。打开入口或生成任务包不会标记已发布。
         </p>
       </Card>
@@ -1730,7 +1740,7 @@ onMounted(() => { if (desktop) void loadTask() })
           </div>
         </div>
         <Button
-          v-if="!published"
+          v-if="selected?.status !== 'published'"
           :disabled="busy || dirty || recordOpen || selected?.status !== 'ready'"
           type="button"
           variant="outline"

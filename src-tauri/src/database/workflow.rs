@@ -200,12 +200,22 @@ impl Database {
             Some("failed" | "cancelled") => stage("video", "需要继续制作", "attention"),
             _ => stage("video", "未开始", "neutral"),
         });
-        result.push(match tasks.first().map(|task| task.status.as_str()) {
-            Some("published") => stage("publishing", "已发布", "ready"),
-            Some("ready") => stage("publishing", "已就绪", "ready"),
-            Some(_) => stage("publishing", "待补齐或核对", "attention"),
-            None => stage("publishing", "未开始", "neutral"),
-        });
+        result.push(
+            match tasks.first().map(|task| {
+                if task.status == "published" {
+                    "published"
+                } else {
+                    task.douyin_submission.as_deref().unwrap_or(&task.status)
+                }
+            }) {
+                Some("published") => stage("publishing", "已发布", "ready"),
+                Some("accepted") => stage("publishing", "已提交", "ready"),
+                Some("unknown") => stage("publishing", "提交结果待核对", "attention"),
+                Some("ready") => stage("publishing", "已就绪", "ready"),
+                Some(_) => stage("publishing", "待补齐或核对", "attention"),
+                None => stage("publishing", "未开始", "neutral"),
+            },
+        );
         Ok(result)
     }
 
@@ -218,7 +228,8 @@ impl Database {
                 FROM book_projects p JOIN (
                 SELECT project_id,'video' kind,id,status,stage,MAX(updated_at,COALESCE(json_extract(editor_draft_json,'$.updatedAt'),updated_at)) updated,status='running' running,chapter_id FROM video_jobs
                 UNION ALL SELECT project_id,'audio',id,status,stage,updated_at,status IN ('created','preparing','generating','downloading','importing'),chapter_id FROM audio_jobs
-                UNION ALL SELECT project_id,'publishing',id,status,'',updated_at,0,chapter_id FROM publish_tasks
+                UNION ALL SELECT p.project_id,'publishing',p.id,CASE WHEN p.status='published' THEN p.status ELSE COALESCE(r.douyin_submission,p.status) END,'',MAX(p.updated_at,COALESCE(r.updated_at,'')),0,p.chapter_id
+                    FROM publish_tasks p LEFT JOIN automation_runs r ON r.publish_task_id=p.id AND r.douyin_submission IS NOT NULL
                 UNION ALL SELECT project_id,CASE WHEN kind IN ('video_scene_revision','video_illustration','video_ink') THEN 'video' WHEN kind='cover' THEN 'covers' WHEN kind='local_narration' THEN 'narration' ELSE 'writing' END,id,status,kind,created_at,1,chapter_id FROM ai_tasks WHERE status IN ('pending','running')
                 UNION ALL SELECT project_id,CASE kind WHEN 'cover' THEN 'covers' WHEN 'project' THEN 'project' WHEN 'publishing' THEN 'publishing' WHEN 'narration' THEN 'narration' ELSE 'writing' END,CASE WHEN kind='publishing' THEN CASE WHEN instr(owner_id,':chapter:')>0 THEN 'new' ELSE substr(owner_id,instr(owner_id,':')+1) END ELSE '' END,'draft','',updated_at,0,
                     CASE WHEN instr(owner_id,':chapter:')>0 THEN replace(substr(owner_id,instr(owner_id,':chapter:')+9),':new','') ELSE (SELECT chapter_id FROM publish_tasks WHERE id=substr(owner_id,instr(owner_id,':')+1)) END FROM editor_drafts

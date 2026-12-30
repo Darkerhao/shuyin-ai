@@ -92,7 +92,7 @@ pub fn record_publish_success(
     publisher.ensure_idle()?;
     kuaishou.ensure_idle()?;
     let task = database.record_publish_success(&id, input)?;
-    publisher.release_recorded(&id);
+    publisher.release_task(&id);
     kuaishou.release_recorded(&id);
     crate::completion::notify(&app, &id, crate::completion::Completion::PublishRecorded);
     Ok(task)

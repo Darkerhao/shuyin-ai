@@ -41,7 +41,7 @@ function stepState(step: typeof steps[number]) {
   if (session.value?.step === step.key || (step.key === 'covers' && session.value?.step === 'collection')) return 'current'
   return 'pending'
 }
-const sessionLabel = computed(() => pending.value ? '正在准备' : session.value?.status === 'review' ? '准备完成，待人工发布' : session.value?.status === 'waiting' ? '等待你确认' : session.value?.status === 'running' ? '正在辅助发布' : session.value?.status === 'failed' ? '未完成' : session.value?.status === 'stopped' ? '已停止接管' : '等待开始')
+const sessionLabel = computed(() => pending.value ? '正在准备' : session.value?.status === 'submitted' ? '抖音已受理' : session.value?.status === 'review' ? '准备完成，待人工发布' : session.value?.status === 'waiting' ? '等待你确认' : session.value?.status === 'running' ? '正在辅助发布' : session.value?.status === 'failed' ? '未完成' : session.value?.status === 'stopped' ? '已停止接管' : '等待开始')
 let dispose: (() => void) | undefined
 let unmounted = false
 function accept(value: DouyinSession | null) {

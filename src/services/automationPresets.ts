@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { AutomationPublishDelivery } from './automation'
 import type { CoverConfig } from '../types/cover'
 import type { StaticVideoConfig, VideoMode, videoThemes } from '../types/video'
 
@@ -14,7 +15,7 @@ export interface AutomationPresetSettings {
   musicVolume: number
   collectionName: string | null
   allowDownload: boolean
-  publishDelivery?: 'pool' | 'upload'
+  publishDelivery?: AutomationPublishDelivery
 }
 export interface AutomationPreset { id: string; name: string; settings: AutomationPresetSettings }
 export interface AutomationPresets { items: AutomationPreset[]; defaultId: string | null }

@@ -23,6 +23,10 @@ export function resumeLabel(task: ResumeTask) {
   }
   if (task.kind === 'audio') return task.running ? '音频制作进行中' : task.status === 'succeeded' ? '继续使用音频成品' : '继续音频任务'
   if (task.kind === 'narration') return task.running ? '我的声音正在配音' : '继续单人讲稿配音'
-  if (task.kind === 'publishing') return task.status === 'published' ? '查看发布记录' : task.status === 'ready' ? '继续待发布任务' : '补齐发布准备'
+  if (task.kind === 'publishing') {
+    if (task.status === 'accepted') return '查看抖音提交结果'
+    if (task.status === 'unknown') return '核对抖音提交结果'
+    return task.status === 'published' ? '查看发布记录' : task.status === 'ready' ? '继续待发布任务' : '补齐发布准备'
+  }
   return task.kind === 'covers' ? '继续封面制作' : '继续内容创作'
 }

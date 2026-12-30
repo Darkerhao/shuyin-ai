@@ -54,12 +54,15 @@ const active = computed(() => automationRuns.value.filter(isActiveAutomationRun)
 const queued = computed(() => active.value.filter(run => run.status === 'queued'))
 const queuePosition = (run: AutomationRun) => queued.value.findIndex(item => item.id === run.id) + 1
 const working = computed(() => active.value.some(run => run.status === 'running'))
-const runningStage = computed(() => {
-  const run = active.value.find(item => item.status === 'running')
-  if (!run) return ''
+function stageLabel(run: AutomationRun) {
+  if (run.stage === 'publishing' && run.input.selection.publishDelivery === 'submit') return '自动上传并提交抖音'
   if (run.stage === 'storyboard' && run.input.selection.videoMode === 'static') return '准备背景图文画面'
   if (run.stage === 'publishing' && run.input.selection.publishDelivery === 'pool') return '生成待发布任务包'
   return stages[run.stage] ?? run.stage
+}
+const runningStage = computed(() => {
+  const run = active.value.find(item => item.status === 'running')
+  return run ? stageLabel(run) : ''
 })
 const busy = ref(false)
 const error = ref('')
@@ -156,7 +159,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         ><span
           class="automation-status-dot size-1.5 shrink-0 rounded-full bg-current"
           aria-hidden="true"
-        />{{ run.status === 'queued' ? `排队中 · 第 ${queuePosition(run)} 位` : run.status === 'awaiting_publish' ? '等待最终发布' : `${run.status === 'running' ? '' : run.status === 'paused' ? '已暂停 · ' : '需要处理 · '}${run.stage === 'storyboard' && run.input.selection.videoMode === 'static' ? '准备背景图文画面' : run.stage === 'publishing' && run.input.selection.publishDelivery === 'pool' ? '生成待发布任务包' : stages[run.stage] ?? run.stage}` }}</span>
+        />{{ run.status === 'queued' ? `排队中 · 第 ${queuePosition(run)} 位` : run.status === 'awaiting_publish' ? (run.input.selection.publishDelivery === 'submit' ? '请核对抖音结果' : '等待最终发布') : `${run.status === 'running' ? '' : run.status === 'paused' ? '已暂停 · ' : '需要处理 · '}${stageLabel(run)}` }}</span>
       </div>
       <ol
         v-if="run.status !== 'queued' && phaseIndex(run) >= 0"
@@ -228,7 +231,7 @@ onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
         <AppIcon
           :name="run.status === 'running' ? 'info' : 'pause'"
           class="mt-[3px] size-[15px] shrink-0"
-        />{{ run.error || (run.status === 'queued' ? '设置已保存，等待当前制作任务完成后自动开始（不等待人工点击发布）。请保持应用运行。' : run.status === 'awaiting_publish' ? '发布材料已准备好，请在抖音窗口检查并亲自发布、记录结果；后续制作队列不受阻塞。' : run.input.selection.publishDelivery === 'pool' ? '保持应用运行，可切换页面。本条制作完成后会自动生成任务包放入「发布任务 · 待发布」，并立即继续队列下一项。' : '保持应用运行，可切换页面。上传填写完成后进入等待发布，不会阻塞后续制作队列。') }}
+        />{{ run.error || (run.status === 'queued' ? '设置已保存，等待当前制作任务完成后自动开始（不等待人工点击发布）。请保持应用运行。' : run.status === 'awaiting_publish' ? '发布材料已准备好，请在抖音窗口检查并亲自发布、记录结果；后续制作队列不受阻塞。' : run.input.selection.publishDelivery === 'pool' ? '保持应用运行，可切换页面。本条制作完成后会自动生成任务包放入「发布任务 · 待发布」，并立即继续队列下一项。' : run.input.selection.publishDelivery === 'submit' ? '本次已授权全自动投稿。请保持应用运行，抖音受理后会继续队列下一项。' : '保持应用运行，可切换页面。上传填写完成后进入等待发布，不会阻塞后续制作队列。') }}
       </p>
       <div
         v-if="run.contentCheckWarnings.length"

@@ -5,7 +5,7 @@ import type { DouyinCollection } from '../types/publishing'
 export interface DouyinSession {
   runId: number
   taskId: string
-  status: 'running' | 'waiting' | 'review' | 'stopped' | 'failed'
+  status: 'running' | 'waiting' | 'review' | 'submitted' | 'stopped' | 'failed'
   step: 'connect' | 'video' | 'text' | 'covers' | 'collection' | 'settings' | 'review'
   message: string
   waitingFor: 'account' | 'video' | 'processing' | 'page' | 'text' | 'covers' | 'collection' | 'settings' | null

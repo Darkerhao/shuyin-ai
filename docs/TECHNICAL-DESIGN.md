@@ -1,5 +1,9 @@
 # 书引 AI 技术设计文档
 
+## 抖音提交与回执（2026-12-30）
+
+仅自动制作调度器为 `submit` 传入当前运行实例。手动启动和人工接管入口不传提交权限。`douyin_flow.rs` 复用最终回读，在操作锁内先检查页面、写入单次提交标记，再由 `douyin_editor.js` 同步核对当前账号与编辑内容并点击主按钮。只轮询成功提示，不重放点击。回执确定后释放当前窗口绑定，原有实际发布记录仍独立保存。见[自动制作队列](AUTOMATION-QUEUE.md)。
+
 ## 生产队列与最终发布解耦（2026-12-26）
 
 - **交付模式**：`StartAutomationInput.publish_delivery` 支持 `pool` / `upload`（Rust serde 缺省 `upload` 以兼容旧任务，UI 新任务默认 `pool`）；`FrozenInput.account` 改为可选。`PresetSettings` 同步新增 `publish_delivery`（缺省 `pool`）。

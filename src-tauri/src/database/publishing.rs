@@ -211,6 +211,7 @@ pub struct PublishTask {
     pub checklist: Vec<CheckItem>,
     pub record: Option<PublishRecord>,
     pub douyin_collection: Option<CollectionChoice>,
+    pub douyin_submission: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub content_check_warnings: Vec<String>,
 }
@@ -352,8 +353,8 @@ fn cover_in_scope(
 }
 
 fn load(c: &Connection, id: &str) -> Result<PublishTask, String> {
-    let mut task = c.query_row("SELECT id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,task_directory,created_at,updated_at,writing_version_id,allow_download,scheduled_at,chapter_id,platform,visibility,kuaishou_collection,kuaishou_allow_duet,kuaishou_show_nearby FROM publish_tasks WHERE id=?1", [id], |r| Ok(PublishTask {
-        id: r.get(0)?, input: PublishInput { chapter_id:r.get(18)?, platform:r.get(19)?, visibility:r.get(20)?, project_id:r.get(1)?, title:r.get(2)?, description:r.get(3)?, tags:r.get(4)?, video_asset_id:r.get(5)?, audio_asset_id:r.get(6)?, landscape_cover_id:r.get(7)?, portrait_cover_id:r.get(8)?, title_confirmed:r.get(9)?, covers_confirmed:r.get(10)?, writing_version_id:r.get(15)?, allow_download:r.get(16)?, kuaishou_allow_duet:r.get(22)?, kuaishou_show_nearby:r.get(23)?, scheduled_at:r.get(17)?, kuaishou_collection:r.get(21)? }, status:r.get(11)?, task_directory:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, checklist:Vec::new(), record:None, douyin_collection:None, content_check_warnings:Vec::new()
+    let mut task = c.query_row("SELECT id,project_id,title,description,tags,video_asset_id,audio_asset_id,landscape_cover_id,portrait_cover_id,title_confirmed,covers_confirmed,status,task_directory,created_at,updated_at,writing_version_id,allow_download,scheduled_at,chapter_id,platform,visibility,kuaishou_collection,kuaishou_allow_duet,kuaishou_show_nearby,(SELECT douyin_submission FROM automation_runs WHERE publish_task_id=?1) FROM publish_tasks WHERE id=?1", [id], |r| Ok(PublishTask {
+        id: r.get(0)?, input: PublishInput { chapter_id:r.get(18)?, platform:r.get(19)?, visibility:r.get(20)?, project_id:r.get(1)?, title:r.get(2)?, description:r.get(3)?, tags:r.get(4)?, video_asset_id:r.get(5)?, audio_asset_id:r.get(6)?, landscape_cover_id:r.get(7)?, portrait_cover_id:r.get(8)?, title_confirmed:r.get(9)?, covers_confirmed:r.get(10)?, writing_version_id:r.get(15)?, allow_download:r.get(16)?, kuaishou_allow_duet:r.get(22)?, kuaishou_show_nearby:r.get(23)?, scheduled_at:r.get(17)?, kuaishou_collection:r.get(21)? }, status:r.get(11)?, task_directory:r.get(12)?, created_at:r.get(13)?, updated_at:r.get(14)?, checklist:Vec::new(), record:None, douyin_collection:None, douyin_submission:r.get(24)?, content_check_warnings:Vec::new()
     })).optional().map_err(|e| e.to_string())?.ok_or("发布任务不存在。")?;
     let warnings_json: Option<String> = c
         .query_row(
@@ -686,7 +687,10 @@ fn checked(c: &Connection, id: &str) -> Result<PublishTask, String> {
         });
     }
     // Recheck external files on every read. A once-ready task must not remain ready after relocation or loss.
-    if task.status == "ready" && task.checklist.iter().any(|item| !item.passed) {
+    if task.status == "ready"
+        && task.douyin_submission.is_none()
+        && task.checklist.iter().any(|item| !item.passed)
+    {
         let missing_directory = task
             .task_directory
             .as_deref()
@@ -980,6 +984,9 @@ impl Database {
                 require_future,
                 &task.input.platform,
             )?;
+            if task.douyin_submission.is_some() {
+                return Err("已尝试自动提交，请在抖音作品管理核对，不会重复上传。".into());
+            }
             if task.status != "ready" {
                 return Err("请先生成有效任务包；已发布任务不能再次上传。".into());
             }
@@ -1120,6 +1127,7 @@ impl Database {
             for (id,w,h) in [(&input.landscape_cover_id,1440,1080),(&input.portrait_cover_id,1080,1440)] { if id.is_some() { if !cover_in_scope(&tx,&input.project_id,id,input.chapter_id.as_deref()) { return Err("封面不属于本次创作章节。".into()); } cover_path(&tx,&input.project_id,id,w,h)?; } }
             let id = if let Some(id)=id {
                 let old = load(&tx,id)?;
+                if old.douyin_submission.is_some() { return Err("已尝试自动提交，原任务不可修改，请核对抖音作品管理。".into()); }
                 if old.input.project_id != input.project_id || old.input.chapter_id != input.chapter_id || old.input.platform != input.platform || old.status=="published" { return Err("任务平台或书籍不匹配，或任务已发布；请新建对应平台任务。".into()); }
                 id.to_owned()
             } else { new_id(&tx)? };
@@ -1150,6 +1158,7 @@ impl Database {
     pub fn prepare_publish_task(&self, id: &str) -> Result<PublishTask, String> {
         self.with_connection(|c| {
             let task = checked(c,id)?;
+            if task.douyin_submission.is_some() { return Err("已尝试自动提交，请核对抖音作品管理，不会重复准备。".into()); }
             if task.status=="published" { return Err("已发布任务不再生成任务包，请新建任务。".into()); }
             validate_schedule(c, task.input.scheduled_at.as_deref(), true, &task.input.platform)?;
             validate_tags(&task.input.tags)?;

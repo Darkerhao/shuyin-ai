@@ -1,5 +1,9 @@
 # 书引 AI 开发计划与验收标准
 
+## 全自动提交抖音（2026-12-30）
+
+验收覆盖逐任务授权、立即与定时提交、账号及材料变化拦截、单次点击、回执展示、重启防重和旧任务兼容。隔离测试与真实投稿分开验收，详见[自动制作队列](AUTOMATION-QUEUE.md)。
+
 ## 生产队列与最终发布解耦 · 待发布池（2026-12-26）
 
 完成自动制作生产队列与最终人工发布的解耦：新增 `publishDelivery: 'pool' | 'upload'`（UI 新任务默认 `pool`「放入待发布池（队列连续制作）」，Rust serde 缺省 `upload` 兼容旧任务），并将 SQLite schema 升至 v33（`0033_decouple_automation_publish.sql`），收窄 `automation_single_active` 唯一索引排除 `awaiting_publish`。无新增依赖，兼容功能增强按 `feat` / minor 评估，不手动升版本。

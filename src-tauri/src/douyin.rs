@@ -36,7 +36,7 @@ impl DouyinPublisher {
         Ok(())
     }
 
-    pub fn release_recorded(&self, id: &str) {
+    pub fn release_task(&self, id: &str) {
         if let Ok(mut task) = self.task.lock() {
             if task.as_ref().is_some_and(|current| current.task_id == id) {
                 self.stopped.store(true, Ordering::SeqCst);
@@ -235,9 +235,14 @@ async fn page_action(
     action: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    let page = if matches!(action, "checkSubmit" | "submit") {
+        include_str!("douyin_page.js")
+    } else {
+        "undefined"
+    };
     let action = serde_json::to_string(action).map_err(|e| e.to_string())?;
     let script = format!(
-        "({})({}, {})",
+        "({})({}, {}, {page})",
         include_str!("douyin_editor.js"),
         action,
         payload
@@ -563,10 +568,10 @@ mod tests {
     fn only_the_recorded_task_releases_the_active_upload() {
         let publisher = DouyinPublisher::default();
         *publisher.task.lock().unwrap() = Some(snapshot());
-        publisher.release_recorded("another-task");
+        publisher.release_task("another-task");
         assert!(publisher.task.lock().unwrap().is_some());
         assert!(!publisher.stopped.load(Ordering::SeqCst));
-        publisher.release_recorded("task");
+        publisher.release_task("task");
         assert!(publisher.task.lock().unwrap().is_none());
         assert!(publisher.stopped.load(Ordering::SeqCst));
     }

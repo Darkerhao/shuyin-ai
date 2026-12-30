@@ -2786,6 +2786,84 @@ fn automatic_schedule_renewal_preserves_selected_hour_and_minute() {
 }
 
 #[test]
+fn douyin_submission_requires_frozen_authorization_and_never_replays_after_restart() {
+    for delivery in ["pool", "upload", "submit"] {
+        let (directory, database, mut input) = setup();
+        input.publish_delivery = delivery.into();
+        input.publish_mode = "immediate".into();
+        if delivery == "submit" {
+            assert!(database.create_automation(input.clone(), None).is_err());
+        }
+        let run = database.create_automation(input, Some(account())).unwrap();
+        let project = database.get_project(&run.project_id).unwrap();
+        let mut publish = m4_tests::input(&database, &project);
+        publish.title_confirmed = false;
+        publish.covers_confirmed = false;
+        let task = database
+            .save_bound_publish_task(None, publish.clone(), Some(&run.binding(Slot::Publish)))
+            .unwrap();
+        database.prepare_publish_task(&task.id).unwrap();
+        database
+            .with_connection(|c| {
+                c.execute(
+                    "UPDATE automation_runs SET stage='publishing' WHERE id=?1",
+                    [&run.id],
+                )
+                .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        let reserve = |generation, materials| {
+            database.reserve_douyin_submission(&task.id, generation, materials)
+        };
+        assert!(reserve(run.run_id, &publish).is_err());
+        database
+            .mark_publish_task_upload_started(&task.id, false)
+            .unwrap();
+        assert!(reserve(run.run_id + 1, &publish).is_err());
+        let mut changed = publish.clone();
+        changed.title.push('改');
+        assert!(reserve(run.run_id, &changed).is_err());
+        if delivery != "submit" {
+            assert!(reserve(run.run_id, &publish).is_err());
+            continue;
+        }
+        reserve(run.run_id, &publish).unwrap();
+        assert!(reserve(run.run_id, &publish).is_err());
+        drop(database);
+        let db = Database::open(directory.path().join("data.sqlite3"));
+        db.recover_automation().unwrap();
+        assert!(db
+            .reserve_douyin_submission(&task.id, run.run_id, &publish)
+            .is_err());
+        assert!(db.publish_snapshot(&task.id).is_err());
+        assert!(db.prepare_publish_task(&task.id).is_err());
+        assert!(db.save_publish_task(Some(&task.id), changed).is_err());
+        assert_eq!(
+            db.list_publish_tasks(&project.id, None).unwrap()[0]
+                .douyin_submission
+                .as_deref(),
+            Some("unknown")
+        );
+        db.accept_douyin_submission(&task.id).unwrap();
+        assert!(db.accept_douyin_submission(&task.id).is_err());
+        assert_eq!(db.automation_run(&run.id).unwrap().status, "completed");
+        let accepted = db.list_publish_tasks(&project.id, None).unwrap().remove(0);
+        assert_eq!(accepted.douyin_submission.as_deref(), Some("accepted"));
+        assert_eq!(accepted.status, "ready");
+        assert!(accepted.record.is_none());
+        assert_eq!(
+            db.project_progress(&project.id, None)
+                .unwrap()
+                .last()
+                .unwrap()
+                .status,
+            "已提交"
+        );
+        assert_eq!(db.workflow_snapshot().unwrap().resume[0].status, "accepted");
+    }
+}
+
+#[test]
 fn mark_publish_task_upload_started_guards_repeats_and_ended_runs() {
     let (_directory, database, input) = setup();
     let run = database.create_automation(input, Some(account())).unwrap();

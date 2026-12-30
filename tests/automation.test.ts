@@ -519,6 +519,29 @@ describe('automatic workflow setup', () => {
     wrapper.unmount()
   })
 
+  it('requires fresh per-task authorization for automatic submission even when upload consent was remembered', async () => {
+    automationConsent.value = true
+    automationAccount.value = { id: null, name: '本次账号', key: 'identity' }
+    vi.mocked(invoke).mockImplementation(async command => command === 'automation_snapshot' ? [] : run())
+    const saveSource = vi.fn().mockResolvedValue({ projectId: 'book1', source: { kind: 'asset', assetId: 'source1' } })
+    const wrapper = mount(AutomationSetup, { props: { saveSource } })
+    await flushPromises()
+    const select = () => chooseSelect(wrapper, '#automation-publish-delivery', '全自动提交抖音')
+    const start = () => wrapper.findAll('button').find(button => button.text() === '自动制作并提交抖音')!
+    const consent = () => wrapper.get('[aria-label="授权本次自动制作并提交抖音"]').trigger('click')
+    await select()
+    expect(start().attributes('disabled')).toBeDefined()
+    await consent()
+    expect(start().attributes('disabled')).toBeUndefined()
+    await chooseSelect(wrapper, '#automation-publish-delivery', '制作后自动上传抖音')
+    await select()
+    expect(start().attributes('disabled')).toBeDefined()
+    await consent()
+    await start().trigger('click'); await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('start_automation', { input: expect.objectContaining({ publishDelivery: 'submit', bindAccount: true }) })
+    expect(start().attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
   it('requires explicit consent and the confirmed visible account before starting in upload mode', async () => {
     const account = { id: null, name: '本次账号', key: 'identity' }
     vi.mocked(invoke).mockImplementation(async command => ['prepare_automation_account', 'confirm_automation_account'].includes(command) ? account : command === 'automation_snapshot' ? [run()] : run())

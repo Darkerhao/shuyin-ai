@@ -78,7 +78,10 @@ impl AutomationPresets {
             if let Some(name) = &mut settings.collection_name {
                 *name = publishing::normalize_collection_name(name)?;
             }
-            if !matches!(settings.publish_delivery.as_str(), "pool" | "upload") {
+            if !matches!(
+                settings.publish_delivery.as_str(),
+                "pool" | "upload" | "submit"
+            ) {
                 return Err("发布交付方式无效。".into());
             }
         }
