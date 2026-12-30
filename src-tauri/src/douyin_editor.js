@@ -1,5 +1,5 @@
 // Editor controls from the retained official DOM and public page bundles.
-((action, payload = {}) => {
+(function editorAction(action, payload = {}, page) {
   const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible'
   const unique = (elements, message) => {
     if (elements.length !== 1) throw new Error(message)
@@ -38,6 +38,27 @@
   }
   try {
     if (location.origin !== 'https://creator.douyin.com' || !navigator.onLine) throw new Error('抖音页面或网络不可用。')
+    if (['checkSubmit', 'submit', 'receipt'].includes(action)) {
+      const blocked = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], .semi-modal, iframe[src*="captcha"]')].some(visible)
+      if (blocked) throw new Error('请在抖音窗口核对弹窗、声明或验证要求。')
+      const accepted = [...document.querySelectorAll('.semi-toast-content')].some(e => visible(e) && e.textContent.trim() === '发布成功')
+      if (action === 'receipt') return { ok: true, accepted }
+      if (accepted || location.pathname !== '/creator-micro/content/post/video' || !page?.authenticated || page.loginVisible || page.uploading || page.processing || !page.account?.key || page.account.key === '0' || page.account.key !== payload.accountKey) throw new Error('发布页面或账号已变化，已停止自动提交。')
+      const current = editorAction('read')
+      const settings = editorAction('settings')
+      const collection = editorAction('collections')
+      const expected = payload.editor
+      if (!current.videoPreview || !current.videoKey || current.videoKey !== expected.videoKey || current.title !== expected.title || current.description !== expected.description || JSON.stringify(current.topics) !== JSON.stringify(expected.topics) ||
+        !current.covers.every((cover, i) => cover.selected && cover.preview && cover.preview === expected.covers[i].preview && cover.ratio === expected.covers[i].ratio) ||
+        !collection.available || collection.selected !== payload.collection || settings.allowDownload !== payload.allowDownload || settings.scheduled !== Boolean(payload.scheduledAt) || settings.scheduledAt !== payload.scheduledAt) throw new Error('成片、发布材料、合集或发布设置已变化，已停止自动提交。')
+      const privacy = unique(exact(document, '谁可以看'), '无法核对可见范围。').closest('[class^="content-"]')
+      const selected = [...(privacy?.querySelectorAll('label[data-checked="true"]') ?? [])].filter(visible)
+      if (selected.length !== 1 || !/^公开(?:\s*·?\s*所有人可见)?$/.test(selected[0].textContent.trim())) throw new Error('未核实作品为公开可见，已停止自动提交。')
+      const button = unique([...document.querySelectorAll('button')].filter(e => visible(e) && e.textContent.trim() === '发布'), '无法唯一定位抖音发布按钮。')
+      if (!button.matches('[class^="button-"][class*=" primary-"]') || button.matches(':disabled') || button.closest('[aria-disabled="true"], [aria-busy="true"], [class*="disabled-"], [contenteditable="true"]') || button.querySelector('.semi-spin')) throw new Error('抖音发布按钮尚不可用。')
+      if (action === 'submit') button.click()
+      return { ok: true }
+    }
     if (action === 'videoInput') {
       if (location.pathname !== '/creator-micro/content/upload') throw new Error('请进入空白视频上传页；已有网页草稿请先人工处理。')
       if (exact(document, '你还有上次未发布的视频，是否继续编辑？').length || exact(document, '继续编辑').length) throw new Error('抖音保留着上次未发布的视频，请先继续编辑或人工处理，不会重复上传。')

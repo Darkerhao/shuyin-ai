@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## 抖音自动提交（2026-12-30，v35）
+
+`0035_douyin_submission.sql` 新增 `automation_runs.douyin_submission`。旧行保留 NULL。运行实例、绑定任务、授权和材料校验通过后，条件更新一次写入 `unknown`、`publish_handed_off=1` 与 `awaiting_publish`。收到明确回执后改为 `accepted` 和 `completed`。结果不明时重启保留原标记，禁止重复提交。两类任务在发布列表中独立显示，均不自动写入 `publish_records`。人工登记后的 `published` 优先显示。
+
 ## 快手互动设置（2026-12-27，v34）
 
 `0034_kuaishou_interaction_settings.sql` 为 `publish_tasks` 增加两列：`kuaishou_allow_duet INTEGER NOT NULL DEFAULT 1`、`kuaishou_show_nearby INTEGER NOT NULL DEFAULT 1`；「允许下载此作品」复用已有 `allow_download` 列（默认 1）。三项开关随快手任务保存、`publish_snapshot` 读取与完整备份保留；默认全开时 `publish-settings.txt` 不追加互动行以兼容既有默认任务包，任意关闭一项时写入「互动设置」摘要。抖音任务禁止将 `kuaishou_allow_duet` 或 `kuaishou_show_nearby` 设为 `false`。快手默认发布配置复用 `app_settings` 表键 `kuaishou_publish_preset` 存储（无需新迁移），随备份保留。数据库版本为 v34。

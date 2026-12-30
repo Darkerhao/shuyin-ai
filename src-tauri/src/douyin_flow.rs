@@ -1,4 +1,5 @@
 use super::*;
+use crate::database::automation::AutomationRun;
 use crate::database::publishing::{CollectionChoice, PublishInput};
 use serde_json::json;
 
@@ -375,6 +376,7 @@ pub(crate) async fn require_automation_account(
     if publisher.task.lock().map_err(|e| e.to_string())?.is_some() {
         return Err("抖音窗口仍绑定其他发布任务，请先完成原任务并关闭窗口。".into());
     }
+    publisher.stopped.store(false, Ordering::SeqCst);
     let observed = read_automation_account(app, window, publisher).await?;
     if !same_account(Some(&account), Some(&observed)) {
         *publisher.confirmed.lock().map_err(|e| e.to_string())? = None;
@@ -525,6 +527,17 @@ pub async fn start_douyin_task(
     publisher: tauri::State<'_, DouyinPublisher>,
     id: String,
 ) -> Result<Session, String> {
+    start_task(app, window, database, publisher, id, None).await
+}
+
+pub(crate) async fn start_task(
+    app: AppHandle,
+    window: WebviewWindow,
+    database: tauri::State<'_, Database>,
+    publisher: tauri::State<'_, DouyinPublisher>,
+    id: String,
+    submit_run: Option<&AutomationRun>,
+) -> Result<Session, String> {
     local_main(&window)?;
     if !cfg!(windows) {
         return Err("应用内抖音辅助发布目前仅支持 Windows，请使用任务包。".into());
@@ -589,8 +602,12 @@ pub async fn start_douyin_task(
         &publisher,
         &mut snapshot,
         &mut session,
+        submit_run,
     )
     .await;
+    if session.status == "submitted" {
+        publisher.release_task(&session.task_id);
+    }
     Ok(session)
 }
 
@@ -735,6 +752,7 @@ pub async fn continue_douyin_task(
         &publisher,
         &mut snapshot,
         &mut session,
+        None,
     )
     .await;
     Ok(session)
@@ -852,8 +870,12 @@ async fn execute(
     publisher: &DouyinPublisher,
     snapshot: &mut PublishSnapshot,
     session: &mut Session,
+    submit_run: Option<&AutomationRun>,
 ) {
-    let result = drive(app, main, database, publisher, snapshot, session).await;
+    let result = drive(
+        app, main, database, publisher, snapshot, session, submit_run,
+    )
+    .await;
     if let Err(error) = result {
         session.status = if publisher.stopped.load(Ordering::SeqCst) {
             "stopped"
@@ -911,6 +933,7 @@ async fn drive(
     publisher: &DouyinPublisher,
     snapshot: &mut PublishSnapshot,
     session: &mut Session,
+    submit_run: Option<&AutomationRun>,
 ) -> Result<(), String> {
     let mut nav_attempts = 0usize;
     let (page, window) = loop {
@@ -1553,6 +1576,40 @@ async fn drive(
             "最终核对发现保存权限或发布时间变化，请重新按本次任务设置并确认。",
         );
         return Ok(());
+    }
+    if let Some(run) = submit_run {
+        let account = run
+            .input
+            .account
+            .as_ref()
+            .ok_or("自动提交缺少已确认的抖音账号。")?;
+        if !same_account(Some(account), session.account.as_ref())
+            || !session.manual.is_empty()
+            || session.collection.as_ref().and_then(|c| c.name.as_ref())
+                != run.input.selection.collection_name.as_ref()
+        {
+            return Err("账号、合集或人工接管内容无法与原任务核对，请在抖音窗口检查。".into());
+        }
+        let payload = json!({"accountKey":account.key, "editor":final_editor,
+            "collection":run.input.selection.collection_name, "allowDownload":snapshot.input.allow_download,
+            "scheduledAt":snapshot.input.scheduled_at});
+        page_action(&window, "checkSubmit", payload.clone()).await?;
+        running(publisher, snapshot)?;
+        database.reserve_douyin_submission(&snapshot.task_id, run.run_id, &snapshot.input)?;
+        running(publisher, snapshot)?;
+        page_action(&window, "submit", payload).await?;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+        while tokio::time::Instant::now() < deadline {
+            running(publisher, snapshot)?;
+            if page_action(&window, "receipt", json!({})).await?["accepted"] == true {
+                database.accept_douyin_submission(&snapshot.task_id)?;
+                session.status = "submitted".into();
+                session.message = "抖音已受理，实际公开状态以作品管理为准。".into();
+                return Ok(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        return Err("未收到抖音成功提示，请核对作品管理，不会重复提交。".into());
     }
     session.step = "review".into();
     database.hand_off_automatic_publish(&snapshot.task_id)?;

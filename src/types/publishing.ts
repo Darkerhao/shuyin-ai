@@ -30,9 +30,14 @@ export interface PublishTask extends PublishInput {
   checklist: { key: string; label: string; passed: boolean }[]
   record: PublishRecord | null
   douyinCollection?: DouyinCollection | null
+  douyinSubmission?: 'unknown' | 'accepted' | null
   contentCheckWarnings?: string[]
 }
-export const publishStatuses = { draft: '草稿', ready: '待发布', published: '已发布' } as const
+export const publishStatuses = { draft: '草稿', ready: '待发布', submitted: '已提交', unknown: '待核对', published: '已发布' } as const
+export function publishDisplayStatus(task: PublishTask) {
+  if (task.status === 'published' || !task.douyinSubmission) return task.status
+  return task.douyinSubmission === 'accepted' ? 'submitted' : 'unknown'
+}
 export const publishPlatforms = { douyin: '抖音', kuaishou: '快手' } as const
 export interface PublishQueueItem extends PublishTask { projectTitle: string; chapterTitle?: string | null }
 export function publishInput(task: PublishInput): PublishInput {

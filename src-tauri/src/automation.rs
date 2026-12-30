@@ -719,17 +719,27 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                 return Ok(());
             }
             let busy_message = "抖音发布窗口正被其他任务占用，本条任务包已就绪并留在待发布池；请稍后前往发布详情手动启动上传。";
+            let submit = run.input.selection.publish_delivery == "submit";
+            let window_busy = || {
+                if submit {
+                    return Err(
+                        "前一项仍占用抖音窗口。请先核对其结果并释放窗口，再继续本次自动提交。"
+                            .into(),
+                    );
+                }
+                database.set_automation_status(run, "awaiting_publish", busy_message)
+            };
             if douyin::flow::is_window_busy_for_other_task(&app.state::<DouyinPublisher>(), &id)? {
-                database.set_automation_status(run, "awaiting_publish", busy_message)?;
-                return Ok(());
+                return window_busy();
             }
             let window = app.get_webview_window("main").ok_or("工作台窗口已关闭。")?;
-            let session = match douyin::flow::start_douyin_task(
+            let session = match douyin::flow::start_task(
                 app.clone(),
                 window,
                 database.clone(),
                 app.state::<DouyinPublisher>(),
                 id.clone(),
+                submit.then_some(run),
             )
             .await
             {
@@ -739,11 +749,13 @@ async fn advance(app: &AppHandle, run: &AutomationRun) -> Result<(), String> {
                         && (message.contains("另一个任务正在执行")
                             || message.contains("另一个任务仍绑定官方页面")) =>
                 {
-                    database.set_automation_status(run, "awaiting_publish", busy_message)?;
-                    return Ok(());
+                    return window_busy();
                 }
                 Err(message) => return Err(message),
             };
+            if session.status == "submitted" {
+                return Ok(());
+            }
             if session.status == "review" {
                 let (allow_download, scheduled) = database
                     .publish_snapshot_unchecked_schedule(&id)

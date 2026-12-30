@@ -497,7 +497,7 @@ fn reset_generation(connection: &Connection, run: &AutomationRun) -> Result<(), 
 
 pub(super) fn recover(connection: &Connection) -> Result<(), String> {
     connection.execute(&format!("UPDATE automation_runs SET status='paused',run_id=run_id+1,error='应用已重开或恢复备份。请核对原任务后继续，已有音频和网页上传不会自动重发。',updated_at={NOW} WHERE status IN ('running','waiting_user')"), []).map_err(|e| e.to_string())?;
-    connection.execute(&format!("UPDATE automation_runs SET run_id=run_id+1,error='应用已重开或恢复备份，原抖音窗口已关闭。请前往发布详情核对原草稿或已发布作品并记录结果。',updated_at={NOW} WHERE status='awaiting_publish'"), []).map_err(|e| e.to_string())?;
+    connection.execute(&format!("UPDATE automation_runs SET run_id=run_id+1,error='应用已重开或恢复备份，原抖音窗口已关闭。请前往发布详情核对原草稿或已发布作品并记录结果。',updated_at={NOW} WHERE status='awaiting_publish' AND douyin_submission IS NULL"), []).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -623,6 +623,42 @@ impl Database {
             Ok(())
         })
     }
+    // Commit before dispatch. A lost WebView response must never authorize a second click.
+    pub(crate) fn reserve_douyin_submission(
+        &self,
+        task_id: &str,
+        run_id: i64,
+        input: &PublishInput,
+    ) -> Result<(), String> {
+        self.with_connection(|connection| {
+            if !policy_matches(connection, task_id, input)? {
+                return Err("材料已变更，不能沿用自动提交授权。".into());
+            }
+            let changed = connection.execute(&format!(
+                "UPDATE automation_runs SET douyin_submission='unknown',publish_handed_off=1,
+                 status='awaiting_publish',error='自动提交结果待核对，请查看抖音作品管理，不会重复提交。',updated_at={NOW}
+                 WHERE publish_task_id=?1 AND run_id=?2 AND status='running' AND stage='publishing'
+                 AND publish_started=1 AND publish_handed_off=0 AND douyin_submission IS NULL
+                 AND json_extract(input_json,'$.selection.publishDelivery')='submit'
+                 AND json_extract(input_json,'$.account') IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM publish_tasks WHERE id=?1 AND platform='douyin' AND status='ready')"
+            ), params![task_id,run_id]).map_err(|e|e.to_string())?;
+            if changed != 1 { return Err("自动提交授权已失效或任务已提交，请核对抖音作品管理。".into()); }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn accept_douyin_submission(&self, task_id: &str) -> Result<(), String> {
+        self.with_connection(|connection| {
+            let changed = connection.execute(&format!(
+                "UPDATE automation_runs SET douyin_submission='accepted',status='completed',error='',updated_at={NOW}
+                 WHERE publish_task_id=?1 AND douyin_submission='unknown' AND status='awaiting_publish'"
+            ), [task_id]).map_err(|e|e.to_string())?;
+            if changed != 1 { return Err("抖音已返回成功，任务状态有变，请核对作品管理。".into()); }
+            Ok(())
+        })
+    }
+
     #[cfg(test)]
     pub fn next_automation_schedule(&self) -> Result<String, String> {
         self.with_connection(|connection| next_schedule(connection, "now"))
@@ -810,10 +846,13 @@ impl Database {
         {
             return Err("自动任务标识或音频形式无效。".into());
         }
-        if !matches!(input.publish_delivery.as_str(), "pool" | "upload") {
+        if !matches!(
+            input.publish_delivery.as_str(),
+            "pool" | "upload" | "submit"
+        ) {
             return Err("请选择有效的发布交付方式。".into());
         }
-        if input.publish_delivery == "upload" && account.is_none() {
+        if input.publish_delivery != "pool" && account.is_none() {
             return Err("请先打开抖音窗口、登录并确认本次自动制作使用的账号。".into());
         }
         crate::video::validate_new_theme(&input.theme)?;

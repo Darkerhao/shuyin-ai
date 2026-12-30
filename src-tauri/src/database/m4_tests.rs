@@ -303,7 +303,7 @@ fn platform_migration_preserves_ready_douyin_packages_and_history() {
     let package = Path::new(ready.task_directory.as_deref().unwrap());
     let manifest = fs::read(package.join("manifest.json")).unwrap();
     db.with_connection(|c| {
-        c.execute_batch("ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection; ALTER TABLE publish_tasks DROP COLUMN kuaishou_allow_duet; ALTER TABLE publish_tasks DROP COLUMN kuaishou_show_nearby; PRAGMA user_version=30;").map_err(|error| error.to_string())?;
+        c.execute_batch("ALTER TABLE publish_tasks DROP COLUMN platform; ALTER TABLE publish_tasks DROP COLUMN visibility; ALTER TABLE publish_tasks DROP COLUMN kuaishou_collection; ALTER TABLE publish_tasks DROP COLUMN kuaishou_allow_duet; ALTER TABLE publish_tasks DROP COLUMN kuaishou_show_nearby; ALTER TABLE automation_runs DROP COLUMN douyin_submission; PRAGMA user_version=30;").map_err(|error| error.to_string())?;
         Ok(())
     }).unwrap();
     drop(db);

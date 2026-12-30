@@ -14,18 +14,18 @@ import { useOperation } from '../../composables/useOperation'
 import { useQueryState } from '../../composables/useQueryState'
 import { isDesktop } from '../../services/projects'
 import { listPublishQueue } from '../../services/publishing'
-import { publishStatuses, publishPlatforms, type PublishQueueItem } from '../../types/publishing'
+import { publishDisplayStatus, publishStatuses, publishPlatforms, type PublishQueueItem } from '../../types/publishing'
 
 const desktop = isDesktop()
 const tasks = ref<PublishQueueItem[]>([])
-const status = useQueryState('status', 'ready', ['ready', 'draft', 'published'])
+const filters = ['ready', 'draft', 'submitted', 'unknown', 'published'] as const
+const status = useQueryState('status', 'ready', filters)
 const search = useQueryState('q', '')
 const loaded = ref(false)
 const { busy, error, message, run } = useOperation()
-const filters = ['ready', 'draft', 'published'] as const
 const visible = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
-  return tasks.value.filter(task => task.status === status.value && [task.projectTitle, task.chapterTitle ?? '', task.title].some(text => text.toLocaleLowerCase().includes(query)))
+  return tasks.value.filter(task => publishDisplayStatus(task) === status.value && [task.projectTitle, task.chapterTitle ?? '', task.title].some(text => text.toLocaleLowerCase().includes(query)))
 })
 function taskScheduleLabel(task: PublishQueueItem) {
   return task.scheduledAt ? `定时 ${task.scheduledAt.slice(0, 16).replace('T', ' ')}（北京时间）` : '立即发布'
@@ -53,13 +53,12 @@ onMounted(() => { if (desktop) void load() })
       >
         <AppIcon name="back" />返回我的书籍
       </RouterLink>
-      <span class="flex items-center gap-1.5 font-sans text-xs font-medium text-info max-[600px]:text-[11px]"><AppIcon name="shield" />检查后亲自发布</span>
     </div>
     <header class="page-heading">
       <div>
         <h1>发布任务</h1>
         <p class="muted">
-          每次处理一篇，检查后亲自发布，再记录结果与作品链接。
+          查看待发布作品和自动提交结果，作品公开后可记录实际时间与链接。
         </p>
       </div>
       <Button
@@ -111,7 +110,7 @@ onMounted(() => { if (desktop) void load() })
             : undefined"
           @click="status = filter"
         >
-          {{ publishStatuses[filter] }} <span class="text-xs tabular-nums">{{ tasks.filter(task => task.status === filter).length }}</span>
+          {{ publishStatuses[filter] }} <span class="text-xs tabular-nums">{{ tasks.filter(task => publishDisplayStatus(task) === filter).length }}</span>
         </Button>
       </div>
       <div class="relative w-64 max-w-full max-[600px]:w-full">
@@ -198,7 +197,7 @@ onMounted(() => { if (desktop) void load() })
         as="article"
         class="mb-4 gap-3 p-6 transition-colors max-[600px]:p-4"
         :class="task.status === 'draft' ? 'hover:border-[var(--cover-border)]' : task.status === 'published' ? 'hover:border-[var(--active-border)]' : 'hover:border-info/40'"
-        :data-status="task.status"
+        :data-status="publishDisplayStatus(task)"
       >
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="min-w-0 flex-1">
@@ -226,9 +225,16 @@ onMounted(() => { if (desktop) void load() })
             :variant="task.status === 'published' ? 'success' : task.status === 'draft' ? 'warning' : 'info'"
             class="shrink-0 rounded-full px-2.5"
           >
-            {{ publishStatuses[task.status] }}
+            {{ publishStatuses[publishDisplayStatus(task)] }}
           </Badge>
         </div>
+        <Alert
+          v-if="task.douyinSubmission && !task.record"
+          :variant="task.douyinSubmission === 'unknown' ? 'warning' : 'default'"
+          class="block text-xs"
+        >
+          {{ task.douyinSubmission === 'unknown' ? '未能确认提交结果，请先核对抖音作品管理，避免重复投稿。' : '抖音已受理，审核和实际公开时间以作品管理为准。' }}
+        </Alert>
         <Alert
           v-if="task.status === 'draft'"
           variant="warning"
@@ -281,7 +287,7 @@ onMounted(() => { if (desktop) void load() })
             :to="{ path: '/projects/' + task.projectId + '/publishing', query: { ...chapterQuery(task.chapterId ?? null), task: task.id } }"
             :class="[buttonVariants({ variant: 'outline' }), task.status === 'draft' ? 'border-[var(--cover-border)] text-warning' : 'border-info/40 text-info']"
           >
-            {{ task.status === 'published' ? '查看发布记录' : task.status === 'ready' ? '处理这篇' : '完善发布准备' }}
+            {{ task.status === 'published' ? '查看发布记录' : task.douyinSubmission ? '查看提交详情' : task.status === 'ready' ? '处理这篇' : '完善发布准备' }}
           </RouterLink>
           <Button
             v-if="task.record?.postUrl"

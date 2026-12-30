@@ -25,6 +25,17 @@ beforeEach(() => { vi.resetAllMocks(); vi.mocked(isDesktop).mockReturnValue(true
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals() })
 
 describe('daily publication queue', () => {
+  it('separates automatic receipts and unknown outcomes from pending uploads and published history', async () => {
+    vi.mocked(listPublishQueue).mockResolvedValue([{ ...ready, douyinSubmission: 'accepted' }, { ...ready, id: 'unknown', douyinSubmission: 'unknown' }])
+    const { wrapper } = await render()
+    expect(wrapper.findAll('article')).toHaveLength(0)
+    await button(wrapper, '已提交').trigger('click'); await flushPromises()
+    expect(wrapper.get('article').text()).toContain('抖音已受理')
+    await button(wrapper, '待核对').trigger('click'); await flushPromises()
+    expect(wrapper.get('article').text()).toContain('避免重复投稿')
+    await button(wrapper, '已发布').trigger('click'); await flushPromises()
+    expect(wrapper.findAll('article')).toHaveLength(0)
+  })
   it('opens the exact saved task across books and never begins uploading from the list', async () => {
     const { wrapper, router } = await render()
     expect(wrapper.findAll('article').map(article => article.get('h2').text())).toEqual(['第一篇标题', '第二篇标题'])

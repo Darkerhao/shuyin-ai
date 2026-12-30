@@ -31,6 +31,16 @@ const asset: Asset = { id: 'a1', projectId: 'p1', assetType: 'video', originalNa
 const audio: Asset = { id: 'a2', projectId: 'p1', assetType: 'audio', originalName: '本期音频.m4a', filePath: 'D:/本期音频.m4a', fileSize: 100, modifiedAt: 0, existsStatus: 'available', createdAt: '' }
 const wrappers: ReturnType<typeof mount>[] = []
 
+it.each(['accepted', 'unknown'] as const)('keeps a %s submission read-only while allowing actual result recording', async douyinSubmission => {
+  vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, douyinSubmission }])
+  const { wrapper } = await render()
+  expect(wrapper.text()).toContain(douyinSubmission === 'accepted' ? '抖音已受理本次投稿' : '自动提交结果未确认')
+  expect(wrapper.find('#publish-confirm').exists()).toBe(false)
+  expect(button(wrapper, '记录发布成功').attributes('disabled')).toBeUndefined()
+  expect(douyin.startDouyinTask).not.toHaveBeenCalled()
+  expect(api.recordPublishSuccess).not.toHaveBeenCalled()
+})
+
 it('opens Kuaishou with independent visibility and manual publication guidance', async () => {
   vi.mocked(api.listPublishTasks).mockResolvedValue([{ ...task, platform: 'kuaishou', visibility: 'private' }])
   const { wrapper } = await render()

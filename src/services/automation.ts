@@ -7,7 +7,7 @@ import { coverPng, decodeBackground } from './coverRenderer'
 import { readBackground } from './covers'
 import { playVoiceReminder } from './voiceReminders'
 
-export type AutomationPublishDelivery = 'pool' | 'upload'
+export type AutomationPublishDelivery = 'pool' | 'upload' | 'submit'
 export interface AutomationInput {
   backgroundMusic?: BackgroundMusic
   projectId: string

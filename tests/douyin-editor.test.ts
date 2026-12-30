@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const source = readFileSync('src-tauri/src/douyin_editor.js', 'utf8')
 const innerTextDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText')
 const pageLocation = { origin: 'https://creator.douyin.com', pathname: '/creator-micro/content/post/video' }
-let act: (action: string, payload?: Record<string, unknown>) => Record<string, unknown>
+let act: (action: string, payload?: Record<string, unknown>, page?: unknown) => Record<string, unknown>
 const payload = { title: '中文书名', description: '第一段\n第二段', tags: '#读书' }
 beforeEach(() => {
   Object.assign(pageLocation, { origin: 'https://creator.douyin.com', pathname: '/creator-micro/content/post/video' })
@@ -36,6 +36,71 @@ describe('official editor adapter safeguards (local DOM fixtures)', () => {
       label.parentElement!.querySelectorAll('label').forEach(item => item.setAttribute('data-checked', String(item === label)))
     }))
   }
+  function submission(scheduled = false) {
+    settings(true, scheduled)
+    document.querySelector('video')!.src = 'blob:current-video'
+    document.querySelector('input')!.value = payload.title
+    document.querySelector('.editor-comp-publish')!.textContent = payload.description
+    document.querySelectorAll('[class^="coverControl-"] span').forEach((tile, index) => {
+      tile.outerHTML = `<div class="background-a" style="background-image:url(https://example.test/${index}.png)"></div>`
+    })
+    document.body.insertAdjacentHTML('beforeend', `<div class="content-a"><span>谁可以看</span><label data-checked="true">公开</label></div>
+      <div class="semi-select select-collection-a"><span class="semi-select-selection-text">读书</span></div>`)
+    const button = document.querySelector<HTMLButtonElement>('#publish')!
+    button.className = 'button-dhlUZE primary-cECiOJ fixed-a'
+    const click = vi.fn()
+    button.addEventListener('click', click)
+    if (scheduled) document.querySelector<HTMLInputElement>('.date-picker-ioPchj input')!.value = '2099-01-05 18:30'
+    const input = { editor: act('read'), accountKey: '123', collection: '读书', allowDownload: true, scheduledAt: act('settings').scheduledAt }
+    return { button, click, input, page: { authenticated: true, account: { key: '123' } } }
+  }
+  it.each([false, true])('checks the frozen editor before one explicit submit and only accepts a new success toast (scheduled %s)', scheduled => {
+    const { click, input, page } = submission(scheduled)
+    expect(act('checkSubmit', input, page)).toEqual({ ok: true })
+    expect(click).not.toHaveBeenCalled()
+    expect(act('submit', input, page)).toEqual({ ok: true })
+    document.body.insertAdjacentHTML('beforeend', '<span>发布成功</span><div class="semi-toast-content">上传成功</div>')
+    expect(act('receipt')).toEqual({ ok: true, accepted: false })
+    document.querySelector('.semi-toast-content')!.textContent = '发布成功'
+    expect(act('submit', input, page)).toMatchObject({ ok: false })
+    pageLocation.pathname = '/creator-micro/content/manage'
+    expect(act('receipt')).toEqual({ ok: true, accepted: true })
+    expect(click).toHaveBeenCalledOnce()
+  })
+  it('refuses to click on identity, content or setting drift, ambiguous actions and platform challenges', () => {
+    const { button, click, input, page } = submission()
+    expect(act('submit', input, { ...page, account: { key: '456' } })).toMatchObject({ ok: false })
+    expect(act('submit', input, { ...page, processing: true })).toMatchObject({ ok: false })
+    for (const change of [{ collection: null }, { allowDownload: false }, { scheduledAt: '2099-01-05T18:30:00+08:00' }, { editor: { ...input.editor, title: '其他' } }, { editor: { ...input.editor, videoKey: 'blob:other' } }]) {
+      expect(act('submit', { ...input, ...change }, page)).toMatchObject({ ok: false })
+    }
+    button.disabled = true
+    expect(act('submit', input, page)).toMatchObject({ ok: false })
+    button.disabled = false
+    for (const html of ['<button>发布</button>', '<div role="dialog">确认声明</div>', '<iframe src="about:blank#captcha"></iframe>']) {
+      document.body.insertAdjacentHTML('beforeend', html)
+      expect(act('submit', input, page)).toMatchObject({ ok: false })
+      document.body.lastElementChild!.remove()
+    }
+    document.querySelector('.content-a label')!.textContent = '仅自己可见'
+    expect(act('submit', input, page)).toMatchObject({ ok: false })
+    expect(click).not.toHaveBeenCalled()
+  })
+  it('reads the account again in the same script that dispatches the click', () => {
+    const { input, click } = submission()
+    document.body.insertAdjacentHTML('beforeend', '<div id="header-avatar"><img src="https://example.test/a.png"></div><div id="douyin-creator-master-side-upload">作品发布</div><div class="tabItem-a active-a">预览视频</div><span>上传成功</span>')
+    const page = readFileSync('src-tauri/src/douyin_page.js', 'utf8')
+    const context = { document, window, location: pageLocation, navigator, getComputedStyle }
+    input.accountKey = runInNewContext(page, context).account.key
+    const dispatch = () => runInNewContext(`(${source})("submit", ${JSON.stringify(input)}, ${page})`, context)
+    const image = document.querySelector('img')!
+    image.src = 'https://example.test/b.png'
+    expect(dispatch()).toMatchObject({ ok: false })
+    expect(click).not.toHaveBeenCalled()
+    image.src = 'https://example.test/a.png'
+    expect(dispatch()).toMatchObject({ ok: true })
+    expect(click).toHaveBeenCalledOnce()
+  })
   it('reads save permissions from the official selected label and applies both settings without submitting', () => {
     settings()
     const publish = vi.fn()
