@@ -131,6 +131,15 @@ function fadePreview() {
   previewAnimation?.cancel()
   if (!globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches) previewAnimation = canvas.value?.animate?.([{ opacity: .45 }, { opacity: 1 }], { duration: 160 })
 }
+const jumpBar = ref<globalThis.HTMLElement>()
+watch(jumpBar, (bar, _, onCleanup) => {
+  if (!bar) return
+  const observer = new globalThis.ResizeObserver(() => {
+    bar.parentElement?.style.setProperty('--cover-jump-height', `${bar.offsetHeight}px`)
+  })
+  observer.observe(bar)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 watch(canvas, element => {
   resizeObserver?.disconnect()
   if (element) { resizeObserver = new globalThis.ResizeObserver(positionInline); resizeObserver.observe(element) }
@@ -578,7 +587,7 @@ onMounted(async () => {
     <ProjectNavigation
       :id="id"
       :editing="dirty"
-      :busy="busy"
+      :busy="!ready || generating || !!operation"
     />
     <p
       v-if="!desktop"
@@ -738,7 +747,10 @@ onMounted(async () => {
           </Button>
         </div>
       </Card>
-      <div class="cover-jump actions">
+      <div
+        ref="jumpBar"
+        class="cover-jump actions"
+      >
         <Button
           variant="outline"
           :aria-pressed="coverView === 'preview'"
@@ -808,6 +820,7 @@ onMounted(async () => {
             >
               <fieldset :disabled="busy">
                 <TabsContent
+                  tabindex="-1"
                   value="text"
                   class="data-[state=active]:block [&_#cover-title]:font-semibold [&_#cover-title]:text-heading [&_textarea]:min-h-0"
                 >
@@ -860,6 +873,7 @@ onMounted(async () => {
                   </Collapsible>
                 </TabsContent>
                 <TabsContent
+                  tabindex="-1"
                   value="style"
                   class="data-[state=active]:block"
                 >
@@ -925,7 +939,7 @@ onMounted(async () => {
                           :style="{ backgroundColor: template.style.accentColor }"
                         />
                         <strong class="block text-xs leading-4">故事有引力</strong><span
-                          class="block text-[10px] leading-[14px]"
+                          class="block text-xs leading-[14px]"
                           :style="{ color: template.style.subtitleColor }"
                         >一本书，一种新视角</span>
                       </template>
@@ -1129,6 +1143,7 @@ onMounted(async () => {
               </fieldset>
             </form>
             <TabsContent
+              tabindex="-1"
               value="background"
               class="space-y-4 data-[state=active]:block"
             >
@@ -1380,7 +1395,7 @@ onMounted(async () => {
                         >画面描述</label><Button
                           type="button"
                           variant="ghost"
-                          class="h-auto border-0 bg-transparent p-0 font-mono text-[10px] leading-[15px] text-inherit"
+                          class="h-auto border-0 bg-transparent p-0 font-mono text-xs leading-[15px] text-inherit"
                           :disabled="!description.trim()"
                           @click="copyText(description, '画面描述')"
                         >
@@ -1894,7 +1909,7 @@ onMounted(async () => {
 <style scoped>
 .canvas-stage { position: relative; display: flex; align-items: center; justify-content: center; padding: 28px 20px; background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--cover-accent) 10%, transparent), transparent 70%), var(--terminal); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .canvas-stage > canvas { display: block; max-width: 100%; height: auto; border-radius: 4px; box-shadow: 0 22px 40px -16px #00000080, 0 0 0 1px #ffffff12; }
-.canvas-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--cover-accent) 30%, transparent); border-radius: 999px; background: #000000bf; color: #fcd34d; font: 400 10px/15px var(--font-mono); text-align: center; pointer-events: none; opacity: 0; transition: opacity 150ms; }
+.canvas-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--cover-accent) 30%, transparent); border-radius: 999px; background: #000000bf; color: #fcd34d; font: 400 12px/16px var(--font-mono); text-align: center; pointer-events: none; opacity: 0; transition: opacity 150ms; }
 .canvas-stage:hover .canvas-hint, .canvas-stage:focus-within .canvas-hint { opacity: 1; }
 .cover-inline-editor { position: absolute; z-index: 2; min-height: 38px; background: var(--card); color: var(--foreground); }
 .cover-jump { display: none; }
@@ -1903,6 +1918,9 @@ onMounted(async () => {
   .cover-jump { display: flex; margin: 0 0 16px; position: sticky; top: var(--workspace-sticky-top); z-index: 6; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
   .cover-workbench[data-view='edit'] .cover-preview, .cover-workbench[data-view='preview'] .cover-controls { display: none; }
   .cover-jump [aria-pressed='true'] { color: var(--cover-accent); background: color-mix(in srgb, var(--cover-accent) 15%, transparent); }
-  .cover-controls, .cover-preview { scroll-margin-top: calc(var(--workspace-sticky-top) + 64px); }
+  .cover-controls, .cover-preview, .cover-workbench :deep(:focus) { scroll-margin-top: calc(var(--cover-jump-height, 0px) + 40px); }
+}
+@media (max-height: 740px), (max-width: 1023px) {
+  .covers-page .sticky-actions { position: static; }
 }
 </style>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { listReturn } from '../../app/router/listReturn'
 import { displayPath } from '@/lib/displayPath'
 import OperationFeedback from '../../components/OperationFeedback.vue'
-import ConfirmAction from '../../components/ConfirmAction.vue'
+import { confirmBookDeletion } from '../../composables/useConfirmation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
 import { readDraft } from '../../services/drafts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -21,6 +22,7 @@ import { chapterIdFromQuery, chapterQuery, type Chapter } from '../../types/chap
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+const shelfLink = listReturn('/projects')
 const props = defineProps<{ id?: string }>()
 const router = useRouter()
 const route = useRoute()
@@ -45,7 +47,9 @@ const automationBusy = ref(false)
 const chapterEditor = ref<InstanceType<typeof ProjectChapters>>()
 const pendingChapter = ref('')
 const chapterId = computed(() => chapterIdFromQuery(route.query.chapter))
+const navigation = ref<InstanceType<typeof ProjectNavigation>>()
 function chapterSaved(chapter: Chapter) {
+  navigation.value?.updateChapter(chapter)
   if (automationBusy.value) { pendingChapter.value = chapter.id; return }
   void router.replace({ path: `/projects/${chapter.projectId}`, query: chapterQuery(chapter.id) })
 }
@@ -54,7 +58,6 @@ watch(automationBusy, value => {
   const id = pendingChapter.value; pendingChapter.value = ''
   void router.replace({ path: `/projects/${project.value.id}`, query: chapterQuery(id) })
 })
-const deleting = ref(false)
 const imported = ref<ImportedNote | null>(null)
 let leaving = false
 const { busy, error, message, operation, run } = useOperation()
@@ -131,6 +134,9 @@ async function saveAutomaticSource() {
   if (!source || source.existsStatus !== 'available') throw new Error('原书文件不可读取。')
   return { projectId: saved.id, source: { kind: 'asset' as const, assetId: source.id } }
 }
+async function requestRemoval() {
+  if (project.value && await confirmBookDeletion(project.value.title, 'delete-book')) await remove()
+}
 const remove = () => run(async () => {
   if (!project.value) return
   await autosave.flush()
@@ -139,7 +145,7 @@ const remove = () => run(async () => {
   catch (cause) { ready.value = true; throw cause }
   original.value = JSON.stringify(form.value)
   leaving = true
-  await router.push('/projects')
+  await router.push(shelfLink)
 }, '正在删除项目…')
 const canLeave = async () => {
   if (leaving) return true
@@ -175,7 +181,7 @@ onBeforeUnmount(() => { disposed = true; unlistenSourceDrop?.() })
   <div class="page-return-row">
     <RouterLink
       class="back-link"
-      to="/projects"
+      :to="shelfLink"
     >
       <AppIcon name="back" />返回我的书籍
     </RouterLink>
@@ -192,6 +198,7 @@ onBeforeUnmount(() => { disposed = true; unlistenSourceDrop?.() })
   <ProjectNavigation
     v-if="project"
     :id="project.id"
+    ref="navigation"
     :editing="dirty"
     :busy="busy || automationBusy"
   />
@@ -485,22 +492,14 @@ onBeforeUnmount(() => { disposed = true; unlistenSourceDrop?.() })
     </CollapsibleTrigger>
     <CollapsibleContent>
       <Button
+        id="delete-book"
         variant="outline"
         class="mt-4 text-destructive hover:text-destructive"
         :disabled="busy"
-        @click="deleting = true"
+        @click="requestRemoval"
       >
         删除项目
       </Button>
     </CollapsibleContent>
   </Collapsible>
-  <ConfirmAction
-    v-if="deleting"
-    :title="`确认删除「${project?.title}」？`"
-    :busy="busy"
-    @confirm="remove"
-    @cancel="deleting = false"
-  >
-    <p>此项目及生成历史将被删除。原始视频、素材文件和工作目录都会保留。</p>
-  </ConfirmAction>
 </template>

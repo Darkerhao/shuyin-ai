@@ -132,6 +132,8 @@ it('uses returned completion facts, overrides the current unsaved editor and nev
   vi.mocked(workflow.projectProgress).mockRejectedValue(new Error('read failed'))
   await wrapper.setProps({ editing: false, busy: true })
   await wrapper.setProps({ busy: false }); await flushPromises()
+  expect(projects.listChapters).toHaveBeenCalledOnce()
+  expect(workflow.projectProgress).toHaveBeenCalledTimes(2)
   expect(wrapper.findAll('.project-navigation a').every(link => link.attributes('aria-label')?.includes('状态待同步'))).toBe(true)
 })
 it('stages a native dropped file in the original new-book form and preserves it when save fails', async () => {

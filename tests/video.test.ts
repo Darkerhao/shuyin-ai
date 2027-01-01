@@ -1,3 +1,4 @@
+import { useWorkflow } from '../src/composables/useWorkflow'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -389,12 +390,12 @@ it.each(['running', 'succeeded'] as const)('refreshes an externally advanced tra
   expect(api.startJob).not.toHaveBeenCalled()
   expect(api.continueJob).not.toHaveBeenCalled()
 })
-it('keeps unsaved manual edits when polling an unchanged waiting task', async () => {
+it('keeps unsaved manual edits without polling an idle waiting task', async () => {
   vi.useFakeTimers()
   const wrapper = await render()
   await wrapper.get('#video-subtitles').setValue('保留人工修改的字幕')
   await vi.advanceTimersByTimeAsync(1500)
-  expect(api.listJobs).toHaveBeenCalledTimes(2)
+  expect(api.listJobs).toHaveBeenCalledOnce()
   expect((wrapper.get('#video-subtitles').element as HTMLTextAreaElement).value).toBe('保留人工修改的字幕')
   expect(api.subtitles).toHaveBeenCalledOnce()
   expect(api.savePlan).not.toHaveBeenCalled()
@@ -860,4 +861,21 @@ it('renders completed video inside the cinema stage and keeps preview visually d
   const wrapper = await render(undefined, false)
   expect(wrapper.get('.video-cinema-stage .video-cinema-badge').text()).toContain('正式成片')
   expect(wrapper.get('.video-cinema-stage video').attributes('src')).toBe('http://asset.localhost/final.mp4')
+})
+
+it('discovers a background job and only reads that job until it finishes', async () => {
+  vi.useFakeTimers()
+  const { snapshot } = useWorkflow()
+  vi.mocked(api.listJobs).mockResolvedValue([])
+  await render()
+  await vi.advanceTimersByTimeAsync(4800)
+  expect(api.listJobs).toHaveBeenCalledOnce()
+  vi.mocked(api.listJobs).mockResolvedValue([{ ...job, status: 'running', stage: 'rendering' }])
+  snapshot.value = { running: [], resume: [{ projectId: 'p1', title: '书', taskId: job.id, kind: 'video', stage: 'rendering', status: 'running', updatedAt: 'now', running: true }] }
+  await flushPromises()
+  expect(api.listJobs).toHaveBeenLastCalledWith('p1', null, job.id)
+  vi.mocked(api.listJobs).mockResolvedValue([{ ...job, status: 'failed' }])
+  await vi.advanceTimersByTimeAsync(4500)
+  expect(api.listJobs).toHaveBeenCalledTimes(3)
+  snapshot.value = { running: [], resume: [] }
 })

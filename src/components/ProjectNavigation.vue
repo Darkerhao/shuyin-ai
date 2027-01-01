@@ -1,21 +1,26 @@
+<script lang="ts">
+// The editor remounts on every step and chapter change. Keep one list for the open book.
+let chapterList: { router: ReturnType<typeof useRouter>; id: string; request: Promise<ChapterSummary[]> } | undefined
+</script>
+
 <script setup lang="ts">
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import AppIcon from './AppIcon.vue'
 import { isTauri } from '@tauri-apps/api/core'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { projectProgress, type ProjectStage } from '../services/workflow'
 import { listChapters } from '../services/projects'
 import { chapterIdFromQuery, chapterQuery, type ChapterSummary } from '../types/chapter'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-const props = defineProps<{ id: string; editing?: boolean; busy?: boolean }>()
+const props = defineProps<{ id: string; editing?: boolean; busy?: boolean; taskStatus?: string }>()
 const route = useRoute()
 const router = useRouter()
 const chapterId = computed(() => chapterIdFromQuery(route.query.chapter))
 const creatingChapter = computed(() => route.query.chapter === 'new')
 const chapters = ref<ChapterSummary[]>([])
 const sourceError = ref('')
+const progressError = ref('')
 const scopeSelection = computed({
   get: () => typeof route.query.chapter === 'string' ? route.query.chapter : 'book',
   set: (value: string) => {
@@ -27,24 +32,46 @@ const scopeSelection = computed({
   },
 })
 const progress = ref<ProjectStage[]>([])
-let disposed = false
-let request = 0
-async function refresh() {
+watch(() => props.id, async (id, _, onCleanup) => {
+  let current = true
+  onCleanup(() => { current = false })
+  chapters.value = []
+  sourceError.value = ''
   if (!isTauri()) return
-  const current = ++request
   try {
-    const [result, sources] = await Promise.all([projectProgress(props.id, chapterId.value), listChapters(props.id)])
-    if (!disposed && current === request) { progress.value = result; chapters.value = sources; sourceError.value = '' }
-  } catch { if (!disposed && current === request) { progress.value = []; sourceError.value = '章节与流程暂时读取失败，请刷新页面。' } }
+    if (chapterList?.router !== router || chapterList.id !== id) chapterList = { router, id, request: listChapters(id) }
+    const list = await chapterList.request
+    if (current) chapters.value = list
+  } catch {
+    if (current) { chapterList = undefined; sourceError.value = '章节暂时读取失败，请刷新页面。' }
+  }
+}, { immediate: true })
+watch([() => props.id, chapterId, () => props.busy, () => props.taskStatus], async ([id, chapter, busy], previous, onCleanup) => {
+  if (id !== previous[0] || chapter !== previous[1]) progress.value = []
+  if (busy || !isTauri()) return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const result = await projectProgress(id, chapter)
+    if (current) { progress.value = result; progressError.value = '' }
+  } catch {
+    if (current) { progress.value = []; progressError.value = '流程暂时读取失败，请刷新页面。' }
+  }
+}, { immediate: true })
+onBeforeUnmount(() => {
+  if (route.params.id !== props.id) chapterList = undefined
+})
+function updateChapter(chapter: ChapterSummary) {
+  const saved = chapters.value.find(item => item.id === chapter.id)
+  if (saved) saved.title = chapter.title
+  else chapterList = undefined
 }
+defineExpose({ updateChapter })
 const currentPath = computed(() => route.path.slice(`/projects/${props.id}`.length).replace(/^\//, ''))
 function state(path: string): ProjectStage {
   if (path === currentPath.value && props.editing) return { path, status: '编辑中', tone: 'attention' }
   return progress.value.find(value => value.path === path) ?? { path, status: '状态待同步', tone: 'neutral' }
 }
-onMounted(refresh)
-watch([() => props.busy, chapterId], refresh)
-onBeforeUnmount(() => { disposed = true })
 const steps = [
   { path: '', label: '书籍资料', icon: 'book', description: '整理阅读素材' },
   { path: 'writing', label: '内容创作', icon: 'pen', description: '文案与音频制作' },
@@ -84,11 +111,11 @@ const steps = [
       </SelectContent>
     </Select>
     <p
-      v-if="sourceError"
+      v-if="sourceError || progressError"
       role="alert"
       class="text-sm text-destructive"
     >
-      {{ sourceError }}
+      {{ sourceError || progressError }}
     </p>
   </div>
   <TooltipProvider :delay-duration="200">
@@ -111,7 +138,7 @@ const steps = [
             :aria-disabled="creatingChapter && !!step.path"
           >
             <AppIcon :name="step.icon" />
-            <span class="step-copy">{{ index + 1 }}. {{ step.label }}</span>
+            <span class="step-copy"><span class="step-number">{{ index + 1 }}. </span>{{ step.label }}</span>
             <span
               class="step-state"
               :class="!(creatingChapter && step.path) && state(step.path).tone === 'ready' ? 'step-state-ready' : undefined"

@@ -343,7 +343,7 @@ fn publish_settings_persist_in_snapshots_packages_reopening_and_backup() {
     let backup = db.create_backup(dir.path().to_str().unwrap()).unwrap();
     drop(db);
     let db = Database::open(path);
-    assert_eq!(db.list_publish_queue().unwrap()[0].task.input, i);
+    assert_eq!(db.list_publish_queue(None).unwrap()[0].task.input, i);
     let mut immediate = i.clone();
     immediate.allow_download = true;
     immediate.scheduled_at = None;
@@ -681,6 +681,35 @@ fn douyin_account_nickname_survives_reopening_and_invalid_edits() {
 }
 
 #[test]
+fn published_history_pages_and_searches_without_rechecking_archived_media() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("history.sqlite3"));
+    let book = project(&db);
+    for count in [20, 300, 3000] {
+        db.with_connection(|c| {
+            c.execute("WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<?1)
+                INSERT OR IGNORE INTO publish_tasks(id,project_id,title,description,tags,title_confirmed,covers_confirmed,status,created_at,updated_at)
+                SELECT printf('%05d',n),?2,'标题'||n,'','',1,1,'published','now','now' FROM seq",
+                rusqlite::params![count,book.id]).map_err(|e| e.to_string())?;
+            c.execute("INSERT OR IGNORE INTO publish_records(publish_task_id,published_at,post_url,notes,created_at)
+                SELECT id,'now','','','now' FROM publish_tasks", []).map_err(|e| e.to_string())?;
+            Ok(())
+        }).unwrap();
+        let start = std::time::Instant::now();
+        let page = db.list_publish_history("", 1).unwrap();
+        eprintln!("{count} published rows, first page {:?}", start.elapsed());
+        assert_eq!(page.items.len(), 20);
+        assert_eq!(page.total, count);
+        assert!(db.list_publish_queue(None).unwrap().is_empty());
+    }
+    assert_eq!(
+        db.list_publish_history("", 2).unwrap().items[0].title,
+        "标题21"
+    );
+    assert_eq!(db.list_publish_history("标题3000", 1).unwrap().matched, 1);
+}
+
+#[test]
 fn publish_queue_rechecks_files_and_keeps_each_books_task_and_record() {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::open(dir.path().join("db.sqlite3"));
@@ -695,41 +724,34 @@ fn publish_queue_rechecks_files_and_keeps_each_books_task_and_record() {
         .unwrap();
     db.prepare_publish_task(&second.id).unwrap();
     db.record_publish_success(&second.id, record()).unwrap();
-    let queue = db.list_publish_queue().unwrap();
-    assert_eq!(queue.len(), 2);
-    let item = queue.iter().find(|item| item.task.id == second.id).unwrap();
+    let queue = db.list_publish_queue(None).unwrap();
+    assert_eq!(queue.len(), 1);
+    let history = db.list_publish_history("另一本", 1).unwrap();
+    assert_eq!((history.total, history.matched), (1, 1));
+    let item = &history.items[0];
+    assert_eq!(item.id, second.id);
     assert_eq!(item.project_title, "另一本书");
-    assert_eq!(item.task.input.project_id, second_book.id);
-    assert_eq!(item.task.status, "published");
-    assert_eq!(
-        item.task.record.as_ref().unwrap().post_url,
-        record().post_url
-    );
+    assert_eq!(item.project_id, second_book.id);
+    assert_eq!(item.record.post_url, record().post_url);
+    assert!(db
+        .list_publish_history("没有结果", 1)
+        .unwrap()
+        .items
+        .is_empty());
+    assert!(db
+        .list_publish_queue(Some(&[second.id]))
+        .unwrap()
+        .is_empty());
     let manifest = db.publish_snapshot(&first.id).unwrap();
     fs::remove_file(&manifest.landscape).unwrap();
-    let queue = db.list_publish_queue().unwrap();
-    assert_eq!(
-        queue
-            .iter()
-            .find(|item| item.task.id == first.id)
-            .unwrap()
-            .task
-            .status,
-        "draft"
-    );
-    assert_eq!(
-        queue
-            .iter()
-            .find(|item| item.task.id == second.id)
-            .unwrap()
-            .task
-            .status,
-        "published"
-    );
+    let queue = db.list_publish_queue(None).unwrap();
+    assert_eq!(queue[0].task.id, first.id);
+    assert_eq!(queue[0].task.status, "draft");
+    assert_eq!(db.list_publish_history("", 1).unwrap().items[0].id, item.id);
     let backup = db.create_backup(dir.path().to_str().unwrap()).unwrap();
     db.restore_backup(&backup).unwrap();
     assert_eq!(
-        serde_json::to_value(db.list_publish_queue().unwrap()).unwrap(),
+        serde_json::to_value(db.list_publish_queue(None).unwrap()).unwrap(),
         serde_json::to_value(queue).unwrap()
     );
 }

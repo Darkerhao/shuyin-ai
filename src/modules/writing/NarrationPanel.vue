@@ -9,14 +9,18 @@ import AppIcon from '../../components/AppIcon.vue'
 import * as api from '../../services/narration'
 import { readDraft } from '../../services/drafts'
 import { requestConfirmation } from '../../composables/useConfirmation'
+import { useWorkflow } from '../../composables/useWorkflow'
 import { useEditorDraft } from '../../composables/useEditorDraft'
 import { chapterOwner, chapterQuery } from '../../types/chapter'
 import { errorMessage, isDesktop } from '../../services/verification'
 
-const props = defineProps<{ projectId: string; chapterId: string | null; disabled?: boolean; generatedScript?: string; generatedTitle?: string }>()
+const props = defineProps<{ projectId: string; chapterId: string | null; disabled?: boolean; visible?: boolean; generatedScript?: string; generatedTitle?: string }>()
 const emit = defineEmits<{ completed: [] }>()
 const desktop = isDesktop()
-const form = ref({ title: '单人科普讲解', text: '' })
+interface NarrationDraft { title: string; text: string; followScript?: boolean }
+const form = ref<NarrationDraft>({ title: '单人科普讲解', text: '', followScript: true })
+const length = computed(() => Array.from(form.value.text).length)
+const { snapshot } = useWorkflow()
 const ready = ref(false)
 const dirty = ref(false)
 const busy = ref(false)
@@ -25,16 +29,27 @@ const view = ref<api.NarrationView | null>(null)
 const owner = () => chapterOwner(props.projectId, props.chapterId)
 const draft = useEditorDraft(owner, 'narration', form, () => null, dirty, ready, async () => { await draft.flush(); return true }, true)
 function adoptScript() {
+  form.value.followScript = true
   form.value.text = props.generatedScript ?? ''
   if (props.generatedTitle?.trim()) form.value.title = props.generatedTitle
   dirty.value = true
 }
 watch([ready, () => props.generatedScript], () => {
-  if (ready.value && !form.value.text.trim() && props.generatedScript?.trim() && !running.value && !busy.value && !props.disabled) adoptScript()
+  if (!ready.value || !form.value.followScript) return
+  const script = props.generatedScript ?? ''
+  if (form.value.text === script) return
+  if (!form.value.text && form.value.title === '单人科普讲解' && props.generatedTitle?.trim()) form.value.title = props.generatedTitle
+  form.value.text = script
+  dirty.value = true
 })
+function editText(text: string | number) {
+  form.value.text = String(text)
+  form.value.followScript = false
+  dirty.value = true
+}
 const useGeneratedScript = () => perform(async () => {
   if (!props.generatedScript?.trim()) return
-  if (form.value.text.trim() && !await requestConfirmation('用当前创作版本的正式讲稿替换配音框中的讲稿？', 'use-generated-script')) return
+  if (form.value.text.trim() && !await requestConfirmation('用创作稿替换当前配音稿，并继续跟随创作稿修改？', 'use-generated-script')) return
   adoptScript()
   await draft.flush()
 })
@@ -64,9 +79,9 @@ async function load() {
   error.value = ''
   try {
     await refresh()
-    const saved = await readDraft<{ title: string; text: string }>(owner(), 'narration')
+    const saved = await readDraft<NarrationDraft>(owner(), 'narration')
     if (disposed) return
-    if (saved) form.value = saved.content
+    if (saved) form.value = { ...saved.content, followScript: saved.content.followScript ?? !saved.content.text }
     ready.value = true
   } catch (cause) { error.value = errorMessage(cause) }
 }
@@ -77,12 +92,13 @@ async function perform(action: () => Promise<unknown>) {
   finally { busy.value = false }
 }
 const generate = () => perform(async () => {
+  const input = { projectId: props.projectId, chapterId: props.chapterId, title: form.value.title, text: form.value.text }
   await draft.flush()
-  await api.start({ projectId: props.projectId, chapterId: props.chapterId, title: form.value.title, text: form.value.text })
+  await api.start(input)
   await refresh()
 })
 const configure = () => perform(async () => { if (await api.importSettings()) await refresh() })
-const importText = () => perform(async () => { const text = await api.importText(); if (text !== null) { form.value.text = text; dirty.value = true; await draft.flush() } })
+const importText = () => perform(async () => { const text = await api.importText(); if (text !== null) { editText(text); await draft.flush() } })
 const stop = () => perform(async () => { if (running.value) { await api.cancel(props.projectId, running.value.id); await refresh() } })
 async function leave() { try { if (ready.value) await draft.flush(); return true } catch (cause) { error.value = errorMessage(cause); return false } }
 onBeforeRouteLeave(leave)
@@ -90,9 +106,19 @@ onBeforeRouteUpdate(leave)
 onMounted(() => {
   if (!desktop) return
   void load()
-  timer = globalThis.setInterval(() => { if (ready.value && !globalThis.document.hidden) void refresh().catch(cause => { error.value = errorMessage(cause) }) }, 2000)
+  globalThis.document.addEventListener('visibilitychange', syncVisible)
+  timer = globalThis.setInterval(() => { if (running.value || view.value?.activeId) syncVisible() }, 2000)
 })
-onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); disposed = true; globalThis.clearInterval(timer) })
+function syncVisible() {
+  if (ready.value && props.visible !== false && !globalThis.document.hidden) void refresh().catch(cause => { error.value = errorMessage(cause) })
+}
+watch([() => props.visible, () => snapshot.value.running.find(task => task.kind === 'narration')?.taskId], syncVisible)
+onBeforeUnmount(() => {
+  disposed = true
+  globalThis.document.removeEventListener('visibilitychange', syncVisible)
+  globalThis.clearInterval(timer)
+  if (ready.value) void draft.flush().catch(() => {})
+})
 </script>
 
 <template>
@@ -159,9 +185,9 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
           <label
             for="narration-text"
             class="m-0"
-          >正式讲稿</label>
+          >实际配音稿</label>
           <Button
-            v-if="generatedScript?.trim() && generatedScript !== form.text"
+            v-if="generatedScript?.trim() && !form.followScript"
             id="use-generated-script"
             type="button"
             size="sm"
@@ -169,7 +195,7 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
             :disabled="!ready || busy || !!running || disabled"
             @click="useGeneratedScript"
           >
-            使用当前生成讲稿
+            采用创作稿
           </Button>
           <Button
             type="button"
@@ -183,30 +209,30 @@ onBeforeUnmount(() => { if (ready.value) void draft.flush().catch(() => {}); dis
         </div>
         <Textarea
           id="narration-text"
-          v-model="form.text"
+          :model-value="form.text"
           class="min-h-80 leading-relaxed"
           rows="12"
           :maxlength="30000"
           :disabled="!ready || busy || !!running || disabled"
           placeholder="填写要逐字朗读的内容，建议用句号、逗号安排自然停顿。"
           aria-describedby="narration-hint"
-          @update:model-value="dirty = true"
+          @update:model-value="editText"
         />
         <div class="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
           <p id="narration-hint">
-            直接朗读这里的讲稿。长稿按句分段合成，请保持应用运行。
+            {{ form.followScript ? '配音稿随创作稿同步。' : form.text === generatedScript ? '已独立编辑，内容与创作稿一致。' : '配音稿与创作稿不同，将朗读这里的内容。' }}
           </p>
-          <span>{{ Array.from(form.text).length }} / 30000 字</span>
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <Button
           type="button"
-          :disabled="!ready || busy || !view?.configured || !!view?.activeId || !form.text.trim() || Array.from(form.text).length > 30000 || !form.title.trim() || disabled"
+          :disabled="!ready || busy || !view?.configured || !!view?.activeId || !form.text.trim() || length > 30000 || !form.title.trim() || disabled"
           @click="generate"
         >
           <AppIcon name="headphones" />用我的声音生成
         </Button>
+        <span class="muted">实际配音 {{ length }} / 30000 字</span>
         <Button
           v-if="running"
           type="button"

@@ -3758,7 +3758,7 @@ fn automation_pool_delivery_completes_production_chains_schedule_and_allows_defe
     assert!(manual_task.douyin_collection.is_none());
 
     // Queue metadata carries chapter title and content check warnings into the ready pool.
-    let queue = database.list_publish_queue().unwrap();
+    let queue = database.list_publish_queue(None).unwrap();
     let item = queue.iter().find(|i| i.task.id == task.id).unwrap();
     assert_eq!(item.chapter_title.as_deref(), Some("第一回"));
     assert_eq!(

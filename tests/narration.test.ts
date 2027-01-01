@@ -34,7 +34,7 @@ it('loads the independent chapter draft and saves before sending the exact narra
   expect(readDraft).toHaveBeenCalledWith('p1:chapter:ch1', 'narration')
   await w.get('#narration-text').setValue('这是修改后的正式讲稿。')
   await button(w, '用我的声音生成').trigger('click'); await flushPromises()
-  expect(saveDraft).toHaveBeenCalledWith('p1:chapter:ch1', 'narration', { basedOn: null, content: { title: '科普讲解', text: '这是修改后的正式讲稿。' } })
+  expect(saveDraft).toHaveBeenCalledWith('p1:chapter:ch1', 'narration', { basedOn: null, content: { followScript: false, title: '科普讲解', text: '这是修改后的正式讲稿。' } })
   expect(api.start).toHaveBeenCalledWith({ projectId: 'p1', chapterId: 'ch1', title: '科普讲解', text: '这是修改后的正式讲稿。' })
   expect(vi.mocked(saveDraft).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.start).mock.invocationCallOrder[0]!)
 })
@@ -72,12 +72,12 @@ it('preserves a manual draft until the user explicitly adopts the generated vers
   await w.setProps({ generatedScript: '新生成的正式讲稿。', generatedTitle: '新标题' })
   expect(w.get('#narration-text').element).toHaveProperty('value', '水蒸气遇冷会凝结。')
   vi.mocked(requestConfirmation).mockResolvedValue(false)
-  await button(w, '使用当前生成讲稿').trigger('click'); await flushPromises()
+  await button(w, '采用创作稿').trigger('click'); await flushPromises()
   expect(w.get('#narration-text').element).toHaveProperty('value', '水蒸气遇冷会凝结。')
   vi.mocked(requestConfirmation).mockResolvedValue(true)
-  await button(w, '使用当前生成讲稿').trigger('click'); await flushPromises()
+  await button(w, '采用创作稿').trigger('click'); await flushPromises()
   expect(w.get('#narration-text').element).toHaveProperty('value', '新生成的正式讲稿。')
-  expect(saveDraft).toHaveBeenLastCalledWith('p1', 'narration', { basedOn: null, content: { title: '新标题', text: '新生成的正式讲稿。' } })
+  expect(saveDraft).toHaveBeenLastCalledWith('p1', 'narration', { basedOn: null, content: { followScript: true, title: '新标题', text: '新生成的正式讲稿。' } })
 })
 it('does not allow an oversized script to start', async () => {
   const w = await render()
@@ -91,4 +91,34 @@ it('keeps narration controls from submitting the surrounding writing form', asyn
   const w = await render()
   await w.setProps({ generatedScript: '新讲稿。' })
   for (const control of w.findAll('button')) expect(control.attributes('type')).toBe('button')
+})
+
+it('follows every edit, clear and paste until an independent text is imported', async () => {
+  vi.mocked(readDraft).mockResolvedValue(null)
+  const w = await render()
+  for (const generatedScript of ['今天', '今天我们来聊一本书。', '', '重新粘贴的完整稿件。']) {
+    await w.setProps({ generatedScript })
+    expect(w.get('#narration-text').element).toHaveProperty('value', generatedScript)
+  }
+  await button(w, '用我的声音生成').trigger('click'); await flushPromises()
+  expect(api.start).toHaveBeenCalledWith(expect.objectContaining({ text: '重新粘贴的完整稿件。' }))
+  vi.mocked(api.importText).mockResolvedValue('独立导入稿')
+  await button(w, '导入 TXT').trigger('click'); await flushPromises()
+  await w.setProps({ generatedScript: '下一版' })
+  expect(w.get('#narration-text').element).toHaveProperty('value', '独立导入稿')
+  expect(saveDraft).toHaveBeenLastCalledWith('p1', 'narration', expect.objectContaining({ content: expect.objectContaining({ followScript: false }) }))
+})
+
+it('resumes a linked draft and refreshes once when returning from Notebook', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    vi.mocked(readDraft).mockResolvedValue({ basedOn: null, content: { title: '上次标题', text: '旧内容', followScript: true } })
+    const w = await render()
+    await w.setProps({ generatedScript: '更新后的内容', visible: false })
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(api.snapshot).toHaveBeenCalledOnce()
+    await w.setProps({ visible: true })
+    expect(api.snapshot).toHaveBeenCalledTimes(2)
+    expect(w.get('#narration-text').element).toHaveProperty('value', '更新后的内容')
+  } finally { vi.useRealTimers() }
 })

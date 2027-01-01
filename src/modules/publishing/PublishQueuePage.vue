@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { restoreListScroll } from '../../app/router/listReturn'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { chapterQuery } from '../../types/chapter'
 import { Alert } from '@/components/ui/alert'
@@ -13,8 +14,9 @@ import OperationFeedback from '../../components/OperationFeedback.vue'
 import { useOperation } from '../../composables/useOperation'
 import { useQueryState } from '../../composables/useQueryState'
 import { isDesktop } from '../../services/projects'
-import { listPublishQueue } from '../../services/publishing'
-import { publishDisplayStatus, publishStatuses, publishPlatforms, type PublishQueueItem } from '../../types/publishing'
+import { useWorkflow } from '../../composables/useWorkflow'
+import { listPublishHistory, listPublishQueue } from '../../services/publishing'
+import { publishDisplayStatus, publishStatuses, publishPlatforms, type PublishHistory, type PublishQueueItem } from '../../types/publishing'
 
 const desktop = isDesktop()
 const tasks = ref<PublishQueueItem[]>([])
@@ -22,11 +24,25 @@ const filters = ['ready', 'draft', 'submitted', 'unknown', 'published'] as const
 const status = useQueryState('status', 'ready', filters)
 const search = useQueryState('q', '')
 const loaded = ref(false)
+restoreListScroll(loaded)
 const { busy, error, message, run } = useOperation()
+const history = ref<PublishHistory>({ items: [], matched: 0, total: 0 })
+const page = useQueryState('page', '1')
+const pageNumber = computed(() => /^[1-9]\d{0,7}$/.test(page.value) ? Number(page.value) : 1)
+const historyQuery = computed(() => status.value === 'published' ? search.value.trim() : '')
+const pageCount = computed(() => Math.ceil(history.value.matched / 20))
 const visible = computed(() => {
+  if (status.value === 'published') return history.value.items.map(item => ({ ...item, status: 'published' as const }))
   const query = search.value.trim().toLocaleLowerCase()
   return tasks.value.filter(task => publishDisplayStatus(task) === status.value && [task.projectTitle, task.chapterTitle ?? '', task.title].some(text => text.toLocaleLowerCase().includes(query)))
 })
+const emptyMessages = {
+  ready: ['作品就绪后，在这里开始发布', '在草稿中补齐对应平台的素材，生成任务包后继续。'],
+  draft: ['还没有发布草稿', '打开一本书，进入发布准备，选择文案与素材即可新建任务。'],
+  submitted: ['暂无已提交作品', '提交受理后可在这里查看，审核和实际公开时间以平台为准。'],
+  unknown: ['暂无需要核对的提交', '提交结果不明确时，请先核对抖音作品管理，避免重复投稿。'],
+  published: ['还没有发布记录', '作品公开后，回到发布准备页登记实际发布时间和作品链接。'],
+}
 function taskScheduleLabel(task: PublishQueueItem) {
   return task.scheduledAt ? `定时 ${task.scheduledAt.slice(0, 16).replace('T', ' ')}（北京时间）` : '立即发布'
 }
@@ -35,7 +51,50 @@ function taskCollectionName(task: PublishQueueItem) {
   if (!task.douyinCollection) return ''
   return task.douyinCollection.name ?? '不加入合集'
 }
-const load = () => run(async () => { tasks.value = await listPublishQueue(); loaded.value = true })
+let historyRequest = 0
+onBeforeUnmount(() => { historyRequest++ })
+async function refreshHistory() {
+  const request = ++historyRequest
+  const result = await listPublishHistory(historyQuery.value, pageNumber.value).catch(cause => {
+    if (historyRequest === request) throw cause
+  })
+  if (!result || historyRequest !== request) return
+  history.value = result
+  if (pageNumber.value > Math.max(1, pageCount.value)) page.value = '1'
+}
+watch([status, search], () => { if (page.value !== '1') page.value = '1' })
+watch([historyQuery, pageNumber], () => {
+  if (desktop) void refreshHistory().catch(cause => { error.value = String(cause) })
+})
+const { snapshot } = useWorkflow()
+const pendingIds = new Set<string>()
+const load = () => run(async () => {
+  const [rows] = await Promise.all([listPublishQueue(), refreshHistory()])
+  tasks.value = rows
+  loaded.value = true
+})
+watch(() => snapshot.value.resume, (next, previous) => {
+  if (!desktop) return
+  const known = new Set(previous)
+  for (const task of next) {
+    if (task.kind !== 'publishing' || !task.taskId || task.taskId === 'new' || known.has(task)) continue
+    pendingIds.add(task.taskId)
+  }
+  void syncTasks()
+})
+watch(busy, value => { if (!value) void syncTasks() })
+async function syncTasks() {
+  if (!loaded.value || busy.value || !pendingIds.size) return
+  const ids = [...pendingIds]
+  pendingIds.clear()
+  await run(async () => {
+    const changed = await listPublishQueue(ids)
+    const replaced = new Set(ids)
+    const remaining = tasks.value.filter(task => !replaced.has(task.id))
+    tasks.value = [...remaining, ...changed].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+    if (changed.length < ids.length) await refreshHistory()
+  })
+}
 async function copyLink(link: string) {
   error.value = ''; message.value = ''
   try { await globalThis.navigator.clipboard.writeText(link); error.value = ''; message.value = '作品链接已复制。' }
@@ -110,7 +169,7 @@ onMounted(() => { if (desktop) void load() })
             : undefined"
           @click="status = filter"
         >
-          {{ publishStatuses[filter] }} <span class="text-xs tabular-nums">{{ tasks.filter(task => publishDisplayStatus(task) === filter).length }}</span>
+          {{ publishStatuses[filter] }} <span class="text-xs tabular-nums">{{ filter === 'published' ? history.total : tasks.filter(task => publishDisplayStatus(task) === filter).length }}</span>
         </Button>
       </div>
       <div class="relative w-64 max-w-full max-[600px]:w-full">
@@ -155,7 +214,7 @@ onMounted(() => { if (desktop) void load() })
         class="mb-4 text-xs text-muted-foreground"
         role="status"
       >
-        共 {{ visible.length }} 项{{ publishStatuses[status] }}任务 · 按创建时间先后排列
+        共 {{ status === 'published' ? history.matched : visible.length }} 项{{ publishStatuses[status] }}任务 · 按创建时间先后排列
       </p>
       <Card
         v-if="!visible.length"
@@ -163,9 +222,9 @@ onMounted(() => { if (desktop) void load() })
         class="empty-state block"
       >
         <AppIcon :name="search ? 'search' : 'upload'" />
-        <h2>{{ search ? '没有匹配的任务' : status === 'ready' ? '作品就绪后，在这里开始发布' : status === 'draft' ? '还没有发布草稿' : '还没有发布记录' }}</h2>
+        <h2>{{ search ? '没有匹配的任务' : emptyMessages[status][0] }}</h2>
         <p class="muted">
-          {{ search ? '试试其他书名或发布标题。' : status === 'ready' ? '在草稿中补齐对应平台的素材，生成任务包后继续。' : status === 'draft' ? '打开一本书，进入发布准备，选择文案与素材即可新建任务。' : '在官方页面完成发布后，回到发布准备页确认并记录结果。' }}
+          {{ search ? '试试其他书名或发布标题。' : emptyMessages[status][1] }}
         </p>
         <div class="actions justify-center">
           <Button
@@ -205,10 +264,10 @@ onMounted(() => { if (desktop) void load() })
               {{ publishPlatforms[task.platform ?? 'douyin'] }} · {{ task.projectTitle }}{{ task.chapterTitle ? ` · ${task.chapterTitle}` : '' }}
             </p>
             <h2 class="m-0 break-words text-lg leading-[26px] font-bold text-heading">
-              {{ task.title || (task.platform === 'kuaishou' && task.description.slice(0, 30)) || '未填写发布标题' }}
+              {{ task.title || (task.status !== 'published' && task.platform === 'kuaishou' && task.description.slice(0, 30)) || '未填写发布标题' }}
             </h2>
             <p class="muted mt-2 mb-0 font-sans text-xs tabular-nums">
-              {{ task.record ? '发布于 ' + new Date(task.record.publishedAt).toLocaleString() : '创建于 ' + new Date(task.createdAt).toLocaleString() }}
+              {{ task.status !== 'published' ? '创建于 ' + new Date(task.createdAt).toLocaleString() : task.record && '发布于 ' + new Date(task.record.publishedAt).toLocaleString() }}
             </p>
             <p
               v-if="task.status !== 'published'"
@@ -229,14 +288,14 @@ onMounted(() => { if (desktop) void load() })
           </Badge>
         </div>
         <Alert
-          v-if="task.douyinSubmission && !task.record"
+          v-if="task.status !== 'published' && task.douyinSubmission && !task.record"
           :variant="task.douyinSubmission === 'unknown' ? 'warning' : 'default'"
           class="block text-xs"
         >
           {{ task.douyinSubmission === 'unknown' ? '未能确认提交结果，请先核对抖音作品管理，避免重复投稿。' : '抖音已受理，审核和实际公开时间以作品管理为准。' }}
         </Alert>
         <Alert
-          v-if="task.status === 'draft'"
+          v-if="publishDisplayStatus(task) === 'draft' && task.status === 'draft'"
           variant="warning"
           role=""
           class="block border-[var(--cover-border)] px-3 py-2.5 text-xs"
@@ -244,7 +303,7 @@ onMounted(() => { if (desktop) void load() })
           待完成：{{ task.checklist.filter(item => !item.passed).map(item => item.label).join('；') || '重新生成有效任务包' }}
         </Alert>
         <Alert
-          v-if="task.contentCheckWarnings?.length"
+          v-if="task.status !== 'published' && task.contentCheckWarnings?.length"
           variant="warning"
           role="status"
           aria-label="音频内容提醒"
@@ -299,6 +358,27 @@ onMounted(() => { if (desktop) void load() })
           </Button>
         </div>
       </Card>
+      <nav
+        v-if="status === 'published' && pageCount > 1"
+        aria-label="发布记录分页"
+        class="actions justify-center"
+      >
+        <Button
+          variant="outline"
+          :disabled="pageNumber <= 1"
+          @click="page = String(pageNumber - 1)"
+        >
+          上一页
+        </Button>
+        <span>第 {{ pageNumber }} / {{ pageCount }} 页</span>
+        <Button
+          variant="outline"
+          :disabled="pageNumber >= pageCount"
+          @click="page = String(pageNumber + 1)"
+        >
+          下一页
+        </Button>
+      </nav>
     </template>
   </div>
 </template>

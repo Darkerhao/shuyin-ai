@@ -34,12 +34,14 @@ export interface PublishTask extends PublishInput {
   contentCheckWarnings?: string[]
 }
 export const publishStatuses = { draft: '草稿', ready: '待发布', submitted: '已提交', unknown: '待核对', published: '已发布' } as const
-export function publishDisplayStatus(task: PublishTask) {
+export function publishDisplayStatus(task: Pick<PublishTask, 'status' | 'douyinSubmission'>) {
   if (task.status === 'published' || !task.douyinSubmission) return task.status
   return task.douyinSubmission === 'accepted' ? 'submitted' : 'unknown'
 }
 export const publishPlatforms = { douyin: '抖音', kuaishou: '快手' } as const
 export interface PublishQueueItem extends PublishTask { projectTitle: string; chapterTitle?: string | null }
+export type PublishedItem = Pick<PublishQueueItem, 'id' | 'projectId' | 'chapterId' | 'projectTitle' | 'chapterTitle' | 'platform' | 'title'> & { record: PublishRecord }
+export interface PublishHistory { items: PublishedItem[]; matched: number; total: number }
 export function publishInput(task: PublishInput): PublishInput {
   const { projectId, title, description, tags, videoAssetId, audioAssetId, landscapeCoverId, portraitCoverId, titleConfirmed, coversConfirmed } = task
   return { platform: task.platform ?? 'douyin', visibility: task.visibility ?? 'public', ...(task.chapterId ? { chapterId: task.chapterId } : {}), projectId, title, description, tags, videoAssetId, audioAssetId, landscapeCoverId, portraitCoverId, titleConfirmed, coversConfirmed, allowDownload: task.allowDownload, kuaishouAllowDuet: task.kuaishouAllowDuet ?? true, kuaishouShowNearby: task.kuaishouShowNearby ?? true, scheduledAt: task.scheduledAt, kuaishouCollection: task.kuaishouCollection ?? null, writingVersionId: task.writingVersionId ?? null }

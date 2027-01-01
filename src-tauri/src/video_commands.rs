@@ -272,8 +272,17 @@ pub fn list_video_jobs(
     runtime: State<'_, VideoRuntime>,
     project_id: String,
     chapter_id: Option<String>,
+    job_id: Option<String>,
 ) -> Result<Vec<VideoJobView>, String> {
-    let jobs = database.video_jobs(&project_id, chapter_id.as_deref())?;
+    let jobs = if let Some(id) = job_id {
+        let job = database.video_job(&id)?;
+        if job.project_id != project_id || job.chapter_id != chapter_id {
+            return Err("视频任务不属于当前书籍或章节。".into());
+        }
+        vec![job]
+    } else {
+        database.video_jobs(&project_id, chapter_id.as_deref())?
+    };
     let active = runtime.0.lock().map_err(|e| e.to_string())?;
     Ok(jobs
         .into_iter()

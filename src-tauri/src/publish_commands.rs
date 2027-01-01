@@ -1,7 +1,7 @@
 use crate::database::{
     publishing::{
-        KuaishouPublishDefaults, KuaishouPublishPreset, PublishInput, PublishQueueItem,
-        PublishRecordInput, PublishTask,
+        KuaishouPublishDefaults, KuaishouPublishPreset, PublishHistory, PublishInput,
+        PublishQueueItem, PublishRecordInput, PublishTask,
     },
     Database,
 };
@@ -36,8 +36,20 @@ pub fn save_kuaishou_publish_preset(
 }
 
 #[tauri::command]
-pub fn list_publish_queue(database: State<'_, Database>) -> Result<Vec<PublishQueueItem>, String> {
-    database.list_publish_queue()
+pub fn list_publish_queue(
+    database: State<'_, Database>,
+    task_ids: Option<Vec<String>>,
+) -> Result<Vec<PublishQueueItem>, String> {
+    database.list_publish_queue(task_ids.as_deref())
+}
+
+#[tauri::command]
+pub fn list_publish_history(
+    database: State<'_, Database>,
+    query: String,
+    page: u32,
+) -> Result<PublishHistory, String> {
+    database.list_publish_history(&query, page)
 }
 
 #[tauri::command]

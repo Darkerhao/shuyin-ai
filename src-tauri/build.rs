@@ -39,6 +39,7 @@ fn main() {
             "restore_full_backup",
             "list_publish_tasks",
             "list_publish_queue",
+            "list_publish_history",
             "save_publish_task",
             "prepare_publish_task",
             "record_publish_success",

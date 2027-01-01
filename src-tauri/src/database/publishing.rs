@@ -236,6 +236,26 @@ pub struct PublishQueueItem {
     pub task: PublishTask,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishedItem {
+    pub id: String,
+    pub project_id: String,
+    pub project_title: String,
+    pub chapter_id: Option<String>,
+    pub chapter_title: Option<String>,
+    pub platform: String,
+    pub title: String,
+    pub record: PublishRecord,
+}
+
+#[derive(Serialize)]
+pub struct PublishHistory {
+    pub items: Vec<PublishedItem>,
+    pub total: i64,
+    pub matched: i64,
+}
+
 /// A validated, saved task. Callers cannot supply arbitrary upload paths or text.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -936,11 +956,50 @@ impl Database {
         })
     }
 
-    pub fn list_publish_queue(&self) -> Result<Vec<PublishQueueItem>, String> {
+    pub fn list_publish_queue(
+        &self,
+        ids: Option<&[String]>,
+    ) -> Result<Vec<PublishQueueItem>, String> {
+        let filter = ids
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| e.to_string())?;
         self.with_connection(|c| {
-            let mut statement = c.prepare("SELECT t.id,p.title,ch.title FROM publish_tasks t JOIN book_projects p ON p.id=t.project_id LEFT JOIN book_chapters ch ON ch.id=t.chapter_id AND ch.project_id=t.project_id ORDER BY t.created_at,t.id").map_err(|e|e.to_string())?;
-            let rows = statement.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?))).map_err(|e|e.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())?;
+            let mut statement = c.prepare(
+                "SELECT t.id,p.title,ch.title FROM publish_tasks t
+                 JOIN book_projects p ON p.id=t.project_id
+                 LEFT JOIN book_chapters ch ON ch.id=t.chapter_id AND ch.project_id=t.project_id
+                 WHERE t.status!='published' AND (?1 IS NULL OR t.id IN (SELECT value FROM json_each(?1)))
+                 ORDER BY t.created_at,t.id"
+            ).map_err(|e|e.to_string())?;
+            let rows = statement.query_map([filter], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?))).map_err(|e|e.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())?;
             rows.into_iter().map(|(id, project_title, chapter_title)| Ok(PublishQueueItem { project_title, chapter_title, task: checked(c,&id)? })).collect()
+        })
+    }
+
+    pub fn list_publish_history(&self, query: &str, page: u32) -> Result<PublishHistory, String> {
+        const SOURCE: &str = "FROM publish_records r JOIN publish_tasks t ON t.id=r.publish_task_id
+            JOIN book_projects p ON p.id=t.project_id
+            LEFT JOIN book_chapters ch ON ch.id=t.chapter_id AND ch.project_id=t.project_id
+            WHERE t.status='published' AND (?1='' OR instr(lower(p.title),?1)>0
+                OR instr(lower(ch.title),?1)>0 OR instr(lower(t.title),?1)>0)";
+        let query = query.trim().to_lowercase();
+        self.with_connection(|c| {
+            let total = c.query_row("SELECT count(*) FROM publish_records", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+            let matched = if query.is_empty() { total } else {
+                c.query_row(&format!("SELECT count(*) {SOURCE}"), [&query], |r| r.get(0)).map_err(|e| e.to_string())?
+            };
+            let mut statement = c.prepare(&format!(
+                "SELECT t.id,t.project_id,p.title,t.chapter_id,ch.title,t.platform,
+                 CASE WHEN t.platform='kuaishou' AND t.title='' THEN substr(t.description,1,30) ELSE t.title END,
+                 r.published_at,r.post_url,r.notes {SOURCE} ORDER BY t.created_at,t.id LIMIT 20 OFFSET ?2"
+            )).map_err(|e| e.to_string())?;
+            let items = statement.query_map(params![query, i64::from(page.saturating_sub(1)) * 20], |r| Ok(PublishedItem {
+                id: r.get(0)?, project_id: r.get(1)?, project_title: r.get(2)?, chapter_id: r.get(3)?, chapter_title: r.get(4)?,
+                platform: r.get(5)?, title: r.get(6)?,
+                record: PublishRecord { published_at: r.get(7)?, post_url: r.get(8)?, notes: r.get(9)? },
+            })).map_err(|e| e.to_string())?.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())?;
+            Ok(PublishHistory { items, total, matched })
         })
     }
 
@@ -1049,6 +1108,26 @@ impl Database {
                 )
                 .map_err(|e| e.to_string())?;
             Ok(())
+        })
+    }
+
+    pub(super) fn latest_publish_status(
+        &self,
+        project_id: &str,
+        chapter_id: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        self.with_connection(|c| {
+            let latest = c.query_row(
+                "SELECT t.id, CASE WHEN t.status='published' THEN t.status ELSE COALESCE(r.douyin_submission,t.status) END
+                 FROM publish_tasks t LEFT JOIN automation_runs r ON r.publish_task_id=t.id
+                 WHERE t.project_id=?1 AND t.chapter_id IS ?2 ORDER BY t.created_at DESC,t.id DESC LIMIT 1",
+                params![project_id, chapter_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            ).optional().map_err(|e| e.to_string())?;
+            match latest {
+                Some((id, status)) if status == "ready" => Ok(Some(checked(c, &id)?.status)),
+                other => Ok(other.map(|(_, status)| status)),
+            }
         })
     }
 

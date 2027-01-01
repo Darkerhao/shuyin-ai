@@ -1,14 +1,15 @@
+import { useWorkflow } from '../src/composables/useWorkflow'
 import { defineComponent, h } from 'vue'
 import AppNotifications from '../src/components/AppNotifications.vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
 import PublishQueuePage from '../src/modules/publishing/PublishQueuePage.vue'
-import { listPublishQueue } from '../src/services/publishing'
+import { listPublishHistory, listPublishQueue } from '../src/services/publishing'
 import { isDesktop } from '../src/services/projects'
 import type { PublishQueueItem } from '../src/types/publishing'
 
-vi.mock('../src/services/publishing', () => ({ listPublishQueue: vi.fn() }))
+vi.mock('../src/services/publishing', () => ({ listPublishHistory: vi.fn(), listPublishQueue: vi.fn() }))
 vi.mock('../src/services/projects', () => ({ isDesktop: vi.fn() }))
 const ready: PublishQueueItem = { id: 'older', projectId: 'book-one', projectTitle: '第一本书', writingVersionId: 'writing-one', title: '第一篇标题', description: '发布内容', tags: '', videoAssetId: 'video-one', audioAssetId: 'audio-one', landscapeCoverId: 'cover-one', portraitCoverId: 'cover-two', titleConfirmed: true, coversConfirmed: true, allowDownload: true, scheduledAt: null, status: 'ready', taskDirectory: 'D:/任务包', createdAt: '2026-10-24T00:00:00Z', updatedAt: '2026-10-24T00:00:00Z', checklist: [], record: null }
 const tasks: PublishQueueItem[] = [ready, { ...ready, id: 'second', projectId: 'book-two', projectTitle: '第二本书', title: '第二篇标题' }, { ...ready, id: 'draft', status: 'draft', title: '待完善', checklist: [{ key: 'video', label: '视频已关联且文件可用', passed: false }] }, { ...ready, id: 'published', status: 'published', title: '已完成', record: { publishedAt: '2026-10-25T00:00:00Z', postUrl: 'https://www.douyin.com/video/123', notes: '人工确认的记录' } }]
@@ -21,7 +22,12 @@ async function render() {
   return { wrapper, router }
 }
 const button = (wrapper: ReturnType<typeof mount>, text: string) => wrapper.findAll('button').find(button => button.text().startsWith(text))!
-beforeEach(() => { vi.resetAllMocks(); vi.mocked(isDesktop).mockReturnValue(true); vi.mocked(listPublishQueue).mockResolvedValue(tasks) })
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(isDesktop).mockReturnValue(true)
+  vi.mocked(listPublishQueue).mockResolvedValue(tasks.slice(0, 3))
+  vi.mocked(listPublishHistory).mockResolvedValue({ items: [], total: 0, matched: 0 })
+})
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals() })
 
 describe('daily publication queue', () => {
@@ -48,6 +54,8 @@ describe('daily publication queue', () => {
     expect(listPublishQueue).toHaveBeenCalledOnce()
   })
   it('shows missing requirements and archived links without treating a task as published', async () => {
+    const published = tasks[3]!
+    vi.mocked(listPublishHistory).mockImplementation(async query => ({ items: query ? [] : [{ ...published, record: published.record! }], matched: query ? 0 : 1, total: 1 }))
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     const { wrapper } = await render()
@@ -143,4 +151,35 @@ describe('daily publication queue', () => {
     const { wrapper } = await render()
     expect(wrapper.text()).toContain('合集：不加入合集')
   })
+})
+
+it.each([
+  ['待发布', '作品就绪后，在这里开始发布'],
+  ['草稿', '还没有发布草稿'],
+  ['已提交', '暂无已提交作品'],
+  ['待核对', '暂无需要核对的提交'],
+  ['已发布', '还没有发布记录'],
+])('distinguishes empty %s from no search matches', async (label, title) => {
+  vi.mocked(listPublishQueue).mockResolvedValue([])
+  const { wrapper } = await render()
+  await button(wrapper, label).trigger('click'); await flushPromises()
+  expect(wrapper.get('.empty-state h2').text()).toBe(title)
+  await wrapper.get('#publish-search').setValue('不存在'); await flushPromises()
+  expect(wrapper.get('.empty-state h2').text()).toBe('没有匹配的任务')
+  await button(wrapper, '清空搜索').trigger('click'); await flushPromises()
+  expect(wrapper.get('.empty-state h2').text()).toBe(title)
+})
+
+it('refreshes only the changed task while keeping the current submission filter', async () => {
+  const { wrapper } = await render()
+  await button(wrapper, '已提交').trigger('click'); await flushPromises()
+  await wrapper.get('#publish-search').setValue('第一本'); await flushPromises()
+  vi.mocked(listPublishQueue).mockResolvedValue([{ ...ready, douyinSubmission: 'accepted' }])
+  const { snapshot } = useWorkflow()
+  snapshot.value = { running: [], resume: [{ projectId: ready.projectId, title: ready.projectTitle, taskId: ready.id, kind: 'publishing', status: 'accepted', running: false, updatedAt: 'now', stage: '' }] }
+  await flushPromises()
+  expect(listPublishQueue).toHaveBeenLastCalledWith([ready.id])
+  expect(wrapper.get('article').text()).toContain('抖音已受理')
+  expect(wrapper.get('#publish-search').element).toHaveProperty('value', '第一本')
+  snapshot.value = { running: [], resume: [] }
 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { restoreListScroll } from '../../app/router/listReturn'
 import OperationFeedback from '../../components/OperationFeedback.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -9,7 +10,7 @@ import { useOperation } from '../../composables/useOperation'
 import AppIcon from '../../components/AppIcon.vue'
 import PageLoading from '../../components/PageLoading.vue'
 import { useWorkflow } from '../../composables/useWorkflow'
-import { resumeLabel, resumeRoute } from '../../services/workflow'
+import { resumeLabel, resumeRoute, type ResumeTask } from '../../services/workflow'
 import BookCard from '../../components/BookCard.vue'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,11 +24,19 @@ const filter = useQueryState('status', 'all', ['all', 'active', 'published'])
 const sort = useQueryState('sort', 'updated', ['updated', 'title'])
 const view = useQueryState('view', 'grid', ['grid', 'list'])
 const loaded = ref(false)
+restoreListScroll(loaded)
 const { snapshot: workflow, refresh: refreshWorkflow } = useWorkflow()
-const continuation = (id: string) => workflow.value.resume.find(task => task.projectId === id)
+const continuations = computed(() => {
+  const byProject = new Map<string, ResumeTask>()
+  for (const task of workflow.value.resume) {
+    if (!byProject.has(task.projectId)) byProject.set(task.projectId, task)
+  }
+  return byProject
+})
+const continuation = (id: string) => continuations.value.get(id)
 const continueTo = (id: string) => { const task = continuation(id); return task ? resumeRoute(task) : `/projects/${id}/writing` }
 const { busy, error, run } = useOperation()
-const load = () => run(async () => { projects.value = await listProjects(); loaded.value = true; await refreshWorkflow() })
+const load = () => run(async () => { const [books] = await Promise.all([listProjects(), refreshWorkflow()]); projects.value = books; loaded.value = true })
 const filtered = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
   return projects.value.filter(project => {
@@ -200,7 +209,6 @@ onMounted(() => { if (desktop) void load() })
         type="button"
         variant="outline"
         size="icon"
-        class="size-[34px]"
         :disabled="!desktop || busy"
         aria-label="刷新书架"
         title="刷新书架"
