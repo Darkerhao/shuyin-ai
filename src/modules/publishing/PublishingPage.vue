@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { listReturn } from '../../app/router/listReturn'
 import { chapterIdFromQuery, chapterOwner, chapterQuery } from '../../types/chapter'
 import { displayPath } from '@/lib/displayPath'
 import { isAssistedPublishSupported } from '@/lib/platform'
@@ -41,6 +42,8 @@ import CopyButton from '../../components/CopyButton.vue'
 const clipboard = useCopyFeedback()
 const copiedField = clipboard.copied
 
+const shelfLink = listReturn('/projects')
+const queueLink = listReturn('/publishing')
 const props = defineProps<{ id: string; taskId?: string }>()
 const router = useRouter()
 const route = useRoute()
@@ -482,19 +485,19 @@ onMounted(() => { if (desktop) void loadTask() })
 
 <template>
   <div
-    class="publishing-page grid min-w-0 gap-5 pb-12 max-[560px]:pb-8"
+    class="publishing-page grid min-w-0 gap-6 [&_.project-navigation]:mb-0 pb-12 max-[560px]:pb-8"
     :class="{ 'is-published': taskLocked }"
   >
     <div class="page-return-row mb-0 flex-wrap">
       <RouterLink
         class="back-link"
-        to="/projects"
+        :to="shelfLink"
       >
         <AppIcon name="back" />返回我的书籍
       </RouterLink>
       <div class="flex flex-wrap items-center gap-3 max-[560px]:w-full max-[560px]:justify-between">
         <RouterLink
-          to="/publishing"
+          :to="taskLocked ? '/publishing' : queueLink"
           class="back-link text-xs max-[560px]:text-[11px]"
         >
           {{ taskLocked ? '继续处理下一篇' : '发布任务列表' }}
@@ -531,8 +534,7 @@ onMounted(() => { if (desktop) void loadTask() })
     <ProjectNavigation
       :id="id"
       :editing="dirty"
-      :busy="busy"
-      class="mb-0"
+      :busy="!loaded || busy"
     />
     <Alert
       v-if="!desktop"

@@ -173,6 +173,7 @@ pub fn run() {
             publish_commands::kuaishou_publish_defaults,
             publish_commands::save_kuaishou_publish_preset,
             publish_commands::list_publish_queue,
+            publish_commands::list_publish_history,
             publish_commands::save_publish_task,
             publish_commands::prepare_publish_task,
             publish_commands::record_publish_success,

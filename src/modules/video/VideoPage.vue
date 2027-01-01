@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { chapterIdFromQuery, chapterQuery } from '../../types/chapter'
+import { useWorkflow } from '../../composables/useWorkflow'
+import { belongsToChapter, chapterIdFromQuery, chapterQuery } from '../../types/chapter'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
 import AppIcon from '../../components/AppIcon.vue'
@@ -100,7 +101,10 @@ function staticConfigValid({ background, coverText, subtitle }: ReturnType<typeo
     && Number.isInteger(subtitle.fontSize) && subtitle.fontSize >= 48 && subtitle.fontSize <= 120
 }
 const previewStarts = computed(() => staticMode.value ? [{ value: '-1', label: '从视频开头开始' }, ...currentCues.value.map((cue, index) => ({ value: String(index), label: `第 ${index + 1} 句 · ${cue.text}` }))] : scenes.value.map((scene, index) => ({ value: String(index), label: `第 ${index + 1} 镜 · ${scene.title}` })))
-const running = computed(() => jobs.value.some(job => job.status === 'running'))
+const { snapshot } = useWorkflow()
+const activeJob = computed(() => jobs.value.find(job => job.status === 'running'))
+const running = computed(() => !!activeJob.value)
+const workflowJob = computed(() => snapshot.value.resume.find(task => task.projectId === props.id && belongsToChapter(task, chapterId.value) && task.kind === 'video' && !task.stage.startsWith('video_')))
 const audios = computed(() => assets.value.filter(a => a.assetType === 'audio' && a.existsStatus === 'available'))
 const subtitles = computed(() => assets.value.filter(a => a.assetType === 'subtitle' && /\.srt$/i.test(a.originalName) && a.existsStatus === 'available'))
 const editable = computed(() => selected.value && editorJobId.value === selected.value.id && !['running', 'succeeded'].includes(selected.value.status))
@@ -220,18 +224,38 @@ const load = () => run(async () => {
     else subtitleEditor.value?.restorePosition()
   }
 })
+let requestedJob: string | null | undefined
+function syncHistory() {
+  requestedJob = null
+  void poll()
+}
 async function poll() {
-  if (!loaded.value || polling || busy.value || disposed) return
+  if (!loaded.value || polling || busy.value || disposed || globalThis.document.hidden) return
+  // A null request reconciles the entire history when the window becomes visible again.
+  const jobId = requestedJob === undefined ? activeJob.value?.id : requestedJob
+  if (jobId === undefined) return
+  requestedJob = undefined
   const projectId = props.id
+  const scope = chapterId.value
   polling = true
   try {
     const previous = selected.value
-    const history = await api.listJobs(projectId, chapterId.value)
-    if (disposed || projectId !== props.id) return
+    const history = await api.listJobs(projectId, scope, jobId ?? undefined)
+    if (disposed || projectId !== props.id || scope !== chapterId.value) return
+    if (busy.value || previous !== selected.value) {
+      if (requestedJob === undefined) requestedJob = jobId
+      return
+    }
     progressError.value = ''
-    jobs.value = history
+    if (jobId === null) jobs.value = history
+    else if (history[0]) {
+      const index = jobs.value.findIndex(job => job.id === jobId)
+      if (index < 0) jobs.value.unshift(history[0])
+      else jobs.value[index] = history[0]
+    }
+    if (!previous && history.length) selectedId.value = history[0]!.id
     if (previous?.providerId !== selected.value?.providerId) restoreProvider(selected.value)
-    if (previous && (previous.status !== selected.value?.status || previous.runId !== selected.value?.runId)) {
+    if (previous?.status !== selected.value?.status || previous?.runId !== selected.value?.runId) {
       if (selected.value?.status === 'running') {
         draftReady.value = false
         autosave.reset()
@@ -244,7 +268,10 @@ async function poll() {
       if (selected.value?.status === 'succeeded') message.value = '视频已保存，可直接播放或用于发布。'
       else if (selected.value?.preview) message.value = '试片已就绪，未登记为正式成片。请播放检查，再确认完整视频。'
     }
-  } catch (cause) { if (!disposed && projectId === props.id) progressError.value = String(cause) }
+  } catch (cause) {
+    if (requestedJob === undefined) requestedJob = jobId
+    if (!disposed && projectId === props.id) progressError.value = String(cause)
+  }
   finally { polling = false }
 }
 const choosePath = (key: keyof VideoSettings, directory: boolean) => run(async () => {
@@ -435,21 +462,36 @@ watch(previewKey, async (key, _previous, onCleanup) => {
     if (current && !disposed) { previewUrl.value = url; previewFrames.value = frames }
   } catch (cause) { if (current && !disposed) mediaError.value = `试片无法读取，请重新生成：${String(cause)}` }
 })
+watch(workflowJob, task => {
+  if (!task) return
+  const known = jobs.value.find(job => job.id === task.taskId)
+  if (known && known.status === task.status && known.stage === task.stage) return
+  requestedJob = task.taskId
+  void poll()
+})
+watch(autosave.error, value => {
+  if (value && selectedId.value) requestedJob = selectedId.value
+})
 watch(() => [props.id, route.query.job], () => { if (desktop) void load() })
 onMounted(() => {
   globalThis.addEventListener('keydown', saveShortcut)
-  if (desktop) { void load(); timer = globalThis.setInterval(() => { void poll() }, 1500) }
+  if (desktop) {
+    void load()
+    globalThis.document.addEventListener('visibilitychange', syncHistory)
+    timer = globalThis.setInterval(() => { void poll() }, 1500)
+  }
 })
 onBeforeUnmount(() => {
   disposed = true
   globalThis.removeEventListener('keydown', saveShortcut)
+  globalThis.document.removeEventListener('visibilitychange', syncHistory)
   if (timer) globalThis.clearInterval(timer)
 })
 </script>
 
 <template>
-  <div class="grid min-w-0 grid-cols-1 gap-5 [&_.project-navigation]:m-0">
-    <div class="flex min-w-0 items-center justify-between gap-4 max-[600px]:flex-col max-[600px]:items-start max-[600px]:gap-3">
+  <div class="video-page grid min-w-0 grid-cols-1 gap-3">
+    <div class="page-return-row min-w-0 max-[600px]:flex-col max-[600px]:items-start">
       <RouterLink
         class="back-link m-0 flex flex-wrap gap-1.5 font-mono text-xs leading-[18px] hover:text-[var(--video-accent)]"
         :to="{ path: `/projects/${id}/covers`, query: chapterQuery(chapterId) }"
@@ -458,16 +500,17 @@ onBeforeUnmount(() => {
       </RouterLink>
       <Button
         variant="outline"
-        class="h-auto min-h-[30px] shrink-0 px-3.5 py-1.5 font-mono text-xs leading-4 max-[600px]:self-end [&_svg]:text-[var(--video-accent)]"
+        size="sm"
+        class="font-mono max-[600px]:self-end [&_svg]:text-[var(--video-accent)]"
         :disabled="busy || !loaded"
         @click="showDirectory"
       >
         <AppIcon name="folder" />打开书籍目录
       </Button>
     </div>
-    <header>
+    <header class="compact-heading">
       <div class="flex flex-wrap items-center gap-3">
-        <h1 class="m-0 text-2xl font-bold leading-8 tracking-[-0.5px]">
+        <h1>
           视频制作
         </h1>
         <Badge
@@ -485,7 +528,8 @@ onBeforeUnmount(() => {
     <ProjectNavigation
       :id="id"
       :editing="dirty"
-      :busy="busy"
+      :busy="!loaded || busy"
+      :task-status="activeJob?.id"
     />
     <OperationFeedback
       :error="error || autosave.error.value"
@@ -1451,19 +1495,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.video-page > .page-return-row, .video-page > .compact-heading, .video-page :deep(.project-navigation) { margin-bottom: 0; }
 .video-setup-trigger > .app-icon:last-child, .video-runtime-trigger > .app-icon { transform: rotate(90deg); transition: transform 180ms; }
 .video-setup-trigger[data-state='open'] > .app-icon:last-child, .video-runtime-trigger[data-state='open'] > .app-icon { transform: rotate(-90deg); }
 .video-setup-trigger::after, .video-runtime-trigger::after { display: none; }
 .video-inputs :deep(.audio-player:not([data-theme='oled'])) { background: var(--player-surface); border-color: var(--player-line); }
 .video-workspace :deep(.audio-waveform) { padding: 12px; border: 1px solid var(--player-line); border-radius: 12px; background: var(--player-surface); }
 .video-workspace :deep(.waveform-surface), .video-workspace :deep(.waveform-image) { height: 48px; }
-.video-workspace :deep(.player-times) { padding-top: 8px; border-top: 1px solid var(--player-line); margin: 4px 0 0; font-size: 10px; line-height: 15px; }
+.video-workspace :deep(.player-times) { padding-top: 8px; border-top: 1px solid var(--player-line); margin: 4px 0 0; font-size: 12px; line-height: 15px; }
 .video-workspace :deep(.player-times > span:first-child) { color: var(--player-muted); }
 .video-workspace :deep(.player-tools) { padding: 0; border: 0; margin-top: 16px; }
 .video-workspace :deep(.player-art) { background: color-mix(in srgb, var(--player-accent) 10%, transparent); border-color: color-mix(in srgb, var(--player-accent) 30%, transparent); }
 .video-workspace :deep(.player-state) { padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--player-accent) 30%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--player-accent) 10%, transparent); }
 .video-workspace :deep(.player-jump) { width: auto; gap: 4px; background: var(--input-surface); }
-.video-workspace :deep(.player-jump span) { display: inline; font-size: 10px; }
+.video-workspace :deep(.player-jump span) { display: inline; font-size: 12px; }
 video { display: block; width: 100%; max-height: 640px; aspect-ratio: 16 / 9; background: #020617; border: 1px solid color-mix(in srgb, var(--input-border) 70%, transparent); border-radius: 12px; box-shadow: 0 18px 36px -14px #00000080; }
 @media (prefers-reduced-motion: reduce) { .video-setup-trigger > .app-icon, .video-runtime-trigger > .app-icon { transition: none; } }
 </style>

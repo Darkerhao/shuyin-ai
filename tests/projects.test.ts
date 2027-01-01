@@ -508,13 +508,26 @@ describe('M1 projects and materials', () => {
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(api.saveProject).toHaveBeenCalledWith('p1', expect.objectContaining({ status: saved.status, description: saved.description, sourceNotes: '这期聚焦人物关系' }), [])
   })
+  it('uses the first ranked chapter for each book and prioritizes active work over newer saved drafts', async () => {
+    const active = { projectId: 'p1', title: '活着 · 第二章', taskId: 'v2', chapterId: 'two', kind: 'video', status: 'running', stage: 'rendering', running: true, updatedAt: '2026-01-01' }
+    const draft = { ...active, taskId: 'v1', chapterId: 'one', running: false, status: 'draft', updatedAt: '2026-12-31' }
+    vi.mocked(api.listProjects).mockResolvedValue([saved, { ...saved, id: 'p2', title: '新书' }, { ...saved, id: 'p3', status: 'archived' }])
+    vi.mocked(workflowSnapshot).mockResolvedValue({ running: [active], resume: [active, draft, { ...draft, projectId: 'p2' }] })
+    const { wrapper } = await render('/projects')
+    expect(wrapper.get('.resume-project a').attributes('href')).toBe('/projects/p1/video?chapter=two&job=v2')
+    await button(wrapper, '创作中 (2)').trigger('click'); await flushPromises()
+    expect(wrapper.findAll('.project-card')).toHaveLength(2)
+    await wrapper.get('#search').setValue('新书'); await flushPromises()
+    expect(wrapper.findAll('.project-card')).toHaveLength(1)
+    expect(wrapper.get('.project-card').text()).toContain('新书')
+  })
   it('requires deletion confirmation, cancellation is harmless, success returns to list', async () => {
     const { wrapper, router } = await render('/projects/p1')
     await button(wrapper, '删除项目').trigger('click')
     expect(api.deleteProject).not.toHaveBeenCalled()
     expect(dialog().text()).toContain('原始视频、素材文件和工作目录都会保留')
     await button(wrapper, '取消').trigger('click'); expect(api.deleteProject).not.toHaveBeenCalled()
-    await button(wrapper, '删除项目').trigger('click'); await button(wrapper, '确认删除').trigger('click'); await flushPromises()
+    await button(wrapper, '删除项目').trigger('click'); await button(wrapper, '确认删除书籍').trigger('click'); await flushPromises()
     expect(api.deleteProject).toHaveBeenCalledWith('p1')
     expect(router.currentRoute.value.path).toBe('/projects')
   })

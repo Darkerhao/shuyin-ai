@@ -125,12 +125,12 @@ onMounted(() => { if (desktop) void load() })
     <header class="mb-6 flex flex-wrap items-center justify-between gap-6 max-[600px]:gap-4">
       <div>
         <div class="flex flex-wrap items-center gap-3">
-          <h1 class="m-0 text-[30px] leading-9 font-extrabold tracking-[-.4px]">
+          <h1>
             模型设置
           </h1><Badge
             v-if="loaded"
             variant="success"
-            class="rounded-full text-[11px]"
+            class="rounded-full text-xs"
           >
             {{ providers.filter(provider => provider.isEnabled).length }} 个已启用
           </Badge>
@@ -197,7 +197,7 @@ onMounted(() => { if (desktop) void load() })
           <h2 class="m-0 flex items-center gap-2 text-xs leading-4 font-semibold">
             模型库 <Badge
               variant="secondary"
-              class="rounded-full px-2 py-0 text-[10px] font-normal tabular-nums"
+              class="rounded-full px-2 py-0 text-xs font-normal tabular-nums"
             >
               {{ providers.length }}
             </Badge>
@@ -286,12 +286,12 @@ onMounted(() => { if (desktop) void load() })
                     <Badge
                       v-if="provider.isDefault"
                       variant="info"
-                      class="shrink-0 px-1 py-0 text-[10px]"
+                      class="shrink-0 px-1 py-0 text-xs"
                     >默认</Badge>
                   </span>
-                  <span class="break-all font-mono text-[10px] leading-[15px] text-muted-foreground">{{ provider.modelName }}</span>
+                  <span class="break-all font-mono text-xs leading-4 text-muted-foreground">{{ provider.modelName }}</span>
                   <span
-                    class="flex items-center gap-1.5 font-mono text-[10px] leading-[15px]"
+                    class="flex items-center gap-1.5 font-mono text-xs leading-4"
                     :class="provider.credentialStatus === 'unavailable' || !provider.isEnabled ? 'text-warning' : 'text-primary'"
                   >
                     <span
@@ -347,7 +347,7 @@ onMounted(() => { if (desktop) void load() })
           <div
             v-for="item in defaultModels"
             :key="item.kind"
-            class="mt-2 flex items-baseline justify-between gap-3 font-mono text-[11px] leading-4"
+            class="mt-2 flex items-baseline justify-between gap-3 font-mono text-xs leading-4"
           >
             <span class="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground"><AppIcon
               :name="item.icon"
@@ -355,7 +355,7 @@ onMounted(() => { if (desktop) void load() })
             />{{ item.usage }}</span>
             <strong class="min-w-0 break-words text-right font-medium text-info">{{ item.provider?.name ?? '未设置' }}</strong>
           </div>
-          <p class="mt-3 mb-0 font-mono text-[10px] leading-[15px] text-muted-foreground">
+          <p class="mt-3 mb-0 font-mono text-xs leading-4 text-muted-foreground">
             每种用途可设置一个默认模型。
           </p>
         </div>
@@ -365,8 +365,8 @@ onMounted(() => { if (desktop) void load() })
             class="mt-0.5 text-primary"
           />
           <div>
-            <strong class="text-[11px] font-medium">密钥由本机安全保管</strong>
-            <p class="mt-0.5 mb-0 font-mono text-[10px] leading-[18px] text-muted-foreground">
+            <strong class="text-xs font-medium">密钥由本机安全保管</strong>
+            <p class="mt-0.5 mb-0 font-mono text-xs leading-[18px] text-muted-foreground">
               存入系统凭据库，不随数据库备份。
             </p>
           </div>
@@ -399,7 +399,7 @@ onMounted(() => { if (desktop) void load() })
             </div>
             <Badge
               variant="info"
-              class="ml-auto shrink-0 text-[11px] max-[600px]:ml-0"
+              class="ml-auto shrink-0 text-xs max-[600px]:ml-0"
             >
               {{ form.modelKind === 'image' ? '图片模型' : '文本模型' }}
             </Badge>
@@ -417,7 +417,7 @@ onMounted(() => { if (desktop) void load() })
                     class="m-0 text-xs font-semibold"
                   >
                     连接配置
-                  </h3><span class="text-[11px] text-muted-foreground max-[600px]:hidden">填写服务提供的接口信息</span>
+                  </h3><span class="text-xs text-muted-foreground max-[600px]:hidden">填写服务提供的接口信息</span>
                 </div>
                 <div class="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
                   <div class="min-w-0">
@@ -465,7 +465,7 @@ onMounted(() => { if (desktop) void load() })
                     <label
                       for="base-url"
                       class="mb-1.5 font-sans text-xs font-medium"
-                    >服务地址 <span class="ml-1.5 font-mono text-[11px] text-muted-foreground">Base URL</span><span
+                    >服务地址 <span class="ml-1.5 font-mono text-xs text-muted-foreground">Base URL</span><span
                       class="text-info"
                       aria-hidden="true"
                     >*</span></label>
@@ -492,7 +492,7 @@ onMounted(() => { if (desktop) void load() })
                     <label
                       for="model-name"
                       class="mb-1.5 font-sans text-xs font-medium"
-                    >模型名称 <span class="ml-1.5 font-mono text-[11px] text-muted-foreground">Model ID</span><span
+                    >模型名称 <span class="ml-1.5 font-mono text-xs text-muted-foreground">Model ID</span><span
                       class="text-info"
                       aria-hidden="true"
                     >*</span></label>
@@ -516,7 +516,7 @@ onMounted(() => { if (desktop) void load() })
                       >API Key</label>
                       <span
                         v-if="selectedProvider?.credentialStatus === 'available'"
-                        class="inline-flex items-center gap-1 text-[11px] text-primary"
+                        class="inline-flex items-center gap-1 text-xs text-primary"
                       ><AppIcon
                         name="shield"
                         class="size-3"
@@ -560,10 +560,10 @@ onMounted(() => { if (desktop) void load() })
                   class="mt-4"
                   :unmount-on-hide="false"
                 >
-                  <CollapsibleTrigger class="disclosure-trigger min-h-6 text-[11px]">
+                  <CollapsibleTrigger class="disclosure-trigger min-h-6 text-xs">
                     接口与密钥说明
                   </CollapsibleTrigger>
-                  <CollapsibleContent class="space-y-3 pt-3 text-[11px] leading-[1.8] text-muted-foreground">
+                  <CollapsibleContent class="space-y-3 pt-3 text-xs leading-[1.8] text-muted-foreground">
                     <p class="m-0">
                       填写 API 根地址，系统会追加 <code class="break-words text-foreground">{{ form.modelKind === 'image' ? '/images/generations' : '/chat/completions' }}</code>；本机服务支持 HTTP。
                     </p>
@@ -743,7 +743,7 @@ onMounted(() => { if (desktop) void load() })
               </p>
               <span
                 v-if="!busy && form.modelKind === 'text' && (!id || dirty)"
-                class="mt-1 ml-5 block text-[11px] text-muted-foreground"
+                class="mt-1 ml-5 block text-xs text-muted-foreground"
               >保存后即可测试连接</span>
             </div>
             <div class="flex flex-wrap items-center gap-2 max-[600px]:w-full max-[600px]:[&>button]:flex-1">
@@ -784,7 +784,7 @@ onMounted(() => { if (desktop) void load() })
         >
           <div>
             <strong class="text-xs text-destructive">删除此模型</strong>
-            <p class="mt-0.5 mb-0 text-[11px] text-muted-foreground">
+            <p class="mt-0.5 mb-0 text-xs text-muted-foreground">
               同时移除本机密钥，保留历史创作。
             </p>
           </div>

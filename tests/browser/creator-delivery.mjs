@@ -30,6 +30,7 @@ export default async function verifyCreatorDelivery(page) {
         if (command === 'update_settings') return false;
         if (command === 'interface_preferences') return { sidebarPrompt: false };
         if (command === 'workspace_settings') return { root: 'D:/视觉验收', databasePath: 'D:/视觉验收/test.sqlite3' };
+        if (command === 'list_publish_history') return { items: [], matched: 0, total: 0 };
         if (command === 'workflow_snapshot') return { resume: [], running: [] };
         if (command === 'automation_snapshot' || command === 'list_video_jobs' || command === 'list_publish_queue') return [];
         if (command === 'project_progress') return ['', 'writing', 'covers', 'video', 'publishing'].map(path => ({ path, status: '已准备', tone: 'ready' }));

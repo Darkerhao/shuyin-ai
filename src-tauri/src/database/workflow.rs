@@ -84,7 +84,7 @@ impl Database {
         let versions = self.list_versions(project_id, "publishing", chapter_id)?;
         let covers = self.list_cover_versions(project_id, chapter_id)?;
         let cover_draft = self.read_editor_draft(&owner, "cover")?;
-        let tasks = self.list_publish_tasks(project_id, chapter_id)?;
+        let publish_status = self.latest_publish_status(project_id, chapter_id)?;
         let (generating, cover_generating, audio_running, video) = self.with_connection(|c| {
             let (generating, cover_generating, audio_running) = c.query_row("SELECT EXISTS(SELECT 1 FROM ai_tasks WHERE project_id=?1 AND chapter_id IS ?2 AND status IN ('pending','running') AND kind='publishing'), EXISTS(SELECT 1 FROM ai_tasks WHERE project_id=?1 AND chapter_id IS ?2 AND status IN ('pending','running') AND kind='cover'), (EXISTS(SELECT 1 FROM audio_jobs WHERE project_id=?1 AND chapter_id IS ?2 AND status IN ('created','preparing','generating','downloading','importing')) OR EXISTS(SELECT 1 FROM ai_tasks WHERE project_id=?1 AND chapter_id IS ?2 AND kind='local_narration' AND status IN ('pending','running')))", params![project_id,chapter_id], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?))).map_err(|e| e.to_string())?;
             let video = c.query_row("SELECT status,stage FROM video_jobs WHERE project_id=?1 AND chapter_id IS ?2 ORDER BY (status='running') DESC, MAX(updated_at,COALESCE(json_extract(editor_draft_json,'$.updatedAt'),updated_at)) DESC,id DESC LIMIT 1", params![project_id,chapter_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).optional().map_err(|e| e.to_string())?;
@@ -200,22 +200,14 @@ impl Database {
             Some("failed" | "cancelled") => stage("video", "需要继续制作", "attention"),
             _ => stage("video", "未开始", "neutral"),
         });
-        result.push(
-            match tasks.first().map(|task| {
-                if task.status == "published" {
-                    "published"
-                } else {
-                    task.douyin_submission.as_deref().unwrap_or(&task.status)
-                }
-            }) {
-                Some("published") => stage("publishing", "已发布", "ready"),
-                Some("accepted") => stage("publishing", "已提交", "ready"),
-                Some("unknown") => stage("publishing", "提交结果待核对", "attention"),
-                Some("ready") => stage("publishing", "已就绪", "ready"),
-                Some(_) => stage("publishing", "待补齐或核对", "attention"),
-                None => stage("publishing", "未开始", "neutral"),
-            },
-        );
+        result.push(match publish_status.as_deref() {
+            Some("published") => stage("publishing", "已发布", "ready"),
+            Some("accepted") => stage("publishing", "已提交", "ready"),
+            Some("unknown") => stage("publishing", "提交结果待核对", "attention"),
+            Some("ready") => stage("publishing", "已就绪", "ready"),
+            Some(_) => stage("publishing", "待补齐或核对", "attention"),
+            None => stage("publishing", "未开始", "neutral"),
+        });
         Ok(result)
     }
 

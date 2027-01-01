@@ -9,9 +9,9 @@ onBeforeUnmount(() => settleConfirmation(false))
 <template>
   <ConfirmAction
     v-if="confirmation"
-    title="请确认操作"
-    confirm-label="确认继续"
-    :destructive="false"
+    :title="confirmation.title ?? '请确认操作'"
+    :confirm-label="confirmation.confirmLabel ?? '确认继续'"
+    :destructive="confirmation.destructive ?? false"
     :return-focus="confirmation.returnFocus"
     @confirm="settleConfirmation(true)"
     @cancel="settleConfirmation(false)"

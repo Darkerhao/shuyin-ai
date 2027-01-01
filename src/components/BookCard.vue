@@ -10,7 +10,7 @@ import OperationFeedback from './OperationFeedback.vue'
 import { projectStatuses, type Asset, type Project } from '../types/project'
 import { resumeLabel, resumeRoute, type ResumeTask } from '../services/workflow'
 import { deleteProject, exportVideoAsset, listAssets, openProjectDirectory } from '../services/projects'
-import { requestConfirmation } from '../composables/useConfirmation'
+import { confirmBookDeletion } from '../composables/useConfirmation'
 import { useOperation } from '../composables/useOperation'
 const props = defineProps<{ project: Project; resume?: ResumeTask }>()
 const emit = defineEmits<{ deleted: [] }>()
@@ -77,7 +77,7 @@ watch(menuOpen, async open => {
 })
 const exportVideo = (asset: Asset) => run(async () => { if (await exportVideoAsset(asset)) message.value = '成片已另存，原文件保留。' })
 const remove = async () => {
-  if (!await requestConfirmation(`删除《${props.project.title}》及其关联记录？原始文件和工作目录将保留。`, `project-more-${props.project.id}`)) return
+  if (!await confirmBookDeletion(props.project.title, `project-more-${props.project.id}`)) return
   await run(async () => { await deleteProject(props.project.id); emit('deleted') })
 }
 </script>

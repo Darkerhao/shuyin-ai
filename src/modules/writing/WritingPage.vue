@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { listReturn } from '../../app/router/listReturn'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -34,6 +35,7 @@ import { requestConfirmation } from '../../composables/useConfirmation'
 import { useCopyFeedback } from '../../composables/useCopyFeedback'
 import CopyButton from '../../components/CopyButton.vue'
 import { chapterIdFromQuery, chapterOwner, chapterQuery, belongsToChapter, type Chapter } from '../../types/chapter'
+const shelfLink = listReturn('/projects')
 const props = defineProps<{ id: string }>()
 const route = useRoute()
 const chapterId = computed(() => chapterIdFromQuery(route.query.chapter))
@@ -476,14 +478,14 @@ onMounted(async () => {
   <div class="page-return-row">
     <RouterLink
       class="back-link"
-      to="/projects"
+      :to="shelfLink"
     >
       <AppIcon name="back" />返回我的书籍
     </RouterLink>
     <Button
       variant="outline"
       size="sm"
-      class="h-[30px] px-3 font-mono"
+      class="font-mono"
       as-child
     >
       <RouterLink :to="{ path: `/projects/${id}`, query: chapterQuery(chapterId) }">
@@ -491,7 +493,7 @@ onMounted(async () => {
       </RouterLink>
     </Button>
   </div>
-  <header class="page-heading writing-heading">
+  <header class="page-heading compact-heading">
     <div>
       <div class="flex flex-wrap items-center gap-3">
         <h1>{{ title || '书籍' }}</h1><span class="creation-chip">{{ taskId ? 'AI 正在生成' : 'AI 内容创作' }}</span>
@@ -501,7 +503,7 @@ onMounted(async () => {
   <ProjectNavigation
     :id="id"
     :editing="dirty"
-    :busy="busy"
+    :busy="!ready || busy"
   />
   <p
     v-if="!desktop"
@@ -838,7 +840,7 @@ onMounted(async () => {
                     class="text-warning"
                   />AI 推荐字号与配色
                 </h2>
-                <span class="text-[10px] font-mono text-info">建议 {{ Math.round(draft.coverDesign.overlayOpacity * 100) }}% 底色蒙层自动适配</span>
+                <span class="text-xs font-mono text-info">建议 {{ Math.round(draft.coverDesign.overlayOpacity * 100) }}% 底色蒙层自动适配</span>
               </div>
               <CoverDesignPreview :design="draft.coverDesign">
                 <template #hint>
@@ -908,7 +910,7 @@ onMounted(async () => {
                       v-if="field.key.startsWith('coverPrompt')"
                       class="ratio-tag"
                       :data-ratio="field.key"
-                    >{{ field.key === 'coverPromptLandscape' ? '4:3 RATIO' : field.key === 'coverPromptPortrait' ? '3:4 RATIO' : '16:9 WIDE' }}</span><label :for="`result-${field.key}`">{{ field.label }}</label>
+                    >{{ field.key === 'coverPromptLandscape' ? '4:3 RATIO' : field.key === 'coverPromptPortrait' ? '3:4 RATIO' : '16:9 WIDE' }}</span><label :for="`result-${field.key}`">{{ field.key === 'narrationScript' ? '创作讲稿' : field.label }}</label>
                   </div>
                   <CopyButton
                     compact
@@ -963,6 +965,7 @@ onMounted(async () => {
               :project-id="id"
               :chapter-id="chapterId"
               :disabled="!!automaticRun"
+              :visible="audioMode === 'narration'"
               :generated-script="draft.narrationScript"
               :generated-title="draft.title"
               @completed="refreshAudioAssets"
@@ -1148,7 +1151,6 @@ onMounted(async () => {
                       type="button"
                       variant="outline"
                       size="sm"
-                      class="h-[30px] px-3 py-1.5"
                       :disabled="busy"
                       @click="controlAudio(shownAudioJob, 'open_browser')"
                     >
@@ -1158,7 +1160,6 @@ onMounted(async () => {
                       type="button"
                       variant="outline"
                       size="sm"
-                      class="h-[30px] px-3 py-1.5"
                       :disabled="busy || !audioBrowser?.supported"
                       @click="controlAudio(shownAudioJob, 'refresh_browser')"
                     >

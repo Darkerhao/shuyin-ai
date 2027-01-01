@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { KuaishouPublishDefaults, KuaishouPublishPreset, PublishInput, PublishQueueItem, PublishRecord, PublishTask } from '../types/publishing'
+import type { KuaishouPublishDefaults, KuaishouPublishPreset, PublishHistory, PublishInput, PublishQueueItem, PublishRecord, PublishTask } from '../types/publishing'
 
 export interface KuaishouAccount { id: string; name: string }
 export type KuaishouCover = 'frame' | 'landscape' | 'portrait'
@@ -11,7 +11,8 @@ export const saveDouyinCollectionOptions = (values: string[]) => invoke<string[]
 export const kuaishouPublishDefaults = () => invoke<KuaishouPublishDefaults>('kuaishou_publish_defaults')
 export const saveKuaishouPublishPreset = (preset: KuaishouPublishPreset | null) => invoke<KuaishouPublishPreset | null>('save_kuaishou_publish_preset', { preset })
 export const listPublishTasks = (projectId: string, chapterId: string | null = null) => invoke<PublishTask[]>('list_publish_tasks', { projectId, ...(chapterId ? { chapterId } : {}) })
-export const listPublishQueue = () => invoke<PublishQueueItem[]>('list_publish_queue')
+export const listPublishQueue = (taskIds?: string[]) => invoke<PublishQueueItem[]>('list_publish_queue', { taskIds })
+export const listPublishHistory = (query: string, page: number) => invoke<PublishHistory>('list_publish_history', { query, page })
 export const savePublishTask = (id: string | null, input: PublishInput) => invoke<PublishTask>('save_publish_task', { id, input })
 export const preparePublishTask = (id: string) => invoke<PublishTask>('prepare_publish_task', { id })
 export const recordPublishSuccess = (id: string, input: PublishRecord & { confirmed: boolean }) => invoke<PublishTask>('record_publish_success', { id, input })
