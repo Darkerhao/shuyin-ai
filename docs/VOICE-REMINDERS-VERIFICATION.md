@@ -1,5 +1,19 @@
 # 流程完成语音提醒验收（2026-11-10）
 
+## 语音音色升级为 zh-CN-XiaoyiNeural 并增加前置提示音（2027-01-02）
+
+原 20 条内置提醒语音由 Windows 旧版 SAPI5 `Microsoft Huihui Desktop` 合成，机械感较重。本轮将 [scripts/generate-voice-reminders.ps1](../scripts/generate-voice-reminders.ps1) 切换为微软神经网络语音 `zh-CN-XiaoyiNeural`（通过 `edge-tts` / `uvx --from edge-tts edge-tts` 离线预生成），使用临时目录全部生成校验后再原子替换目标目录；人声经 FFmpeg 两遍线性响度归一化（`I=-16 LUFS`、`TP=-1.5 dBTP`、`LRA=11`）输出无损中间 WAV 后，前置一段约 0.25 秒的清脆“叮咚”钟琴提示音（`E6 1318.51 Hz → B5 987.77 Hz`，3 ms 起音、含二/三次泛音与平滑尾音，默认开启，可通过 `-NoChime` 关闭）并去除冗余前导静音（保留 30 ms 自然气口），最终单次编码导出 `24 kHz` 单声道 `64 kbps` MP3。运行时仍 100% 离线播放打包静态资源，无新依赖、无数据库或权限变更，版本影响为 `fix`/patch。
+
+全部 20 份 `src/assets/voice/*.mp3` 总计 728,964 字节（711.9 KB，较原 785.5 KB 减少 73.6 KB），经 `ffprobe` 核验全部为 `mp3 / 24000 Hz / mono`，并抽查回听 `enabled`、`writing` 确认提示音响亮清脆无削波、与人声衔接自然、读音与响度清晰。
+
+| 实际命令 | 结果 |
+| --- | --- |
+| `. ./.tools/env.ps1; powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/generate-voice-reminders.ps1 -Ffmpeg "D:\MyWork\software\ffmpeg\current\bin\ffmpeg.exe"` | 20 份 `src/assets/voice/*.mp3`（含清脆“叮咚”前置提示音）全部重新生成成功（总计 711.9 KB） |
+| `ffprobe` 全量核验 20 份 MP3 | 全部为 `mp3, 24000 Hz, 1 ch`（0 项异常），单文件 28.0–51.8 KB |
+| `npx vitest run tests/voice-reminders.test.ts` | 21 项全部通过（含 MP3 文件头与非空校验） |
+| `npm run lint` | 通过，0 警告 |
+| `npm run build` | TypeScript 类型检查与 Vite 生产构建通过，20 份新 MP3 全部进入 `dist/assets/` |
+
 ## 待处理与错误提醒（2026-12-08）
 
 原语音入口仅消费成功完成事件，自动制作卡片的waiting_user错误及统一OperationFeedback未调用播放器，因此截图中的wrong_notebook只有文字。此次复用全局自动制作快照对比和统一反馈watcher，分别播放attention/error离线语音。相同状态不重复，运行代次或错误变化允许再次提醒；首次历史加载、手动暂停／停止自动流程和自动重试说明不提醒。统一反馈只播挂载后的新增错误和警告；语音自身错误以announce=false排除，防止反馈循环。
