@@ -317,7 +317,7 @@ Rust `completion.rs`向主窗口发送`workflow-completed`，载荷只含完成�
 
 播放反馈复用同一音频节点集合：成功启动节点后公开只读`playing`，最后一个节点`ended`或显式停止时复位；排队语音之间的短间隔保持播报状态，旧节点的迟到结束事件不能清除新队列状态。顶栏据此切换喇叭/声波、试听/停止图标及可访问名称；停止试听复用原停止入口并保留总开关。CSS只为按钮及图标提供短过渡和状态声波，遵循`prefers-reduced-motion`，不增加计时器、依赖或持久化状态。
 
-中文音频、文案清单和生成脚本均随仓库保存，运行时不依赖系统中文语音或新增第三方服务。开发者可在装有中文语音的Windows运行`scripts/generate-voice-reminders.ps1`重新生成WAV；发布仅包含静态音频。CSP的connect-src增加同源`'self'`以读取已打包资源，不增加外部网络域名或Tauri命令权限。总开关为本机界面偏好，使用`shuyin.voice-reminders` localStorage键，详见[验收](VOICE-REMINDERS-VERIFICATION.md)。
+中文音频、文案清单和生成脚本均随仓库保存，运行时完全离线，不依赖系统中文语音或新增第三方服务。开发者可通过 `scripts/generate-voice-reminders.ps1`（默认使用 `edge-tts` 的 `zh-CN-XiaoyiNeural` 音色，经 FFmpeg 两遍响度归一化并前置约 0.2 秒轻柔“叮咚”提示音导出 `24 kHz` 单声道 `64 kbps` `.mp3`，支持 `-Voice`/`-Rate`/`-Pitch`/`-Proxy`/`-Ffmpeg`/`-NoChime` 参数）在开发期离线重新生成全部静态音频；发布包仅包含最终 MP3 资源。CSP的connect-src增加同源`'self'`以读取已打包资源，不增加外部网络域名或Tauri命令权限。总开关为本机界面偏好，使用`shuyin.voice-reminders` localStorage键，详见[验收](VOICE-REMINDERS-VERIFICATION.md)。
 
 ## 视频任务外部推进与页面同步（2026-11-09）
 
