@@ -26,6 +26,8 @@ import type { CoverVersion } from '../../types/cover'
 import type { WritingVersion } from '../../types/ai'
 import { useOperation } from '../../composables/useOperation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
+import { useSaveShortcut } from '../../composables/useSaveShortcut'
+import { countChars } from '../../lib/text'
 import { readDraft } from '../../services/drafts'
 import ProjectAssets from '../projects/ProjectAssets.vue'
 import AppIcon from '../../components/AppIcon.vue'
@@ -138,8 +140,8 @@ watch(() => [draft.value.videoAssetId, video.value?.filePath, video.value?.modif
     () => { if (!stale) videoInfoError.value = '成片无法读取，请重新关联有效的视频。' },
   ) : Promise.resolve()
 })
-const titleCount = computed(() => [...draft.value.title].length)
-const descriptionCount = computed(() => [...draft.value.description].length)
+const titleCount = computed(() => countChars(draft.value.title))
+const descriptionCount = computed(() => countChars(draft.value.description))
 const savedChecksPassed = computed(() => !!selected.value?.checklist.length && selected.value.checklist.every(item => item.passed))
 const videoReady = computed(() => video.value?.existsStatus === 'available' && !!videoInfo.value?.hasAudio && videoInfo.value.width > 0 && videoInfo.value.height > 0 && videoInfo.value.durationSeconds > 0)
 const coverIds = computed(() => [draft.value.landscapeCoverId, draft.value.portraitCoverId].filter((id): id is string => !!id))
@@ -381,7 +383,7 @@ async function persistReviewed() {
   if (invalidTags) throw new Error(invalidTags)
   if (!canReview.value) throw new Error(materialsHelp.value)
   const snapshot = JSON.stringify(draft.value)
-  await Promise.all(coverIds.value.map(id => readCoverExport(props.id, id)))
+  await Promise.all(coverIds.value.map(id => readCoverExport(props.id, id, true)))
   if (JSON.stringify(draft.value) !== snapshot) throw new Error('本次文字或素材已变化，请重新核对后开始。')
   draft.value.titleConfirmed = true; draft.value.coversConfirmed = true
   return persist()
@@ -446,6 +448,9 @@ const uploadKuaishou = () => run(async () => {
   }
 })
 const save = () => run(async () => { await persist(); message.value = '发布草稿已保存。' })
+useSaveShortcut(() => {
+  if (desktop && loaded.value && !busy.value && !taskLocked.value && !recordOpen.value && dirty.value) void save()
+})
 const prepare = () => run(async () => {
   const id = automaticMaterialsChecked.value && selected.value ? selected.value.id : await persistReviewed()
   update(await api.preparePublishTask(id))

@@ -1,36 +1,39 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useEditorDraft } from '../../composables/useEditorDraft'
+import { useSaveShortcut } from '../../composables/useSaveShortcut'
+import { countChars } from '../../lib/text'
 import { readDraft } from '../../services/drafts'
 import { chooseNote, importNote, type ImportedNote } from '../../services/notes'
 import { getChapter, isDesktop, saveChapter } from '../../services/projects'
-import { chapterOwner, emptyChapter, type Chapter, type ChapterInput } from '../../types/chapter'
+import { chapterOwner, chapterQuery, emptyChapter, type Chapter, type ChapterInput } from '../../types/chapter'
 
 const props = defineProps<{ projectId: string; chapterId?: string | null; disabled?: boolean }>()
-const emit = defineEmits<{ saved: [chapter: Chapter] }>()
+const emit = defineEmits<{ saved: [chapter: Chapter, options?: { continueToWriting?: boolean }] }>()
+const router = useRouter()
 const desktop = isDesktop()
 const saved = ref<Chapter | null>(null)
 const form = ref(emptyChapter())
-const original = ref(JSON.stringify(form.value))
+const original = ref(emptyChapter())
 const ready = ref(false)
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
 const imported = ref<ImportedNote | null>(null)
-const dirty = computed(() => original.value !== JSON.stringify(form.value))
+const dirty = computed(() => form.value.title !== original.value.title || form.value.content !== original.value.content)
 const owner = () => chapterOwner(props.projectId, saved.value?.id ?? props.chapterId ?? 'new')
 const autosave = useEditorDraft(owner, 'project', form, () => saved.value?.updatedAt ?? null, dirty, ready, () => !busy.value && !props.disabled)
-const characters = computed(() => [...form.value.content].length)
-const valid = computed(() => !!form.value.title.trim() && [...form.value.title].length <= 200 && !!form.value.content.trim() && characters.value <= 100_000)
+const characters = computed(() => countChars(form.value.content))
+const valid = computed(() => !!form.value.title.trim() && countChars(form.value.title) <= 200 && !!form.value.content.trim() && characters.value <= 100_000)
 
 function accept(chapter: Chapter) {
   saved.value = chapter
   form.value = { title: chapter.title, content: chapter.content }
-  original.value = JSON.stringify(form.value)
+  original.value = { title: chapter.title, content: chapter.content }
 }
 onMounted(async () => {
   if (!desktop) return
@@ -44,7 +47,7 @@ onMounted(async () => {
     ready.value = true
   } catch (cause) { error.value = String(cause) }
 })
-async function save() {
+async function save(continueToWriting = false) {
   if (busy.value || !desktop || !ready.value) throw new Error('请等待章节资料读取或保存完成。')
   if (!valid.value) { error.value = '请填写章节名称和完整正文，名称最多200字，正文最多10万字。'; throw new Error(error.value) }
   busy.value = true; error.value = ''
@@ -53,12 +56,16 @@ async function save() {
     const chapter = await saveChapter(props.projectId, saved.value?.id ?? null, form.value)
     autosave.reset(); accept(chapter)
     message.value = '章节已保存。后续创作只使用这份章节内容。'
-    emit('saved', chapter)
+    emit('saved', chapter, continueToWriting ? { continueToWriting: true } : undefined)
+    if (continueToWriting) {
+      await router.push({ path: `/projects/${chapter.projectId}/writing`, query: chapterQuery(chapter.id) })
+    }
     return chapter
   } catch (cause) { error.value = String(cause); throw cause }
   finally { busy.value = false }
 }
-async function saveFromForm() { try { await save() } catch { /* The editor keeps the visible error and draft. */ } }
+async function saveFromForm() { try { await save(false) } catch { /* The editor keeps the visible error and draft. */ } }
+async function saveAndContinue() { try { await save(true) } catch { /* The editor keeps the visible error and draft. */ } }
 async function chooseImport() {
   busy.value = true; error.value = ''
   try { const path = await chooseNote(); if (path) imported.value = await importNote(path) }
@@ -78,6 +85,9 @@ async function canLeave() {
 }
 onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate(canLeave)
+useSaveShortcut(() => {
+  if (desktop && ready.value && !busy.value && !props.disabled && valid.value) void saveFromForm()
+})
 defineExpose({ save })
 </script>
 
@@ -185,13 +195,22 @@ defineExpose({ save })
           </Button>
         </div>
       </div>
-      <Button
-        type="submit"
-        class="justify-self-start"
-        :disabled="busy || disabled || !ready || !valid"
-      >
-        {{ busy ? '正在保存…' : '保存章节' }}
-      </Button>
+      <div class="flex flex-wrap items-center gap-3">
+        <Button
+          type="submit"
+          :disabled="busy || disabled || !ready || !valid"
+        >
+          {{ busy ? '正在保存…' : '保存章节' }}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          :disabled="busy || disabled || !ready || !valid"
+          @click="saveAndContinue"
+        >
+          保存并进入内容创作
+        </Button>
+      </div>
     </form>
   </section>
 </template>

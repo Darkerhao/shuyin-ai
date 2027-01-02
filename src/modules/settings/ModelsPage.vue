@@ -15,6 +15,7 @@ import * as api from '../../services/ai'
 import { isDesktop } from '../../services/projects'
 import { emptyProvider, type ModelProvider, type ProviderInput, type ReasoningEffort } from '../../types/ai'
 import { useOperation } from '../../composables/useOperation'
+import { useSaveShortcut } from '../../composables/useSaveShortcut'
 import AppIcon from '../../components/AppIcon.vue'
 import PageLoading from '../../components/PageLoading.vue'
 import OperationFeedback from '../../components/OperationFeedback.vue'
@@ -119,6 +120,9 @@ async function discard() {
   if (await canLeave()) selectProvider(selectedProvider.value)
 }
 onMounted(() => { if (desktop) void load() })
+useSaveShortcut(() => {
+  if (!controlsDisabled.value && dirty.value && form.value.name.trim() && form.value.baseUrl.trim() && form.value.modelName.trim()) void save()
+})
 </script>
 <template>
   <div class="text-foreground">

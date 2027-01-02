@@ -309,3 +309,18 @@ it('retains cached step progress without flashing blank while revalidating on st
   await flushPromises()
   expect(wrapper.get('.project-navigation [data-step="video"] .step-state').attributes('data-tone')).toBe('working')
 })
+
+it('saves book profile with Ctrl+S and ignores the shortcut when a confirmation dialog is open', async () => {
+  vi.mocked(projects.saveProject).mockResolvedValue(saved)
+  const { wrapper } = await render('/projects/p1')
+  await wrapper.get('#title').setValue('文城修订')
+  const confirmation = requestConfirmation('确认？')
+  await flushPromises()
+  globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }))
+  await flushPromises()
+  expect(projects.saveProject).not.toHaveBeenCalled()
+  await answerConfirmation(false); await confirmation
+  globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }))
+  await flushPromises()
+  expect(projects.saveProject).toHaveBeenCalledOnce()
+})

@@ -138,7 +138,7 @@ pub fn storyboard_batch_end(cues: &[Cue], first: usize) -> usize {
         .map_or(end, |i| i + 1)
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VideoSettings {
     pub engine_root: String,

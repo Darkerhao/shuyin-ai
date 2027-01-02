@@ -128,6 +128,7 @@ pub fn run() {
             commands::list_chapters,
             commands::get_chapter,
             commands::save_chapter,
+            commands::delete_chapter,
             commands::list_projects,
             commands::get_project,
             commands::save_project,

@@ -1,5 +1,31 @@
 # 书引 AI 开发计划与验收标准
 
+## 自动队列探针缓存、异步事件推送与多章节批量管理（2027-01-02，P3）
+
+完成 [PERFORMANCE-UI-UX-REVIEW-20270102.md](PERFORMANCE-UI-UX-REVIEW-20270102.md) 中的 P3 核心切片（#17 其余重 I/O 命令迁入 `spawn_blocking` 与 `workflow-changed` / `automation-changed` 实时事件推送、#18 视频环境探针 10 分钟内存缓存、多章节总览/安全删除/批量拆分导入/保存并进入内容创作，以及波形 32 条真 LRU 与语音提醒去重集合上限收敛）。无新依赖、无数据库迁移（仍为 schema v35），仅在 `allow-projects` 权限组新增 `delete_chapter` 窄命令；包含兼容用户新功能（多章节管理与批量拆分导入），按 `feat`（minor）评估，不手动升版本。
+
+实际验证结果：
+- `npm run lint`（`--max-warnings 0`）→ 退出码 0（0 errors, 0 warnings）；
+- `npm run build`（含 `vue-tsc --noEmit` 与 `vite build`）→ 退出码 0；
+- `npx vitest run tests/chapter-split.test.ts tests/chapters.test.ts tests/projects.test.ts tests/audio-waveform.test.ts tests/voice-reminders.test.ts tests/automation.test.ts tests/automation-tasks.test.ts tests/coverRenderer.test.ts tests/covers.test.ts tests/video-subtitles.test.ts tests/video.test.ts tests/publishing.test.ts tests/publish-queue.test.ts tests/narration.test.ts tests/ai.test.ts tests/ui-refinement.test.ts --maxWorkers=2` → 16/16 文件、**496/496 项全部通过**；
+- `. ./.tools/env.ps1; cargo fmt --manifest-path src-tauri/Cargo.toml --check; cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings; cargo test --manifest-path src-tauri/Cargo.toml --locked -- --quiet` → 退出码 0；`fmt` / `clippy` 零警告；Rust 单元测试 **419 passed, 0 failed, 3 ignored** + `music_permissions` 集成测试 **2/2 passed**；
+- `git diff --check` → 退出码 0。
+
+未执行 Tauri 桌面安装包构建及桌面端实机多章排队与事件推送目视验收。
+
+## 高频创作性能与字幕校对增强（2027-01-02，P2）
+
+完成 [PERFORMANCE-UI-UX-REVIEW-20270102.md](PERFORMANCE-UI-UX-REVIEW-20270102.md) 中的全部 P2 切片（#13 封面 Canvas 与异步导出提速、#14 全局轮询减噪与 `automationRuns` 差量复用、#15 字幕 Diff 缓存/批量查找替换/键盘校对流、#16 大文本轻量化/IME 搜索保护/全站 `Ctrl+S`/发布页轻量封面校验/字幕滑块统一）。无新依赖、无数据库迁移、无新增 Tauri 权限；包含兼容交互增强（字幕批量替换与键盘校对快捷键），按 `feat`（minor）或 `perf`/`fix` 由发布流水线依提交类型评估，不手动升版本。
+
+实际验证结果：
+- `npm run lint`（`--max-warnings 0`）→ 退出码 0（0 errors, 0 warnings）；
+- `npm run build`（含 `vue-tsc --noEmit` 与 `vite build`）→ 退出码 0（34.52s）；
+- `npx vitest run tests/coverRenderer.test.ts tests/covers.test.ts tests/automation.test.ts tests/automation-tasks.test.ts tests/video-subtitles.test.ts tests/video.test.ts tests/publishing.test.ts tests/publish-queue.test.ts tests/projects.test.ts tests/chapters.test.ts tests/narration.test.ts tests/ai.test.ts tests/ui-refinement.test.ts --maxWorkers=2` + 复跑 `tests/coverRenderer.test.ts` → 13/13 文件、**480/480 项全部通过**；
+- `. ./.tools/env.ps1; cargo fmt --manifest-path src-tauri/Cargo.toml --check; cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings; cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --quiet` → 退出码 0（**417 passed, 0 failed, 3 ignored**）；
+- `git diff --check` → 退出码 0。
+
+未执行 Tauri 桌面构建与实机长字幕／高分辨率封面导出目视验收。
+
 ## 后端性能防呆与全站动效优化（2027-01-02）
 
 完成 P0（后端性能、锁竞争收敛与前端防呆）和 P1（全站浮层/折叠动效与 GPU 合成优化），无新增依赖、无数据库迁移、无 Tauri 权限或业务接口变更，版本影响按 `perf` / `fix` / `style`（patch）评估，不手动升版本。

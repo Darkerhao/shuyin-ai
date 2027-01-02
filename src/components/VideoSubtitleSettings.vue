@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, ref, watchEffect } from 'vue'
 import { drawReadingLayout, readingTrack, layoutCaption, wrapStaticSubtitle } from '../../src-tauri/video/reading-layout.mjs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Slider } from '@/components/ui/slider'
 import { warmWhite, type StaticVideoConfig } from '../types/video'
 
 const props = withDefaults(defineProps<{
@@ -16,17 +17,31 @@ const previewText = computed(() => props.text ?? '在这里预览字幕的大小
 const subtitle = computed(() => ({ textColor: '#ffffff', effectColor: '#000000', style: 'outline' as const, bold: false, ...props.modelValue }))
 const canvas = ref<globalThis.HTMLCanvasElement>()
 const caption = ref<{ lines: string[]; center: number }>()
-watchEffect(() => {
+let paintFrame = 0
+function drawCanvas(coverText: NonNullable<StaticVideoConfig['coverText']>, style: ReturnType<() => typeof subtitle.value>, text: string) {
   const ctx = canvas.value?.getContext('2d')
-  caption.value = undefined
-  if (!ctx || !props.coverText) return
+  if (!ctx) return
   ctx.clearRect(0, 0, 1920, 1080)
-  const style = subtitle.value
-  if (!Number.isInteger(style.fontSize) || style.fontSize < 48 || style.fontSize > 120) return
-  drawReadingLayout(ctx, props.coverText, style, readingTrack)
+  drawReadingLayout(ctx, coverText, style, readingTrack)
   ctx.font = (style.bold ? '700 ' : '400 ') + style.fontSize + 'px "LXGW WenKai", "Microsoft YaHei", sans-serif'
-  caption.value = layoutCaption(previewText.value, text => ctx.measureText(text).width, style, true, wrapStaticSubtitle)
+  caption.value = layoutCaption(text, value => ctx.measureText(value).width, style, true, wrapStaticSubtitle)
+}
+watchEffect(() => {
+  const coverText = props.coverText
+  const style = subtitle.value
+  const text = previewText.value
+  if (paintFrame) { globalThis.cancelAnimationFrame(paintFrame); paintFrame = 0 }
+  if (!canvas.value || !coverText || !Number.isInteger(style.fontSize) || style.fontSize < 48 || style.fontSize > 120) {
+    caption.value = undefined
+    return
+  }
+  if (typeof globalThis.requestAnimationFrame === 'function') {
+    paintFrame = globalThis.requestAnimationFrame(() => { paintFrame = 0; drawCanvas(coverText, style, text) })
+  } else {
+    drawCanvas(coverText, style, text)
+  }
 }, { flush: 'post' })
+onBeforeUnmount(() => { if (paintFrame) globalThis.cancelAnimationFrame(paintFrame) })
 const subtitleStyles = { outline: '描边', shadow: '投影', box: '底板', plain: '纯文字' } as const
 const colors = [{ name: '暖白', value: warmWhite }, { name: '白色', value: '#ffffff' }, { name: '暖黄', value: '#ffd166' }, { name: '天蓝', value: '#7dd3fc' }, { name: '薄荷绿', value: '#86efac' }, { name: '柔粉', value: '#f9a8d4' }, { name: '黑色', value: '#000000' }]
 const captionStyle = computed(() => ({
@@ -84,17 +99,17 @@ function updateSubtitle(value: Partial<StaticVideoConfig['subtitle']>) {
       <div class="static-size">
         <label :for="`${prefix}-font-size`">字幕字号（48—120 px）</label>
         <div class="static-size-inputs">
-          <input
+          <Slider
             :id="`${prefix}-font-slider`"
-            type="range"
-            min="48"
-            max="120"
-            step="1"
-            :aria-label="'字幕字号滑块'"
-            :value="modelValue.fontSize"
+            class="flex-1 min-w-[100px]"
+            :model-value="[Math.max(48, Math.min(120, Number.isFinite(modelValue.fontSize) ? modelValue.fontSize : 72))]"
+            :min="48"
+            :max="120"
+            :step="1"
             :disabled="disabled"
-            @input="updateSubtitle({ fontSize: Number(($event.target as HTMLInputElement).value) })"
-          >
+            aria-label="字幕字号滑块"
+            @update:model-value="$event?.[0] !== undefined && updateSubtitle({ fontSize: $event[0] })"
+          />
           <Input
             :id="`${prefix}-font-size`"
             type="number"

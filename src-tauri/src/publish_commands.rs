@@ -36,29 +36,46 @@ pub fn save_kuaishou_publish_preset(
 }
 
 #[tauri::command]
-pub fn list_publish_queue(
-    database: State<'_, Database>,
+pub async fn list_publish_queue(
+    app: tauri::AppHandle,
     task_ids: Option<Vec<String>>,
 ) -> Result<Vec<PublishQueueItem>, String> {
-    database.list_publish_queue(task_ids.as_deref())
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>()
+            .list_publish_queue(task_ids.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn list_publish_history(
-    database: State<'_, Database>,
+pub async fn list_publish_history(
+    app: tauri::AppHandle,
     query: String,
     page: u32,
 ) -> Result<PublishHistory, String> {
-    database.list_publish_history(&query, page)
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>().list_publish_history(&query, page)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn list_publish_tasks(
-    database: State<'_, Database>,
+pub async fn list_publish_tasks(
+    app: tauri::AppHandle,
     project_id: String,
     chapter_id: Option<String>,
 ) -> Result<Vec<PublishTask>, String> {
-    database.list_publish_tasks(&project_id, chapter_id.as_deref())
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>()
+            .list_publish_tasks(&project_id, chapter_id.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub fn save_publish_task(
@@ -73,16 +90,20 @@ pub fn save_publish_task(
     database.save_publish_task(id.as_deref(), input)
 }
 #[tauri::command]
-pub fn prepare_publish_task(
+pub async fn prepare_publish_task(
     app: tauri::AppHandle,
-    database: State<'_, Database>,
-    publisher: State<'_, crate::douyin::DouyinPublisher>,
-    kuaishou: State<'_, crate::kuaishou::Publisher>,
     id: String,
 ) -> Result<PublishTask, String> {
-    publisher.ensure_idle()?;
-    kuaishou.ensure_idle()?;
-    let task = database.prepare_publish_task(&id)?;
+    use tauri::Manager;
+    app.state::<crate::douyin::DouyinPublisher>()
+        .ensure_idle()?;
+    app.state::<crate::kuaishou::Publisher>().ensure_idle()?;
+    let handle = app.clone();
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        handle.state::<Database>().prepare_publish_task(&id)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     if let Some(directory) = &task.task_directory {
         crate::completion::notify(
             &app,

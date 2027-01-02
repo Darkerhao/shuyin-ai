@@ -79,10 +79,16 @@ export function playVoiceReminder(kind: ReminderKind) {
   })
 }
 
+const MAX_RECEIVED_COMPLETIONS = 500
+
 export function receiveWorkflowCompletion(completion: WorkflowCompletion) {
   if (!completion || !completion.id || !Object.hasOwn(phrases, completion.kind)) return
   const key = `${completion.kind}:${completion.id}`
   if (received.has(key)) return
+  if (received.size >= MAX_RECEIVED_COMPLETIONS) {
+    const oldest = received.values().next().value
+    if (oldest !== undefined) received.delete(oldest)
+  }
   received.add(key)
   playVoiceReminder(completion.kind)
 }

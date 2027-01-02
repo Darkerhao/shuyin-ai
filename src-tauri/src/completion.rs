@@ -29,8 +29,18 @@ struct Completed<'a> {
     kind: Completion,
 }
 
+pub fn workflow_changed(app: &AppHandle) {
+    let _ = app.emit_to("main", "workflow-changed", ());
+}
+
+pub fn automation_changed(app: &AppHandle) {
+    let _ = app.emit_to("main", "automation-changed", ());
+    workflow_changed(app);
+}
+
 pub fn notify(app: &AppHandle, id: &str, kind: Completion) {
     let _ = app.emit_to("main", "workflow-completed", Completed { id, kind });
+    workflow_changed(app);
 }
 
 pub fn cover(app: &AppHandle, version: &crate::database::covers::CoverVersion) {

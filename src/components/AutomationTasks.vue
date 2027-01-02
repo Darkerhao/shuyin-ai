@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { RouterLink } from 'vue-router'
 import { isDesktop } from '../services/projects'
 import { automationRuns, automationError, isActiveAutomationRun, isAwaitingPublishRun, occupiesProductionSlot, refreshAutomation, renderAutomationCover, controlAutomation, stages, type AutomationRun } from '../services/automation'
@@ -78,13 +80,31 @@ function audioDuration(run: AutomationRun) {
 useWindowCloseGuard(() => working.value, () => !working.value || requestConfirmation('自动制作仍在进行。退出会中断本地执行，重开后可核对并继续。确定退出？'))
 let disposed = false
 let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+let unlistenEvent: (() => void) | undefined
+function schedulePoll(delay?: number) {
+  globalThis.clearTimeout(timer)
+  timer = undefined
+  if (disposed || !isDesktop()) return
+  // Keep polling while automation is active (including minimized unattended runs so cover export runs).
+  // Pause completely when idle and hidden; back off to 15s safety-net when idle and visible (backend emits automation-changed).
+  if (globalThis.document.hidden && !active.value.length) return
+  const wait = delay ?? (active.value.length ? 1500 : 15_000)
+  timer = globalThis.setTimeout(() => { void poll() }, wait)
+}
 async function poll() {
   if (disposed) return
+  if (globalThis.document.hidden && !active.value.length) { timer = undefined; return }
   await refreshAutomation()
   if (disposed) return
   for (const run of active.value) void renderAutomationCover(run)
-  timer = globalThis.setTimeout(() => { void poll() }, 1500)
+  schedulePoll()
 }
+function handleVisibility() {
+  if (!globalThis.document.hidden && !disposed) schedulePoll(0)
+}
+watch(() => active.value.length, (count, previous) => {
+  if (count > 0 && previous === 0) schedulePoll(0)
+})
 async function act(run: AutomationRun, action: 'pause' | 'resume' | 'cancel' | 'retry') {
   if (action === 'retry' && !await requestConfirmation('重新尝试当前失败阶段：临时请求失败按各模型设置自动重试，仍失败则自动切换其他已启用的同类模型，可能产生额外费用。已有成功结果保留，确认重试？')) return
   if (action === 'cancel' && !await requestConfirmation(run.status === 'queued' ? '确定取消这项排队任务？其他任务顺序不变。' : '停止流程后保留全部成果，并继续队列中的下一项。已开始的音频、生成或上传可能仍会完成，停止不等于撤稿。确定停止？')) return
@@ -99,8 +119,23 @@ async function showPublishing() {
 function updateExpanded(event: globalThis.Event) {
   expanded.value = (event.currentTarget as globalThis.HTMLDetailsElement).open
 }
-onMounted(() => { if (isDesktop()) void poll() })
-onBeforeUnmount(() => { disposed = true; globalThis.clearTimeout(timer) })
+onMounted(() => {
+  if (!isDesktop()) return
+  globalThis.document.addEventListener('visibilitychange', handleVisibility)
+  if (isTauri()) {
+    void Promise.resolve(listen('automation-changed', () => { if (!disposed) schedulePoll(0) })).then(stop => {
+      if (disposed) stop?.()
+      else unlistenEvent = stop
+    }).catch(() => {})
+  }
+  void poll()
+})
+onBeforeUnmount(() => {
+  disposed = true
+  globalThis.document.removeEventListener('visibilitychange', handleVisibility)
+  globalThis.clearTimeout(timer)
+  unlistenEvent?.()
+})
 </script>
 
 <template>

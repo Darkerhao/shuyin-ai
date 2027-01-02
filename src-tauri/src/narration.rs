@@ -328,6 +328,7 @@ pub fn start_narration(
         directory: directory.clone(),
         flag: flag.clone(),
     });
+    crate::completion::workflow_changed(&app);
     let task = id.clone();
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -356,6 +357,7 @@ pub fn start_narration(
                     },
                     &error,
                 );
+                crate::completion::workflow_changed(&app);
             }
         }
         if let Ok(mut active) = app.state::<NarrationRuntime>().0.lock() {
@@ -369,6 +371,7 @@ pub fn start_narration(
 
 #[tauri::command]
 pub fn cancel_narration(
+    app: AppHandle,
     window: WebviewWindow,
     database: State<'_, Database>,
     runtime: State<'_, NarrationRuntime>,
@@ -386,6 +389,7 @@ pub fn cancel_narration(
     {
         active.flag.store(true, Ordering::SeqCst);
     }
+    crate::completion::workflow_changed(&app);
     Ok(())
 }
 

@@ -56,8 +56,10 @@ pub fn set_automation_account_reuse(
 }
 
 #[tauri::command]
-pub fn automation_snapshot(database: State<'_, Database>) -> Result<Vec<AutomationRun>, String> {
-    database.active_automation_runs()
+pub async fn automation_snapshot(app: AppHandle) -> Result<Vec<AutomationRun>, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Database>().active_automation_runs())
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -113,13 +115,15 @@ pub async fn start_automation(
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = handle.state::<Database>();
-        let report = crate::video::environment::inspect(&database, settings, true, &video_mode)?;
+        let report =
+            crate::video::environment::inspect_cached(&database, settings, true, &video_mode)?;
         report.require_ready()?;
         database.save_video_settings(&report.settings)
     })
     .await
     .map_err(|e| e.to_string())??;
     let run = database.create_automation(input, account)?;
+    crate::completion::automation_changed(&app);
     Ok(run)
 }
 
@@ -186,6 +190,7 @@ pub async fn control_automation(
             }
         }
         let run = database.control_automation(&id, "resume")?;
+        crate::completion::automation_changed(&app);
         return Ok(run);
     }
     let run = database.control_automation(&id, &action)?;
@@ -254,6 +259,7 @@ pub async fn control_automation(
             }
         }
     }
+    crate::completion::automation_changed(&app);
     Ok(run)
 }
 
@@ -300,18 +306,22 @@ pub fn complete_automation_cover(
         run.chapter_id.as_deref(),
     )?;
     crate::completion::cover(&app, &version);
+    crate::completion::automation_changed(&app);
     Ok(())
 }
 
 #[tauri::command]
 pub fn fail_automation_cover(
+    app: AppHandle,
     database: State<'_, Database>,
     id: String,
     run_id: i64,
     stage: String,
     layout_error: Option<String>,
 ) -> Result<(), String> {
-    database.fail_automation_cover(&id, run_id, &stage, layout_error.as_deref())
+    database.fail_automation_cover(&id, run_id, &stage, layout_error.as_deref())?;
+    crate::completion::automation_changed(&app);
+    Ok(())
 }
 
 /// One application-owned dispatcher; navigation and snapshot polling do not control execution.
@@ -339,6 +349,7 @@ fn launch_next(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     };
     *active = Some(run.id.clone());
+    crate::completion::automation_changed(app);
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         // Keep the runtime slot until both branches have settled.
@@ -349,6 +360,7 @@ fn launch_next(app: &AppHandle) -> Result<(), String> {
         if let Ok(mut active) = handle.state::<AutomationRuntime>().0.lock() {
             *active = None;
         }
+        crate::completion::automation_changed(&handle);
     });
     Ok(())
 }
@@ -364,8 +376,14 @@ async fn drive(app: &AppHandle, id: &str) {
         }
         if let Err(error) = database.verify_automation_input(&run) {
             let _ = database.set_automation_status(&run, "waiting_user", &error);
+            crate::completion::automation_changed(app);
             return;
         }
+        let previous = (
+            run.stage.clone(),
+            run.status.clone(),
+            run.updated_at.clone(),
+        );
         if let Err(error) = advance(app, &run).await {
             let retry = if cover_step(&run.stage).is_some() {
                 Ok(None)
@@ -374,6 +392,7 @@ async fn drive(app: &AppHandle, id: &str) {
             };
             let error = match retry {
                 Ok(Some(seconds)) => {
+                    crate::completion::automation_changed(app);
                     tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
                     continue;
                 }
@@ -381,7 +400,13 @@ async fn drive(app: &AppHandle, id: &str) {
                 Err(retry_error) => format!("{retry_error} 最后错误：{error}"),
             };
             let _ = database.set_automation_status(&run, "waiting_user", &error);
+            crate::completion::automation_changed(app);
             return;
+        }
+        if let Ok(after) = database.automation_run(id) {
+            if (after.stage, after.status, after.updated_at) != previous {
+                crate::completion::automation_changed(app);
+            }
         }
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
@@ -403,6 +428,7 @@ async fn drive_images(app: &AppHandle, id: &str, run_id: i64) {
                 };
                 if status == "pending" {
                     execute_automation_image(app, id, &task, step).await;
+                    crate::completion::automation_changed(app);
                 } else if status == "failed" {
                     let Ok(mut current) = database.automation_run(id) else {
                         return;
@@ -411,13 +437,16 @@ async fn drive_images(app: &AppHandle, id: &str, run_id: i64) {
                     if !matches!(database.retry_automation_model(&current), Ok(Some(_))) {
                         let _ = database.block_automation_images(&current);
                     }
+                    crate::completion::automation_changed(app);
                 } else if status == "cancelled" {
                     let _ = database.block_automation_images(&run);
+                    crate::completion::automation_changed(app);
                 }
             }
             Ok(None) => {}
             Err(error) => {
                 let _ = database.set_automation_status(&run, "waiting_user", &error);
+                crate::completion::automation_changed(app);
                 return;
             }
         }

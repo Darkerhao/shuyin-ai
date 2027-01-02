@@ -19,7 +19,11 @@ export function audioPeaks(buffer: Pick<AudioBuffer, 'numberOfChannels' | 'lengt
 
 export function loadWaveform(source: string) {
   const existing = cached.get(source)
-  if (existing) return existing
+  if (existing) {
+    cached.delete(source)
+    cached.set(source, existing)
+    return existing
+  }
   // Decode one local file at a time, at 8 kHz, then retain only its small amplitude envelope.
   const result = decoding.then(async () => {
     const response = await fetch(source)
@@ -29,7 +33,7 @@ export function loadWaveform(source: string) {
   })
   decoding = result.then(() => {}, () => {})
   cached.set(source, result)
-  if (cached.size > 4) cached.delete(cached.keys().next().value!)
+  if (cached.size > 32) cached.delete(cached.keys().next().value!)
   void result.catch(() => { if (cached.get(source) === result) cached.delete(source) })
   return result
 }

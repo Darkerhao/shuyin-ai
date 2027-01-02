@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { restoreListScroll } from '../../app/router/listReturn'
 import OperationFeedback from '../../components/OperationFeedback.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useQueryState } from '../../composables/useQueryState'
 import { isDesktop, listProjects } from '../../services/projects'
@@ -20,6 +20,23 @@ const projects = ref<Project[]>([])
 const route = useRoute()
 const router = useRouter()
 const search = useQueryState('q', '')
+const searchInput = ref(search.value)
+const searchComposing = ref(false)
+watch(search, value => { if (!searchComposing.value && searchInput.value !== value) searchInput.value = value })
+function updateSearch(value: string | number) {
+  const next = String(value)
+  searchInput.value = next
+  if (!searchComposing.value) search.value = next
+}
+function endSearchComposition() {
+  searchComposing.value = false
+  if (search.value !== searchInput.value) search.value = searchInput.value
+}
+function clearSearch() {
+  searchComposing.value = false
+  searchInput.value = ''
+  search.value = ''
+}
 const filter = useQueryState('status', 'all', ['all', 'active', 'published'])
 const sort = useQueryState('sort', 'updated', ['updated', 'title'])
 const view = useQueryState('view', 'grid', ['grid', 'list'])
@@ -164,24 +181,27 @@ onMounted(() => { if (desktop) void load() })
         />
         <Input
           id="search"
-          v-model="search"
+          :model-value="searchInput"
           name="q"
           type="search"
           autocomplete="off"
           class="pl-9 pr-9"
           placeholder="书名、作者或 ISBN"
           :disabled="!desktop"
-          @keydown.esc="search = ''"
+          @update:model-value="updateSearch"
+          @compositionstart="searchComposing = true"
+          @compositionend="endSearchComposition"
+          @keydown.esc="clearSearch"
         />
         <Button
-          v-if="search"
+          v-if="searchInput"
           type="button"
           variant="ghost"
           size="icon-sm"
           class="absolute right-0.5 top-0.5 text-muted-foreground"
           aria-label="清空搜索"
           :disabled="!desktop"
-          @click="search = ''"
+          @click="clearSearch"
         >
           <AppIcon name="close" />
         </Button>

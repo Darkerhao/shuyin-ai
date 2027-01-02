@@ -1,5 +1,21 @@
 # 书引 AI 技术设计文档
 
+## 自动队列探针缓存、异步 IPC 事件推送与多章节批量管理（2027-01-02，P3）
+
+- **环境探针短期缓存**：`video/environment.rs` 增加 10 分钟 TTL 内存缓存（按 `(VideoSettings, needs_transcription, mode)` 索引），仅缓存全部通过的报告并在命中前复查关键可执行文件/目录仍存在；`automation.rs::start_automation` 改用 `inspect_cached`，`video_commands.rs` 在 `check_video_environment` 与 `save_video_settings` 时主动失效缓存。
+- **重 I/O 命令异步化与 Rust 事件推送**：`publish_commands.rs`（`list_publish_queue`/`list_publish_history`/`list_publish_tasks`/`prepare_publish_task`）、`video_commands.rs`（`read_video_image`/`list_video_jobs`）、`commands.rs`（`workflow_snapshot`/`list_assets`/`list_music_assets`/`delete_chapter`）与 `automation.rs`（`automation_snapshot`）统一迁入 `async fn` + `spawn_blocking`；`completion.rs` 新增 `workflow-changed` 与 `automation-changed` 轻量事件推送，`AutomationTasks.vue` 与 `RunningTasks.vue` 订阅事件即时同步并将空闲兜底轮询放宽至 15s / 30s。
+- **多章节管理与缓存调优**：`database/chapters.rs::delete_chapter` 在单事务内核查 8 张关联表保护已创作成果并清理未用章节及对应 `editor_drafts`，在 `permissions/projects.toml` 增补 `delete_chapter` 窄命令权限；前端新增 `lib/chapterSplit.ts` 拆章工具，并在 `ProjectPage.vue`、`ProjectChapters.vue`、`ProjectNavigation.vue` 完成章节列表、安全删除、批量拆章导入与「保存并进入内容创作」流转；`audioWaveform.ts` 波形缓存升级为 32 条真 LRU，`voiceReminders.ts` 将去重集合上限收敛至 500 条（保留既有 `.wav` PCM 离线包契约）。详见[2027-01-02 深度优化清单](PERFORMANCE-UI-UX-REVIEW-20270102.md)。
+
+本次改动无新依赖、无数据库结构迁移（保持 schema v35），仅在既有 `allow-projects` 权限组新增受控窄命令 `delete_chapter`。
+
+## 高频创作性能、轮询减噪与字幕校对提效（2027-01-02，P2）
+
+- **封面渲染与异步导出**：`coverRenderer.ts::fitText` 采用 O(1) 快速路径 + 二分查找，`renderCover` 同尺寸重绘复用画布缓冲区，`decodeBackground` 优先使用 `URL.createObjectURL` 并由 `lib/objectUrl.ts` 统一回收；`CoversPage.vue` 单尺寸编辑仅更新激活缩略图（主画布缩绘至 1/3 分辨率），背景拖拽经 `requestAnimationFrame` 合帧；`cover_commands.rs` 的 `save_cover_version`/`read_cover_background`/`read_cover_export` 迁入 `async` + `spawn_blocking`，封面导出改走 Base64 载荷，`read_cover_export` 新增 `verify_only` 参数供 `PublishingPage.vue` 执行 36 字节轻量核验。
+- **轮询减噪与状态复用**：`automation.ts` 新增 `reconcileRuns` 复用未变化对象引用；`AutomationTasks.vue` 与 `RunningTasks.vue` 在空闲/隐藏时退避或暂停轮询（保留自动任务运行期最小化封面导出）；`WritingPage.vue` 仅在存在活跃音频任务时轮询并改为并发初始化。
+- **字幕校对与大文本轻量化**：`subtitles.ts` 为 `subtitleOriginalDiff` 补齐 512 项缓存并新增 `replaceAllSubtitleMatches`；`lib/text.ts::countChars` 替代大文本数组展开计数，章节/书籍/文案页改用字段级浅比较 `dirty`；新增 `useSaveShortcut` 覆盖全部编辑页；搜索框增加中文 IME 组字保护；`VideoSubtitleSettings.vue` 统一使用 `Slider` 与 rAF 画布重绘。详见[2027-01-02 深度优化清单](PERFORMANCE-UI-UX-REVIEW-20270102.md)。
+
+本次改动无新依赖、无数据库迁移、无新增 Tauri 权限。
+
 ## 后端性能防呆与全站动效优化（2027-01-02）
 
 - **SQLite WAL 与锁竞争收敛**：`database.rs::initialize` 启用 `journal_mode=WAL`、`synchronous=NORMAL`、`temp_store=MEMORY`、`cache_size=-16000`（`backup.rs` 原有 `VACUUM INTO` 已兼容 WAL）；`assets.rs::list_assets_for` 将 `std::fs::metadata` 移出 `with_connection` 锁外执行；`commands.rs` 的 `create_backup`/`restore_backup` 及全量备份三命令统一迁入 `tokio::task::spawn_blocking`，避免大文件拷贝阻塞 Tokio 工作线程或主线程。

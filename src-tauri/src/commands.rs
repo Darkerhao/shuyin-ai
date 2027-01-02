@@ -59,10 +59,13 @@ pub async fn export_video_asset(
 }
 
 #[tauri::command]
-pub fn workflow_snapshot(
-    database: tauri::State<'_, crate::database::Database>,
+pub async fn workflow_snapshot(
+    app: tauri::AppHandle,
 ) -> Result<crate::database::workflow::WorkflowSnapshot, String> {
-    database.workflow_snapshot()
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || app.state::<Database>().workflow_snapshot())
+        .await
+        .map_err(|e| e.to_string())?
 }
 use crate::database::{Asset, Database, Project, ProjectInput, WorkspaceSettings};
 use tauri::State;
@@ -90,6 +93,19 @@ pub fn save_chapter(
     input: crate::database::chapters::ChapterInput,
 ) -> Result<crate::database::chapters::Chapter, String> {
     database.save_chapter(&project_id, id.as_deref(), input)
+}
+#[tauri::command]
+pub async fn delete_chapter(
+    app: tauri::AppHandle,
+    project_id: String,
+    id: String,
+) -> Result<(), String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>().delete_chapter(&project_id, &id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -260,19 +276,30 @@ pub fn delete_project(database: State<'_, Database>, id: String) -> Result<(), S
     database.delete_project(&id)
 }
 #[tauri::command]
-pub fn list_assets(
-    database: State<'_, Database>,
+pub async fn list_assets(
+    app: tauri::AppHandle,
     project_id: String,
     chapter_id: Option<String>,
 ) -> Result<Vec<Asset>, String> {
-    database.list_assets(&project_id, chapter_id.as_deref())
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>()
+            .list_assets(&project_id, chapter_id.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn list_music_assets(
-    database: State<'_, Database>,
+pub async fn list_music_assets(
+    app: tauri::AppHandle,
     project_id: String,
 ) -> Result<Vec<Asset>, String> {
-    database.list_music_assets(&project_id)
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>().list_music_assets(&project_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub fn link_asset(

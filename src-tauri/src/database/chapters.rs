@@ -208,4 +208,55 @@ impl Database {
             Ok(saved)
         })
     }
+
+    pub fn delete_chapter(&self, project: &str, id: &str) -> Result<(), String> {
+        self.with_connection(|connection| {
+            let transaction = connection
+                .transaction()
+                .map_err(|error| error.to_string())?;
+            get(&transaction, project)?;
+            get_chapter(&transaction, project, id)?;
+            for table in [
+                "writing_versions",
+                "ai_tasks",
+                "audio_jobs",
+                "video_jobs",
+                "automation_runs",
+                "cover_versions",
+                "publish_tasks",
+                "assets",
+            ] {
+                let used: i64 = transaction
+                    .query_row(
+                        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE chapter_id=?1)"),
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .map_err(|error| error.to_string())?;
+                if used != 0 {
+                    return Err("该章节已有创作记录、素材或任务，无法删除；已有成果保留。".into());
+                }
+            }
+            transaction
+                .execute(
+                    "DELETE FROM editor_drafts WHERE owner_id=?1 AND kind='project'",
+                    [format!("{project}:chapter:{id}")],
+                )
+                .map_err(|error| error.to_string())?;
+            transaction
+                .execute(
+                    "DELETE FROM book_chapters WHERE id=?1 AND project_id=?2",
+                    params![id, project],
+                )
+                .map_err(|error| error.to_string())?;
+            transaction
+                .execute(
+                    &format!("UPDATE book_projects SET updated_at={NOW} WHERE id=?1"),
+                    [project],
+                )
+                .map_err(|error| error.to_string())?;
+            transaction.commit().map_err(|error| error.to_string())?;
+            Ok(())
+        })
+    }
 }

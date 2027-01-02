@@ -11,6 +11,7 @@ import { readDraft } from '../../services/drafts'
 import { requestConfirmation } from '../../composables/useConfirmation'
 import { useWorkflow } from '../../composables/useWorkflow'
 import { useEditorDraft } from '../../composables/useEditorDraft'
+import { countChars } from '../../lib/text'
 import { chapterOwner, chapterQuery } from '../../types/chapter'
 import { errorMessage, isDesktop } from '../../services/verification'
 
@@ -19,7 +20,7 @@ const emit = defineEmits<{ completed: [] }>()
 const desktop = isDesktop()
 interface NarrationDraft { title: string; text: string; followScript?: boolean }
 const form = ref<NarrationDraft>({ title: '单人科普讲解', text: '', followScript: true })
-const length = computed(() => Array.from(form.value.text).length)
+const length = computed(() => countChars(form.value.text))
 const { snapshot } = useWorkflow()
 const ready = ref(false)
 const dirty = ref(false)

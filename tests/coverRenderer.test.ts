@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { backgroundRect, renderCover, wrapText } from '../src/services/coverRenderer'
+import { bytesToBase64 } from '../src/lib/objectUrl'
 import { applyCoverTemplate, blueGoldLayout, coverSizes, coverTemplates, coverWorkspace, normalizeCover, newCover, type CoverVersion } from '../src/types/cover'
 
 function canvas() {
@@ -126,5 +127,30 @@ describe('cover text layout', () => {
     expect(() => renderCover(target.canvas, { ...config, title: '' }, null)).toThrow('主标题')
     expect(() => renderCover(target.canvas, { ...config, backgroundAssetId: 'a1' }, null)).toThrow('背景图')
     expect(() => renderCover(target.canvas, { ...config, title: '字\n'.repeat(99) }, null)).toThrow('安全区域')
+  })
+  it('avoids reallocating canvas backing store on same-size redraw and encodes base64 chunks accurately', () => {
+    const clearRect = vi.fn()
+    const ctx = { clearRect, beginPath: vi.fn(), roundRect: vi.fn(), fill: vi.fn(), font: '', fillStyle: '', textAlign: '', textBaseline: '', fillRect: vi.fn(), drawImage: vi.fn(), fillText: vi.fn(), measureText(text: string) {
+      const size = Number(this.font.match(/(\d+)px/)?.[1] ?? 20)
+      return { width: Array.from(text).length * size, actualBoundingBoxLeft: 0, actualBoundingBoxRight: Array.from(text).length * size }
+    } }
+    let widthWrites = 0
+    let w = 0
+    let h = 0
+    const mockCanvas = {
+      get width() { return w },
+      set width(value: number) { widthWrites++; w = value },
+      get height() { return h },
+      set height(value: number) { h = value },
+      getContext: () => ctx,
+    } as unknown as HTMLCanvasElement
+    const config = newCover('测试书名')
+    renderCover(mockCanvas, config, null)
+    expect(widthWrites).toBe(1)
+    expect(clearRect).not.toHaveBeenCalled()
+    renderCover(mockCanvas, { ...config, title: '改一个字' }, null)
+    expect(widthWrites).toBe(1)
+    expect(clearRect).toHaveBeenCalledOnce()
+    expect(bytesToBase64([137, 80, 78, 71])).toBe('iVBORw==')
   })
 })

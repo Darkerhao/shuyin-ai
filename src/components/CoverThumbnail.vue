@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
+import { releaseObjectUrl } from '../lib/objectUrl'
 import { readCoverExport } from '../services/covers'
 import { decodeBackground } from '../services/coverRenderer'
 import type { CoverVersion } from '../types/cover'
@@ -14,13 +15,15 @@ let request = 0
 watch(() => props.cover, async cover => {
   const current = ++request
   preview.value = false
+  releaseObjectUrl(url.value)
   url.value = ''; error.value = ''
   try {
     const image = await decodeBackground(await readCoverExport(cover.projectId, cover.id))
     if (current === request) url.value = image.src
+    else releaseObjectUrl(image.src)
   } catch { if (current === request) error.value = '封面文件不可用，请重新导出或选择。' }
 }, { immediate: true })
-onBeforeUnmount(() => { request++ })
+onBeforeUnmount(() => { request++; releaseObjectUrl(url.value) })
 </script>
 <template>
   <figure class="mt-3 space-y-2 rounded-lg border bg-muted/30 p-3">

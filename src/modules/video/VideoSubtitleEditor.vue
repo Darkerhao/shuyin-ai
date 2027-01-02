@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import type { VideoCue } from '../../types/video'
-import { cueKey, replaceSubtitleText, SUBTITLE_MAX_CHARS, subtitleCharCount, subtitleClock, subtitleOriginalDiff, subtitleRows, type VideoEditorPosition } from './subtitles'
+import { cueKey, replaceAllSubtitleMatches, replaceSubtitleText, SUBTITLE_MAX_CHARS, subtitleCharCount, subtitleClock, subtitleOriginalDiff, subtitleRows, type VideoEditorPosition } from './subtitles'
 import { revealInScroller } from '../../lib/scroll'
 import AudioPlayer from '../../components/AudioPlayer.vue'
 import AppIcon from '../../components/AppIcon.vue'
@@ -27,11 +27,73 @@ let stopTimer: ReturnType<typeof globalThis.setTimeout> | undefined
 let playRevision = 0
 const rows = computed(() => subtitleRows(text.value))
 const originalsByTime = computed(() => new Map(props.originals.map(cue => [cueKey(cue), cue])))
-const compared = computed(() => rows.value.map(row => ({ ...row, original: originalsByTime.value.get(cueKey(row)), charCount: subtitleCharCount(row.text) })))
+const compared = computed(() => rows.value.map(row => {
+  const original = originalsByTime.value.get(cueKey(row))
+  return {
+    ...row,
+    original,
+    charCount: subtitleCharCount(row.text),
+    diff: original && original.text !== row.text ? subtitleOriginalDiff(original.text, row.text) : null,
+  }
+}))
 const changed = computed(() => compared.value.filter(row => row.original && row.original.text !== row.text))
 const overLimit = computed(() => compared.value.filter(row => row.charCount > SUBTITLE_MAX_CHARS))
 const searchQuery = ref('')
 const onlyOverLimit = ref(false)
+const replaceOpen = ref(false)
+const findText = ref('')
+const replaceText = ref('')
+const replaceNotice = ref('')
+const replaceMatches = computed(() => {
+  const needle = findText.value
+  if (!needle) return { cues: 0, count: 0 }
+  let cues = 0
+  let count = 0
+  for (const row of rows.value) {
+    if (!row.text.includes(needle)) continue
+    cues++
+    count += row.text.split(needle).length - 1
+  }
+  return { cues, count }
+})
+function toggleReplace() {
+  replaceOpen.value = !replaceOpen.value
+  replaceNotice.value = ''
+  if (replaceOpen.value && !findText.value && searchQuery.value.trim()) findText.value = searchQuery.value.trim()
+}
+function applyReplaceAll() {
+  if (props.disabled || !findText.value || !replaceMatches.value.count) return
+  const result = replaceAllSubtitleMatches(text.value, rows.value, findText.value, replaceText.value)
+  if (!result.replacedCount) return
+  text.value = result.srt
+  replaceNotice.value = `已替换 ${result.replacedCues} 句共 ${result.replacedCount} 处，保存校对后生效。`
+}
+async function handleRowKeydown(row: (typeof compared.value)[number], event: globalThis.KeyboardEvent) {
+  if (props.disabled || !event.altKey || event.ctrlKey || event.metaKey || event.isComposing || event.keyCode === 229) return
+  if (event.code === 'Space' || event.key === ' ') {
+    if (!audio.value) return
+    event.preventDefault()
+    if (playing.value === row.index) stop()
+    else void play(row.index)
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const pos = filtered.value.findIndex(item => item.index === row.index)
+    const next = filtered.value[pos + (event.key === 'ArrowDown' ? 1 : -1)]
+    if (!next) return
+    event.preventDefault()
+    select(next.index)
+    await nextTick()
+    const target = editorRoot.value?.querySelector<globalThis.HTMLTextAreaElement>(`#subtitle-text-${next.index}`)
+    target?.focus()
+    revealInScroller(editorRoot.value?.querySelector<globalThis.HTMLElement>(`#subtitle-row-${next.index}`))
+    return
+  }
+  if (event.key.toLowerCase() === 'r' && row.original && row.text !== row.original.text) {
+    event.preventDefault()
+    edit(row.index, row.original.text)
+  }
+}
 const filtered = computed(() => {
   let list = position.value.onlyChanges ? changed.value : compared.value
   if (onlyOverLimit.value) list = list.filter(row => row.charCount > SUBTITLE_MAX_CHARS)
@@ -202,6 +264,17 @@ onBeforeUnmount(stop)
           @keydown.esc="searchQuery = ''"
         />
       </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="px-3 py-1.5"
+        :aria-expanded="replaceOpen"
+        :disabled="disabled || !rows.length"
+        @click="toggleReplace"
+      >
+        批量替换
+      </Button>
       <span class="muted ml-auto max-[980px]:ml-0 max-[980px]:basis-full">共 {{ rows.length }} 句 · <strong class="font-bold text-info">{{ changed.length }} 句与原文不同</strong><template v-if="overLimit.length"> · <b class="font-bold text-destructive">{{ overLimit.length }} 句超 {{ SUBTITLE_MAX_CHARS }} 字</b></template></span>
       <Button
         v-if="playing !== null || isPlaying"
@@ -210,6 +283,45 @@ onBeforeUnmount(stop)
       >
         停止试听
       </Button>
+    </div>
+    <div
+      v-if="replaceOpen"
+      class="grid gap-3 rounded-lg border border-border bg-input-surface/60 p-3.5"
+      role="region"
+      aria-label="字幕批量查找替换"
+    >
+      <div class="flex flex-wrap items-center gap-2.5">
+        <Input
+          v-model="findText"
+          class="h-8 min-w-[160px] flex-1 text-xs"
+          :disabled="disabled"
+          placeholder="查找字幕中的错字或人名"
+          aria-label="查找字幕文本"
+          @input="replaceNotice = ''"
+        />
+        <Input
+          v-model="replaceText"
+          class="h-8 min-w-[160px] flex-1 text-xs"
+          :disabled="disabled"
+          placeholder="替换为（留空表示删除）"
+          aria-label="替换为文本"
+          @input="replaceNotice = ''"
+        />
+        <Button
+          type="button"
+          size="sm"
+          :disabled="disabled || !findText || !replaceMatches.count"
+          @click="applyReplaceAll"
+        >
+          全部替换{{ replaceMatches.count ? `（${replaceMatches.count} 处）` : '' }}
+        </Button>
+      </div>
+      <p
+        class="muted m-0 text-xs"
+        role="status"
+      >
+        {{ replaceNotice || (findText ? (replaceMatches.count ? `匹配 ${replaceMatches.cues} 句共 ${replaceMatches.count} 处，仅替换字幕正文并保留全部时间码。` : '当前字幕中没有匹配文本。') : '输入要统一修正的书名、人名或术语，一键替换全部匹配字幕。') }}
+      </p>
     </div>
     <p
       v-if="originalError"
@@ -236,10 +348,11 @@ onBeforeUnmount(stop)
     />
     <p
       v-if="audioAssetId"
-      class="muted m-0 text-xs tabular-nums"
+      class="muted m-0 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums"
       role="status"
     >
-      原声 {{ subtitleClock(playbackTime) }}{{ isPlaying && playbackCue >= 0 ? ` · 第 ${playbackCue + 1} 句` : '' }}
+      <span>原声 {{ subtitleClock(playbackTime) }}{{ isPlaying && playbackCue >= 0 ? ` · 第 ${playbackCue + 1} 句` : '' }}</span>
+      <span class="shortcut-hint text-muted-foreground/85">校对快捷键：Alt+空格 试听当前句 · Alt+↑/↓ 切换上下句 · Alt+R 恢复原文</span>
     </p>
     <p
       v-if="!audioAssetId"
@@ -298,9 +411,9 @@ onBeforeUnmount(stop)
         <div class="grid grid-cols-1 gap-4 min-[981px]:grid-cols-2">
           <div class="flex min-w-0 flex-col gap-1.5">
             <span class="muted text-xs">原文</span><p class="m-0 min-h-[68px] flex-1 whitespace-pre-wrap break-words rounded-md border border-border bg-input-surface/50 p-2.5 text-muted-foreground">
-              <template v-if="row.original && row.original.text !== row.text">
+              <template v-if="row.diff">
                 <template
-                  v-for="(seg, segIndex) in subtitleOriginalDiff(row.original.text, row.text)"
+                  v-for="(seg, segIndex) in row.diff"
                   :key="segIndex"
                 >
                   <mark
@@ -336,6 +449,7 @@ onBeforeUnmount(stop)
               rows="2"
               spellcheck="false"
               @focus="select(row.index)"
+              @keydown="handleRowKeydown(row, $event)"
               @update:model-value="edit(row.index, String($event))"
             />
             <p

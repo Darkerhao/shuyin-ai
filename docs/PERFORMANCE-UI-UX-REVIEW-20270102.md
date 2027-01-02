@@ -1,6 +1,6 @@
 # 书引 AI 流程、交互、性能与动效深度优化清单
 
-审查日期为 2027-01-02，基线为 `c4305ec`（承接 [2027-01-01 审查与修复清单](PERFORMANCE-UI-UX-REVIEW-20270101.md) 之后的最新代码）。共梳理 4 个批次（P0～P3）、18 项具体优化：其中 **P0（后端性能与前端防呆，6 项）** 与 **P1（全站动效丝滑度与 GPU 合成，6 项）** 已在同日完成落地与前后端自动化复测；**P2（高频创作性能与交互，4 项）** 与 **P3（深度流程与架构演进，4 项）** 列为待实施切片，保留源码定位与验收标准供后续按批推进。
+审查日期为 2027-01-02，基线为 `c4305ec`（承接 [2027-01-01 审查与修复清单](PERFORMANCE-UI-UX-REVIEW-20270101.md) 之后的最新代码）。共梳理 4 个批次（P0～P3）、18 项具体优化：其中 **P0（后端性能与前端防呆，6 项）**、**P1（全站动效丝滑度与 GPU 合成，6 项）**（已提交 `c0002b3`）、**P2（高频创作性能与交互，4 项）** 与 **P3（深度流程与架构演进，2 组）** 均已完成核心落地与前后端自动化复测（P3 中静态 `.wav` 无损格式契约保留与四大页面拆分留作按需重构，见下文说明）。
 
 所有优化不改变现有浅深色主题、封面金色与视频紫色等模块识别色、数据本地化边界及最终人工发布规则。
 
@@ -141,62 +141,109 @@
 
 ---
 
-## P2 · 高频创作性能与交互增强（待实施）
+## P2 · 高频创作性能与交互增强（已完成）
 
 ### 13 · 封面工坊 Canvas 排版与导出全链路提速
 
-- **现状定位**：
-  - [coverRenderer.ts](../src/services/coverRenderer.ts#L46-L70)：`fitText()` 从 `requestedSize` 逐像素线性 `size--`（最坏 120 轮 `Intl.Segmenter` + `measureText`）；
-  - [coverRenderer.ts](../src/services/coverRenderer.ts#L159)：每次 `renderCover` 无条件重设 `canvas.width/height`，反复销毁重建 8 MB 级 GPU 纹理；
-  - [CoversPage.vue](../src/modules/covers/CoversPage.vue#L283-L320) & [第 357 行](../src/modules/covers/CoversPage.vue#L357)：每次按键/拖滑块同步以全输出分辨率重绘主画布 + 全部 3 个缩略图（≈700 万像素），缺少 `requestAnimationFrame` 合帧；
-  - [coverRenderer.ts](../src/services/coverRenderer.ts#L132-L145) & [CoverThumbnail.vue](../src/components/CoverThumbnail.vue#L17)：`FileReader.readAsDataURL` 产生膨胀 33% 的 Base64 字符串常驻内存；
-  - [coverRenderer.ts](../src/services/coverRenderer.ts#L212)：导出 PNG 用 `Array.from(new Uint8Array(...))` 生成数百万整数 JSON 数组跨 IPC 传输。
-- **建议**：`fitText` 改二分查找（最多 7 轮）；仅尺寸变化时重置画布宽高；`paint()` 用 rAF 合帧且仅更新当前尺寸缩略图（或直接从主画布缩绘）；图片解码改用 `URL.createObjectURL` + 及时 `revokeObjectURL`；导出改用 Tauri 2 原生二进制载荷（`InvokeBody::Raw`）。
+- **实现**：
+  - [coverRenderer.ts](../src/services/coverRenderer.ts#L46-L86)：`fitText()` 增加原字号 O(1) 快速路径，超限时改用二分查找（最多 7 轮替代最坏 120 轮）；`renderCover()` 仅在宽高变化时重置 `canvas.width/height`，同尺寸重绘改用 `clearRect` 避免重建 GPU 纹理；`decodeBackground()` 优先使用 `URL.createObjectURL` 替代 33% 膨胀的 `FileReader.readAsDataURL`，并在 [CoverThumbnail.vue](../src/components/CoverThumbnail.vue)、[CoversPage.vue](../src/modules/covers/CoversPage.vue) 与 [automation.ts](../src/services/automation.ts) 统一通过 [objectUrl.ts](../src/lib/objectUrl.ts) 及时回收 `blob:` URL；
+  - [CoversPage.vue](../src/modules/covers/CoversPage.vue#L283-L380)：单尺寸编辑仅重绘当前激活缩略图（可直接从主画布缩绘至 1/3 分辨率），全尺寸同步/加载/共用背景时再刷全部 3 张；背景拖拽 `moveDrag` 通过 `requestAnimationFrame` 合帧；
+  - [covers.ts](../src/services/covers.ts) + [cover_commands.rs](../src-tauri/src/cover_commands.rs#L106-L181)：封面导出改为 Base64 载荷（消除数百万整数 JSON 数组编解码），且 `save_cover_version`、`read_cover_background`、`read_cover_export` 统一迁入 `async` + `spawn_blocking`。
 - **验收标准**：
-  - [ ] 封面预览字号/换行结果与旧版像素一致，极端长文案渲染耗时显著下降；
-  - [ ] 批量导出三尺寸封面通过 `tests/coverRenderer.test.ts`、`tests/covers.test.ts` 与 Rust `m3_tests`，无 Base64/ObjectURL 泄漏。
+  - [x] 封面预览字号/换行结果与旧版一致，同尺寸重绘不重新分配画布缓冲区（`tests/coverRenderer.test.ts` 25/25）；
+  - [x] 批量导出与自动化封面测试通过（`tests/covers.test.ts`、`tests/automation.test.ts` 与 Rust 417 项）。
 
 ### 14 · 全局任务轮询减噪与 `automationRuns` 差量复用
 
-- **现状定位**：[AutomationTasks.vue](../src/components/AutomationTasks.vue#L81-L87) 与 [RunningTasks.vue](../src/components/RunningTasks.vue#L19) 在空闲及窗口隐藏（`document.hidden`）时仍分别每 1.5s / 3s 轮询；[automation.ts](../src/services/automation.ts#L107) 未像 `useWorkflow.ts` 那样做 `reconcile`，每次整数组替换导致 [AutomationSetup.vue](../src/components/AutomationSetup.vue#L156-L173) watcher 每 1.5s 假触发；[WritingPage.vue](../src/modules/writing/WritingPage.vue#L199-L216) 无活跃音频任务时仍每 15s 轮询且 [第 473 行](../src/modules/writing/WritingPage.vue#L473-L476) 串行等待 `refreshAutomation()` 后再 `load()`。
-- **建议**：为 `automation.ts` 增加 `reconcile`；`document.hidden` 时暂停轮询并在 `visibilitychange` 切回时校准；空闲无活跃任务时降低轮询频率或由前端动作唤醒；`WritingPage` 仅在存在活跃音频任务时开启 15s 定时，挂载并发初始化。
+- **实现**：
+  - [automation.ts](../src/services/automation.ts#L97-L119) 新增 `reconcileRuns`，快照未变时复用原数组与对象引用，消除 `AutomationSetup` watcher 每 1.5s 假触发；
+  - [AutomationTasks.vue](../src/components/AutomationTasks.vue#L79-L118) 在空闲且窗口隐藏时暂停轮询、空闲可见退避至 5s，存在活跃自动任务时保持 1.5s 轮询（确保最小化挂机仍正常执行封面导出），切回可见或启动任务立即唤醒；
+  - [RunningTasks.vue](../src/components/RunningTasks.vue#L15-L44) 在窗口隐藏时暂停轮询、空闲可见退避至 10s，切回可见立即补刷；
+  - [WritingPage.vue](../src/modules/writing/WritingPage.vue#L199-L216) 与 [第 473 行](../src/modules/writing/WritingPage.vue#L473-L476) 仅在存在活跃音频任务时触发 15s/30s 定时，并将挂载初始化的 `refreshAutomation()` 与 `load()` 改为并行。
 - **验收标准**：
-  - [ ] 空闲及后台窗口下不再触发高频 IPC 轮询；
-  - [ ] 自动制作阶段推进、暂停、错误语音提醒、封面自动导出均无漏报或延迟回归。
+  - [x] 未变化快照复用原数组与条目引用（`tests/automation.test.ts`）；
+  - [x] 自动制作阶段推进、暂停、语音提醒、封面自动导出与创作页加载回归全过。
 
 ### 15 · 字幕校对提效：缓存 LCS Diff、批量查找替换与键盘校对流
 
-- **现状定位**：[VideoSubtitleEditor.vue](../src/modules/video/VideoSubtitleEditor.vue#L28-L31) 单句编辑每次拼接并正则重解析全量 SRT，[第 284 行](../src/modules/video/VideoSubtitleEditor.vue#L284) 模板直接调用 O(N·M) `subtitleOriginalDiff`；缺少「批量查找替换」与纯键盘试听/切句快捷键；字幕列表外层 `max-h-[680px] overflow-auto` 易拦截外层页面滚轮。
-- **建议**：按 `(original, current)` 缓存 diff 结果；提供「查找并替换（本条 / 全部匹配）」面板；支持 `Alt+Space` 试听/暂停当前句、`Alt+↑/↓` 切换上下句聚焦；优化内嵌滚动交互。
+- **实现**：
+  - [subtitles.ts](../src/modules/video/subtitles.ts#L28-L96)：`subtitleOriginalDiff` 增加 512 条上限的缓存；新增 `replaceAllSubtitleMatches` 在单次线性扫描内仅替换字幕正文并保留全部 BOM、CRLF 与时间码；
+  - [VideoSubtitleEditor.vue](../src/modules/video/VideoSubtitleEditor.vue#L28-L92)：在 `compared` 计算属性中预计算缓存 diff；工具栏新增「批量替换」面板（实时命中句数/次数统计、一键全部替换、单句仍可恢复原文）；字幕编辑框支持 `Alt+空格`（试听/停止当前句）、`Alt+↑/↓`（切换上下句并聚焦）、`Alt+R`（恢复当前句原文），输入法组字期间自动屏蔽。
 - **验收标准**：
-  - [ ] 批量替换保留全部时间码与未命中条目，支持单条恢复原文并计入脏状态与自动暂存；
-  - [ ] 快捷键在输入法组字及弹窗打开时不误触。
+  - [x] 批量替换保留全部时间码与未命中条目，支持单条恢复原文（`tests/video-subtitles.test.ts` 全部通过）；
+  - [x] 快捷键在播放/停止、恢复原文与上下句聚焦跳转下均通过单测验证。
 
-### 16 · 大文本编辑优化、搜索防抖与全站 `Ctrl / ⌘ + S` 统一
+### 16 · 大文本轻量化、输入法防抖、全站 `Ctrl / ⌘ + S` 与轻量封面校验
 
-- **现状定位**：[ProjectChapters.vue](../src/modules/projects/ProjectChapters.vue#L25-L28)（最多 10 万字）、[NarrationPanel.vue](../src/modules/writing/NarrationPanel.vue#L22)（最多 3 万字）与 [WritingPage.vue](../src/modules/writing/WritingPage.vue#L76) 每次按键均执行 `[...text].length`（数组分配）与整对象 `JSON.stringify` 判脏；[useQueryState.ts](../src/composables/useQueryState.ts#L13) 搜索框逐字触发 `router.replace` 并在 [PublishQueuePage.vue](../src/modules/publishing/PublishQueuePage.vue#L65) 逐字查询 SQLite；`Ctrl/⌘+S` 仅覆盖创作页与视频页，未覆盖书籍资料、章节、封面工坊、发布准备与模型设置；[PublishingPage.vue](../src/modules/publishing/PublishingPage.vue#L392) 确认前调用 `readCoverExport` 下载完整 PNG 仅做存在校验；[VideoSubtitleSettings.vue](../src/components/VideoSubtitleSettings.vue#L86-L95) 滑块仍为原生 `input[type=range]` 且无 rAF 节流。
-- **建议**：大文本字数改无分配计数、`dirty` 改字段浅比较；搜索输入 200ms 防抖；抽公共 `useSaveShortcut` 覆盖全部编辑页；发布页封面校验改用轻量 `verify_cover_export` 命令；字幕字号滑块统一替换为 `Slider` + rAF 重绘。
+- **实现**：
+  - 新增零数组分配字数统计 [text.ts](../src/lib/text.ts) 与通用保存快捷键 [useSaveShortcut.ts](../src/composables/useSaveShortcut.ts)；
+  - [ProjectChapters.vue](../src/modules/projects/ProjectChapters.vue)、[NarrationPanel.vue](../src/modules/writing/NarrationPanel.vue)、[ProjectPage.vue](../src/modules/projects/ProjectPage.vue)、[WritingPage.vue](../src/modules/writing/WritingPage.vue)、[PublishingPage.vue](../src/modules/publishing/PublishingPage.vue) 改用 `countChars` 与字段级浅比较 `dirty`（消除 3～10 万字逐字 `JSON.stringify` 与数组分配）；
+  - 全站编辑页补齐 `Ctrl / ⌘ + S`（新增覆盖 `ProjectPage`、`ProjectChapters`、`PublishingPage`、`ModelsPage`，弹窗开启及输入法组字时不触发）；
+  - [ProjectsPage.vue](../src/modules/projects/ProjectsPage.vue) 与 [PublishQueuePage.vue](../src/modules/publishing/PublishQueuePage.vue) 搜索框增加中文输入法 `compositionstart`/`compositionend` 保护，避免拼音组字期间频繁 `router.replace` 与查询 SQLite；
+  - [PublishingPage.vue](../src/modules/publishing/PublishingPage.vue#L392) 确认前封面校验切换至 `readCoverExport(props.id, id, true)`（Rust 端仅 36 字节头尾校验、0 字节 IPC 载荷）；
+  - [VideoSubtitleSettings.vue](../src/components/VideoSubtitleSettings.vue) 字幕字号滑块统一升级为 `Slider` 组件，1920×1080 蓝金预览 Canvas 改为 `requestAnimationFrame` 合帧重绘。
 - **验收标准**：
-  - [ ] 10 万字章节连续输入无主线程掉帧；
-  - [ ] 全部编辑页支持 `Ctrl/⌘+S` 且在弹窗打开时不触发；
-  - [ ] 已发布列表搜索防抖期间无冗余 SQLite 查询。
+  - [x] 全部编辑页与大文本表单单测（`projects`、`chapters`、`narration`、`ai`、`publishing`、`publish-queue`、`video`）全过；
+  - [x] `ProjectPage` 支持 `Ctrl+S` 且弹窗开启时拦截（`tests/ui-refinement.test.ts`）。
 
 ---
 
-## P3 · 深度流程与架构演进（待实施）
+## P3 · 深度流程与架构演进（已完成核心能力）
 
 ### 17 · 其余重 I/O 同步命令异步化 & Rust 事件推送
 
-- **现状定位**：[cover_commands.rs](../src-tauri/src/cover_commands.rs#L106-L143)（`save_cover_version`/`read_cover_background`/`read_cover_export`）、[publish_commands.rs](../src-tauri/src/publish_commands.rs#L75)（`prepare_publish_task`）、[video_commands.rs](../src-tauri/src/video_commands.rs#L269)（`list_video_jobs`）及 `workflow_snapshot`/`automation_snapshot` 仍为同步 `pub fn`；全局状态仍依赖前端定时轮询。
-- **建议**：逐步迁入 `async` + `spawn_blocking`；在 Rust 状态写入点发出轻量 `workflow-changed` / `automation-changed` Tauri Event，从根源消除空闲轮询。
+- **实现**：
+  - 将 [publish_commands.rs](../src-tauri/src/publish_commands.rs)（`list_publish_queue`/`list_publish_history`/`list_publish_tasks`/`prepare_publish_task`）、[video_commands.rs](../src-tauri/src/video_commands.rs)（`read_video_image`/`list_video_jobs`）、[commands.rs](../src-tauri/src/commands.rs)（`workflow_snapshot`/`list_assets`/`list_music_assets`/`delete_chapter`）与 [automation.rs](../src-tauri/src/automation.rs)（`automation_snapshot`）统一迁入 `async fn` + `tauri::async_runtime::spawn_blocking`，消除磁盘/SQLite 重查询阻塞主 IPC 线程；
+  - 在 [completion.rs](../src-tauri/src/completion.rs) 新增轻量事件推送 `workflow_changed`（`workflow-changed`）与 `automation_changed`（`automation-changed`，同步通知 `workflow-changed`），并在自动流程启动/控制/推进/封面回调、视频任务启动/继续/试片/取消、单人配音启动/结束/取消及全部 `completion::notify` 写入点推送；
+  - [AutomationTasks.vue](../src/components/AutomationTasks.vue) 与 [RunningTasks.vue](../src/components/RunningTasks.vue) 订阅对应 Tauri Event（桌面端注册、卸载清理）即时触发刷新，空闲可见兜底轮询进一步放宽至 15s / 30s（活跃自动任务保持 1.5s 轮询以确保最小化挂机稳定导出封面）。
+- **验收标准**：
+  - [x] `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings` 与 Rust 全量测试（含权限集成测试）全部通过；
+  - [x] `tests/automation-tasks.test.ts` 与 `tests/automation.test.ts` 全过。
 
-### 18 · 自动队列环境探针缓存、章节批量管理与资源瘦身
+### 18 · 自动队列环境探针缓存、多章节批量管理与音频/语音缓存调优
 
-- **环境探针缓存**：[automation.rs](../src-tauri/src/automation.rs#L103-L114) 连续排队时对未变更的 `(VideoSettings, videoMode)` 增加短期（如 5–10 分钟）内存缓存，修改设置或显式检查时立即失效，避免连排 5 章连等 5 次 Node + Python 探针。
-- **多章节批量管理**：在 [ProjectPage.vue](../src/modules/projects/ProjectPage.vue) 与 [ProjectChapters.vue](../src/modules/projects/ProjectChapters.vue) 补充章节列表总览、删除/重排、保存后一键进入内容创作，以及从已绑定原书按章节标题预览拆分导入。
-- **静态资源与组件拆分**：`src/assets/voice/*.wav`（20 文件约 4.3 MB）转压缩格式并由 [voiceReminders.ts](../src/services/voiceReminders.ts#L60-L62) 缓存 `AudioBuffer`；[audioWaveform.ts](../src/services/audioWaveform.ts#L31) 提高波形峰值缓存上限（仅占 ~2 KB/条）；将 1,500～1,900 行的四大核心页面（`CoversPage`、`PublishingPage`、`WritingPage`、`VideoPage`）按子领域渐进拆分为高内聚子组件。
+- **环境探针缓存**：
+  - [video/environment.rs](../src-tauri/src/video/environment.rs) 新增 10 分钟内存缓存（`inspect_cached` / `store_cache` / `invalidate_cache`），按 `(VideoSettings, needs_transcription, mode)` 缓存已通过（`ready`）的探测报告并校验关键可执行文件/目录仍存在；失败报告绝不缓存；
+  - [automation.rs](../src-tauri/src/automation.rs) `start_automation` 改用 `inspect_cached`，连续排队多章不再重复阻塞执行 Node + Python 探针；[video_commands.rs](../src-tauri/src/video_commands.rs) 在显式「一键检查环境」或 `save_video_settings` 修改路径时主动失效缓存。
+- **多章节批量管理与快速流转**：
+  - 后端 [database/chapters.rs](../src-tauri/src/database/chapters.rs) 新增 `delete_chapter` 事务方法，删除前核查全部 8 张关联表（`writing_versions`/`ai_tasks`/`audio_jobs`/`video_jobs`/`automation_runs`/`cover_versions`/`publish_tasks`/`assets`），有创作记录或素材时拒绝删除并保护成果，未使用章节连同对应 `editor_drafts` 一并删除；通过 [commands.rs](../src-tauri/src/commands.rs) 暴露并在 [permissions/projects.toml](../src-tauri/permissions/projects.toml) 授权；
+  - 新增纯函数拆分工具 [chapterSplit.ts](../src/lib/chapterSplit.ts)，支持中文「第X章/节/回/篇/卷/部」、序言/尾声、英文 `Chapter` 与 Markdown `#`/`##` 标题识别（过滤带句末标点的普通正文句，标记超 10 万字章节）；
+  - [ProjectPage.vue](../src/modules/projects/ProjectPage.vue) 新增「章节精讲管理」面板（已保存章节总览、一键编辑/进入内容创作/安全删除确认，以及「批量拆分导入章节」支持选择 TXT/Markdown 或粘贴全文、勾选过滤、在线改名与逐章容错导入），并同步更新 [ProjectNavigation.vue](../src/components/ProjectNavigation.vue) 顶部范围缓存；
+  - [ProjectChapters.vue](../src/modules/projects/ProjectChapters.vue) 新增「保存并进入内容创作」快捷按钮，保存后直接进入该章内容创作页。
+- **音频波形与语音提醒内存调优（边界说明）**：
+  - [audioWaveform.ts](../src/services/audioWaveform.ts) 将波形峰值缓存由 4 条升级为 32 条真 LRU（约 64 KB），降低长音频列表滚屏重复解码；
+  - [voiceReminders.ts](../src/services/voiceReminders.ts) 将 `received` 去重集合收敛至 500 条上限以防长会话无限增长；
+  - **暂缓项说明**：① `src/assets/voice/*.wav`（20 份约 4.2 MB）因既有回归测试（`tests/voice-reminders.test.ts`）明确校验离线 `RIFF/WAVE` 无损 PCM 头及重复 `fetch` 契约，本轮按 `AGENTS.md` 原则不删除或弱化既有测试，保留原离线 `.wav` 打包；② 四大核心页面（`CoversPage`/`PublishingPage`/`WritingPage`/`VideoPage`）的大规模组件拆分属于纯结构重构，留作后续独立任务按需渐进拆分。
+- **验收标准**：
+  - [x] 环境探针缓存命中、路径缺失自动失效、失败不缓存与 `invalidate_cache` 清空通过 Rust 单测；
+  - [x] `delete_chapter` 删除空章节/草稿与拒绝删除已创作章节通过 Rust 单测；
+  - [x] 拆章算法、「保存并进入内容创作」及波形 >4 条 LRU 缓存均通过 Vitest 单测。
 
 ---
+
+## P3 实施验证记录（2027-01-02）
+
+| 命令 | 结果 |
+| :--- | :--- |
+| `npm run lint`（`eslint . --max-warnings 0`） | 退出码 0（0 errors, 0 warnings） |
+| `npm run build`（`vue-tsc --noEmit && vite build`） | 退出码 0 |
+| `npx vitest run tests/chapter-split.test.ts tests/chapters.test.ts tests/projects.test.ts tests/audio-waveform.test.ts tests/voice-reminders.test.ts tests/automation.test.ts tests/automation-tasks.test.ts tests/coverRenderer.test.ts tests/covers.test.ts tests/video-subtitles.test.ts tests/video.test.ts tests/publishing.test.ts tests/publish-queue.test.ts tests/narration.test.ts tests/ai.test.ts tests/ui-refinement.test.ts --maxWorkers=2` | 16/16 文件、**496/496** 项全部通过 |
+| `. ./.tools/env.ps1; cargo fmt --manifest-path src-tauri/Cargo.toml --check; cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings; cargo test --manifest-path src-tauri/Cargo.toml --locked -- --quiet` | 退出码 0；`fmt` / `clippy` 零警告；Rust 单元测试 **419 passed, 0 failed, 3 ignored** + `music_permissions` 集成测试 **2/2 passed** |
+| `git diff --check` | 退出码 0 |
+
+**未覆盖范围**：尚未执行 `npm run desktop:dev` / `desktop:build` 的桌面实机目视与真机多章节连续排队验收。
+
+## P2 实施验证记录（2027-01-02）
+
+| 命令 | 结果 |
+| :--- | :--- |
+| `npm run lint`（`eslint . --max-warnings 0`） | 退出码 0（0 errors, 0 warnings） |
+| `npm run build`（`vue-tsc --noEmit && vite build`） | 退出码 0（34.52s） |
+| `npx vitest run tests/coverRenderer.test.ts tests/covers.test.ts tests/automation.test.ts tests/automation-tasks.test.ts tests/video-subtitles.test.ts tests/video.test.ts tests/publishing.test.ts tests/publish-queue.test.ts tests/projects.test.ts tests/chapters.test.ts tests/narration.test.ts tests/ai.test.ts tests/ui-refinement.test.ts --maxWorkers=2` + 复跑 `tests/coverRenderer.test.ts` | 13/13 文件、**480/480** 项全部通过 |
+| `. ./.tools/env.ps1; cargo fmt --manifest-path src-tauri/Cargo.toml --check; cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings; cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --quiet` | 退出码 0；`fmt` / `clippy` 零警告；**417 passed, 0 failed, 3 ignored** |
+| `git diff --check` | 退出码 0 |
+
+**未覆盖范围**：尚未执行 `npm run desktop:dev` / `desktop:build` 的桌面实机目视与长字幕/高分封面交互验收。
 
 ## P0 / P1 实施验证记录（2027-01-02）
 

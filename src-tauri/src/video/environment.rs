@@ -2,12 +2,104 @@ use super::VideoSettings;
 use crate::{database::Database, video_process as process};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
-    sync::{atomic::AtomicBool, Arc},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{atomic::AtomicBool, Arc, LazyLock, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+const CACHE_TTL: Duration = Duration::from_secs(600);
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct CacheKey {
+    settings: VideoSettings,
+    needs_transcription: bool,
+    mode: String,
+}
+
+static CACHE: LazyLock<Mutex<HashMap<CacheKey, (Instant, EnvironmentReport)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub fn invalidate_cache() {
+    if let Ok(mut cache) = CACHE.lock() {
+        cache.clear();
+    }
+}
+
+fn paths_exist(settings: &VideoSettings, needs_transcription: bool) -> bool {
+    !settings.node_path.is_empty()
+        && Path::new(&settings.node_path).is_file()
+        && !settings.engine_root.is_empty()
+        && Path::new(&settings.engine_root).is_dir()
+        && (!needs_transcription
+            || (!settings.python_path.is_empty()
+                && Path::new(&settings.python_path).is_file()
+                && !settings.model_path.is_empty()
+                && Path::new(&settings.model_path).is_dir()))
+}
+
+pub fn store_cache(
+    requested: &VideoSettings,
+    needs_transcription: bool,
+    mode: &str,
+    report: &EnvironmentReport,
+) {
+    if report.require_ready().is_err() {
+        return;
+    }
+    if let Ok(mut cache) = CACHE.lock() {
+        let now = Instant::now();
+        cache.insert(
+            CacheKey {
+                settings: requested.clone(),
+                needs_transcription,
+                mode: mode.to_owned(),
+            },
+            (now, report.clone()),
+        );
+        if &report.settings != requested {
+            cache.insert(
+                CacheKey {
+                    settings: report.settings.clone(),
+                    needs_transcription,
+                    mode: mode.to_owned(),
+                },
+                (now, report.clone()),
+            );
+        }
+    }
+}
+
+pub fn inspect_cached(
+    database: &Database,
+    settings: VideoSettings,
+    needs_transcription: bool,
+    mode: &str,
+) -> Result<EnvironmentReport, String> {
+    if !matches!(mode, "animation" | "static") {
+        return Err("视频制作方式无效。".into());
+    }
+    let key = CacheKey {
+        settings: settings.clone(),
+        needs_transcription,
+        mode: mode.to_owned(),
+    };
+    if let Ok(mut cache) = CACHE.lock() {
+        if let Some((checked_at, report)) = cache.get(&key) {
+            if checked_at.elapsed() < CACHE_TTL
+                && paths_exist(&report.settings, needs_transcription)
+            {
+                return Ok(report.clone());
+            }
+            cache.remove(&key);
+        }
+    }
+    let report = inspect(database, settings.clone(), needs_transcription, mode)?;
+    store_cache(&settings, needs_transcription, mode, &report);
+    Ok(report)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentItem {
     id: String,
@@ -29,7 +121,7 @@ impl EnvironmentItem {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentReport {
     pub(crate) settings: VideoSettings,
@@ -253,5 +345,51 @@ mod tests {
         settings.engine_root.clear();
         discover(&mut settings, dir.path());
         assert_eq!(settings.engine_root, process::external_path(&engine));
+    }
+
+    #[test]
+    fn environment_cache_reuses_ready_report_and_clears_on_invalidation() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("node.exe");
+        let engine = dir.path().join("engine");
+        let python = dir.path().join("python.exe");
+        let model = dir.path().join("model");
+        std::fs::write(&node, b"stub").unwrap();
+        std::fs::create_dir_all(&engine).unwrap();
+        std::fs::write(&python, b"stub").unwrap();
+        std::fs::create_dir_all(&model).unwrap();
+
+        let settings = VideoSettings {
+            engine_root: engine.to_string_lossy().into(),
+            node_path: node.to_string_lossy().into(),
+            python_path: python.to_string_lossy().into(),
+            model_path: model.to_string_lossy().into(),
+        };
+        let db = Database::open(dir.path().join("env-cache.sqlite3"));
+
+        invalidate_cache();
+        let failed = EnvironmentReport {
+            settings: settings.clone(),
+            items: vec![EnvironmentItem::notice("node", "error", "missing")],
+        };
+        store_cache(&settings, true, "animation", &failed);
+        assert!(CACHE.lock().unwrap().is_empty());
+
+        let ready = EnvironmentReport {
+            settings: settings.clone(),
+            items: vec![EnvironmentItem::notice("node", "ok", "ready")],
+        };
+        store_cache(&settings, true, "animation", &ready);
+        let hit = inspect_cached(&db, settings.clone(), true, "animation").unwrap();
+        assert!(hit.require_ready().is_ok());
+        assert_eq!(hit.items.len(), 1);
+        assert_eq!(hit.items[0].id, "node");
+
+        // Removing a referenced binary forces cache miss even before TTL expires.
+        std::fs::remove_file(&python).unwrap();
+        assert!(!paths_exist(&settings, true));
+
+        invalidate_cache();
+        assert!(CACHE.lock().unwrap().is_empty());
     }
 }
