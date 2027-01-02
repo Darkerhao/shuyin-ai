@@ -68,8 +68,9 @@ it('queues different completions in order without overlapping and deduplicates r
     expect(sources[index]!.start.mock.calls[0]![0]).toBeCloseTo(start)
   }
   expect(vi.mocked(fetch).mock.calls.map(call => String(call[0]))).toEqual([
-    expect.stringContaining('enabled.wav'), expect.stringContaining('audio.wav'), expect.stringContaining('video.wav'), expect.stringContaining('audio.wav'),
+    expect.stringContaining('enabled.mp3'), expect.stringContaining('audio.mp3'), expect.stringContaining('video.mp3'),
   ])
+  expect(audioContexts[0]!.decodeAudioData).toHaveBeenCalledTimes(3)
 })
 
 it('stops both playing and scheduled audio immediately when disabled', async () => {
@@ -96,7 +97,7 @@ it('queues offline error and attention speech and drops alerts received while mu
   service.playVoiceReminder('error')
   await flushPromises()
   expect(vi.mocked(fetch).mock.calls.map(call => String(call[0]))).toEqual([
-    expect.stringContaining('enabled.wav'), expect.stringContaining('attention.wav'), expect.stringContaining('error.wav'),
+    expect.stringContaining('enabled.mp3'), expect.stringContaining('attention.mp3'), expect.stringContaining('error.mp3'),
   ])
   expect(sources[2]!.start.mock.calls[0]![0]).toBeCloseTo(16.3)
   service.setVoiceReminders(false)
@@ -158,8 +159,9 @@ it('announces each exported package while ignoring repeated delivery of the same
   await flushPromises()
   expect(sources).toHaveLength(3)
   expect(vi.mocked(fetch).mock.calls.map(call => String(call[0]))).toEqual([
-    expect.stringContaining('enabled.wav'), expect.stringContaining('publish-package.wav'), expect.stringContaining('publish-package.wav'),
+    expect.stringContaining('enabled.mp3'), expect.stringContaining('publish-package.mp3'),
   ])
+  expect(audioContexts[0]!.decodeAudioData).toHaveBeenCalledTimes(2)
 })
 
 it('discards in-flight clip decoding after disabling, even if enabled again before decoding finishes', async () => {
@@ -328,11 +330,12 @@ it('does not leave a playing icon or start audio when the switch is quickly turn
   wrapper.unmount()
 })
 
-it('ships a playable, nonempty PCM recording for every phrase', () => {
+it('ships a playable, nonempty MP3 recording for every phrase', () => {
   for (const kind of Object.keys(phrases)) {
-    const clip = readFileSync(resolve('src/assets/voice', `${kind}.wav`))
-    expect(clip.subarray(0, 4).toString()).toBe('RIFF')
-    expect(clip.subarray(8, 12).toString()).toBe('WAVE')
-    expect(clip.length).toBeGreaterThan(44000)
+    const clip = readFileSync(resolve('src/assets/voice', `${kind}.mp3`))
+    const hasId3 = clip.subarray(0, 3).toString() === 'ID3'
+    const hasMpegSync = clip[0] === 0xff && (clip[1]! & 0xe0) === 0xe0
+    expect(hasId3 || hasMpegSync).toBe(true)
+    expect(clip.length).toBeGreaterThan(10000)
   }
 })

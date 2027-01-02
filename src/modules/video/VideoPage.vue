@@ -5,25 +5,22 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute } from 'vue-router'
 import AppIcon from '../../components/AppIcon.vue'
 import PageLoading from '../../components/PageLoading.vue'
-import AudioPlayer from '../../components/AudioPlayer.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
 import OperationFeedback from '../../components/OperationFeedback.vue'
 import VideoThemePicker from '../../components/VideoThemePicker.vue'
 import VideoJobProgress from './VideoJobProgress.vue'
-import VideoSceneEditor from './VideoSceneEditor.vue'
-import VideoStaticSettings from './VideoStaticSettings.vue'
 import VideoMusicSettings from '../../components/VideoMusicSettings.vue'
 import VideoSubtitleEditor from './VideoSubtitleEditor.vue'
+import VideoSetupPanel from './VideoSetupPanel.vue'
+import VideoStoryboardPanel from './VideoStoryboardPanel.vue'
+import VideoPreviewPanel from './VideoPreviewPanel.vue'
 import { revealInScroller } from '../../lib/scroll'
-import VideoEnvironmentCheck from './VideoEnvironmentCheck.vue'
 import VideoSceneRevision from './VideoSceneRevision.vue'
 import { initialPosition, subtitleClock, subtitleRows, type VideoEditorDraft } from './subtitles'
 import { inspectStoryboard } from './storyboard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useOperation } from '../../composables/useOperation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
@@ -34,7 +31,7 @@ import { listProviders } from '../../services/ai'
 import * as api from '../../services/video'
 import type { Asset } from '../../types/project'
 import type { ModelProvider } from '../../types/ai'
-import { visualCatalog, emptyStaticConfig, videoStatusLabel, videoModeLabel, videoThemes, type BackgroundMusic, type VideoMode, type VideoCue, type VideoJob, type VideoScene, type VideoSceneRevisionInput, type VideoSettings } from '../../types/video'
+import { emptyStaticConfig, videoStatusLabel, videoModeLabel, videoThemes, type BackgroundMusic, type VideoMode, type VideoCue, type VideoJob, type VideoScene, type VideoSceneRevisionInput, type VideoSettings } from '../../types/video'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
@@ -135,12 +132,6 @@ const renderBlockReason = computed(() => {
   return ''
 })
 const previewKey = computed(() => selected.value?.preview && !dirty.value ? `${props.id}:${selected.value.id}:${selected.value.runId}:${selected.value.preview.signature}` : '')
-const runtimeFields: { key: keyof VideoSettings; label: string; directory: boolean; hint: string }[] = [
-  { key: 'engineRoot', label: 'Frametell 引擎目录', directory: true, hint: '选择 whiteboard-teacher-video 内的 engine，当前适配 0.7.3。' },
-  { key: 'nodePath', label: 'Node 程序', directory: false, hint: '选择 Node.js 24.13.1 或更新的 24.x LTS（推荐 24.22.2）的 node.exe，避免旧版中文路径崩溃。' },
-  { key: 'pythonPath', label: '字幕识别程序', directory: false, hint: '选择已安装 faster-whisper 1.2.1 的环境内 python.exe。使用已有 SRT 时不需要。' },
-  { key: 'modelPath', label: '本地语音模型目录', directory: true, hint: '选择包含 model.bin 的多语言 small 模型。不会隐式下载模型。' },
-]
 let disposed = false
 let polling = false
 let timer: ReturnType<typeof globalThis.setInterval> | undefined
@@ -566,265 +557,49 @@ onBeforeUnmount(() => {
       v-else
       class="video-workspace grid min-w-0 grid-cols-1 gap-5 [&_.muted]:m-0 [&_.muted]:font-sans [&_.muted]:text-xs [&_.muted]:leading-[1.75] [&_button]:font-sans [&_button]:text-[13px] [&_input]:font-sans [&_input]:text-[13px] [&_label]:m-0"
     >
-      <Collapsible
-        v-slot="{ open: setupOpen }"
-        class="rounded-lg border border-border bg-card p-0 shadow-[var(--panel-shadow)]"
-        :default-open="!jobs.length"
-        :disabled="busy"
-        :unmount-on-hide="false"
-      >
-        <CollapsibleTrigger class="disclosure-trigger video-setup-trigger flex w-full items-center gap-3.5 px-6 py-[18px] text-left hover:bg-accent max-[520px]:p-4">
-          <AppIcon
-            name="headphones"
-            class="size-[22px] text-[var(--video-accent)]"
-          />
-          <span class="grid min-w-0 flex-1 gap-1">
-            <span class="flex items-center border-0 p-0 text-base font-semibold leading-6 text-foreground">制作设置</span>
-            <span class="muted">{{ jobs.length ? '音频、制作方式与运行环境；从原声制作另一版视频。' : '选择原声与制作方式，开始制作第一支视频。' }}</span>
-          </span>
-          <AppIcon name="chevron" />
-        </CollapsibleTrigger>
-        <CollapsibleContent class="video-inputs grid min-w-0 grid-cols-1 gap-5 border-t border-border p-6 data-[state=closed]:border-0 data-[state=closed]:p-0 max-[520px]:p-4">
-          <p class="muted leading-4">
-            横屏 1920 × 1080 · 24 fps · {{ mode === 'static' ? '单张背景图配原声和字幕，可套用典藏蓝金版式。' : '按实际字幕编排分镜，以所选画面风格绘制，全程使用原声音频与字幕时间轴。' }}
-          </p>
-          <div class="grid grid-cols-2 gap-x-4 gap-y-5 max-[980px]:grid-cols-1">
-            <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
-              <label for="video-mode">制作方式</label>
-              <Select
-                v-model="mode"
-                :disabled="running || busy"
-              >
-                <SelectTrigger id="video-mode">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="animation">
-                    动画视频
-                  </SelectItem><SelectItem value="static">
-                    静态图文
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
-              <label for="video-audio">制作音频</label><Select
-                v-model="audioId"
-                :disabled="running || busy"
-              >
-                <SelectTrigger
-                  id="video-audio"
-                  class="w-full min-w-0"
-                >
-                  <SelectValue placeholder="选择本书音频" />
-                </SelectTrigger><SelectContent>
-                  <SelectItem
-                    v-for="asset in audios"
-                    :key="asset.id"
-                    :value="asset.id"
-                  >
-                    {{ asset.originalName }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
-              <label for="video-provider">{{ mode === 'static' ? 'AI 字幕校对模型（可选）' : '字幕校对与分镜模型' }}</label><Select
-                v-model="providerId"
-                :disabled="running || busy"
-              >
-                <SelectTrigger
-                  id="video-provider"
-                  class="w-full min-w-0"
-                >
-                  <SelectValue placeholder="选择已启用的文本模型" />
-                </SelectTrigger><SelectContent>
-                  <SelectItem
-                    v-for="provider in providers"
-                    :key="provider.id"
-                    :value="provider.id"
-                  >
-                    {{ provider.name }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div
-              v-if="mode !== 'static'"
-              class="col-span-full grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]"
-            >
-              <label for="video-theme">新视频主题</label>
-              <VideoThemePicker
-                id="video-theme"
-                v-model="theme"
-                :disabled="running || busy"
-              />
-            </div>
-            <div class="col-span-full grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
-              <label for="video-subtitle-source">字幕来源</label><Select
-                v-model="subtitleId"
-                :disabled="running || busy"
-              >
-                <SelectTrigger
-                  id="video-subtitle-source"
-                  class="w-full min-w-0"
-                >
-                  <SelectValue />
-                </SelectTrigger><SelectContent>
-                  <SelectItem value="auto">
-                    从原声自动识别
-                  </SelectItem><SelectItem
-                    v-for="asset in subtitles"
-                    :key="asset.id"
-                    :value="asset.id"
-                  >
-                    {{ asset.originalName }}
-                  </SelectItem>
-                </SelectContent>
-              </Select><p class="muted">
-                使用已有字幕不需要语音模型；导入后会按完整音频时间轴校验。
-              </p>
-              <Button
-                variant="outline"
-                :disabled="running || busy"
-                @click="importSubtitle"
-              >
-                导入 SRT 字幕
-              </Button>
-            </div>
-          </div>
-          <VideoStaticSettings
-            v-if="mode === 'static'"
-            v-model="newStaticConfig"
-            prefix="new-static"
-            :project-id="id"
-            :chapter-id="chapterId"
-            :assets="assets"
-            :disabled="running || busy"
-            @refresh-assets="refreshImages"
-            @working="imageWorking = $event"
-          />
-          <VideoMusicSettings
-            v-model="newBackgroundMusic"
-            prefix="new"
-            :project-id="id"
-            :chapter-id="chapterId"
-            :assets="musicAssets"
-            :disabled="running || busy"
-            @refresh-assets="refreshMusic"
-            @working="musicWorking = $event"
-          />
-          <AudioPlayer
-            v-if="audioId && setupOpen"
-            :project-id="id"
-            :asset-id="audioId"
-            :title="title"
-            :format="audios.find(asset => asset.id === audioId)?.originalName.split('.').pop()?.toUpperCase()"
-            subtitle="制作原声 · 本地音频"
-            aria-label="所选原声音频"
-          />
-          <p
-            v-if="!audios.length"
-            class="notice"
-          >
-            尚无可用音频。请先在音频制作中生成或导入成品。
-          </p>
-          <p
-            v-if="!providers.length && mode !== 'static'"
-            class="notice"
-          >
-            请先在模型设置中配置可用的文本模型，用于字幕校对和生成分镜。
-          </p>
-          <Button
-            class="video-primary-action h-9 min-h-9 w-full rounded-md border-0 bg-primary px-5 font-semibold text-primary-foreground hover:enabled:brightness-95"
-            :disabled="busy || !!createBlockReason"
-            @click="create"
-          >
-            <AppIcon name="bolt" />{{ mode === 'static' ? '准备字幕' : '生成字幕与分镜' }}
-          </Button>
-          <p
-            v-if="createBlockReason"
-            class="muted video-block-reason -mt-3 text-warning"
-          >
-            {{ createBlockReason }}
-          </p>
-          <Collapsible
-            class="overflow-hidden rounded-lg border border-border bg-[color-mix(in_srgb,var(--input-surface)_75%,transparent)] p-0"
-            :default-open="!config.engineRoot || !config.nodePath"
-            :unmount-on-hide="false"
-          >
-            <CollapsibleTrigger class="disclosure-trigger video-runtime-trigger flex w-full items-center justify-between gap-4 p-5 text-left hover:bg-secondary/40 max-[520px]:p-4">
-              <span class="grid min-w-0 gap-1">
-                <span class="flex items-center border-l-[3px] border-l-info pl-3 text-sm font-semibold leading-6 text-foreground">视频运行环境 · 首次使用时配置</span>
-                <span class="muted pl-[15px] text-xs max-[520px]:hidden">配置本机引擎、Node、字幕识别程序与语音模型路径，保存后可一键检查。</span>
-              </span>
-              <AppIcon name="chevron" />
-            </CollapsibleTrigger>
-            <CollapsibleContent class="grid gap-5 border-t border-border px-6 pt-5 pb-6 data-[state=closed]:border-0 data-[state=closed]:p-0 max-[520px]:p-4">
-              <div class="grid grid-cols-2 gap-x-4 gap-y-5 max-[980px]:grid-cols-1">
-                <div
-                  v-for="field in runtimeFields"
-                  :key="field.key"
-                  class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_.muted]:text-xs [&_.muted]:leading-[1.65]"
-                >
-                  <label :for="`video-${field.key}`">{{ field.label }}</label><div class="flex min-w-0 gap-2">
-                    <Input
-                      :id="`video-${field.key}`"
-                      v-model="config[field.key]"
-                      class="min-w-0"
-                      :disabled="busy || running"
-                      :aria-describedby="`hint-${field.key}`"
-                    /><Button
-                      variant="outline"
-                      :disabled="busy || running"
-                      :aria-label="`选择${field.label}`"
-                      @click="choosePath(field.key, field.directory)"
-                    >
-                      选择
-                    </Button>
-                  </div><p
-                    :id="`hint-${field.key}`"
-                    class="muted"
-                  >
-                    {{ field.hint }}
-                  </p>
-                </div>
-              </div>
-              <div class="actions">
-                <Button
-                  :disabled="busy || running"
-                  @click="saveConfig"
-                >
-                  保存运行环境
-                </Button><Button
-                  variant="ghost"
-                  :disabled="busy || !configDirty"
-                  @click="config = JSON.parse(savedConfig)"
-                >
-                  还原配置
-                </Button>
-              </div>
-              <VideoEnvironmentCheck
-                :settings="config"
-                :video-mode="mode"
-                :has-subtitles="subtitleId !== 'auto' || !!selected?.plan.cues.length"
-                :disabled="busy || running"
-                @working="environmentWorking = $event"
-                @apply="config = $event"
-                @choose="choosePath($event, $event === 'engineRoot' || $event === 'modelPath')"
-              />
-              <details class="text-xs text-muted-foreground">
-                <summary class="cursor-pointer font-medium text-[var(--text-secondary)]">
-                  查看引擎依赖、许可与隐私说明
-                </summary>
-                <p class="muted mt-2">
-                  独立安装的引擎还需要 Chrome/Edge、FFmpeg 和字体。转写在本地 CPU 运行，模型建议放 D 盘，不自动下载。动画模式会校对字幕并生成分镜；静态图文仅在主动 AI 校对时发送字幕、书名及首尾参考，不发送音频。Frametell 为 AGPL-3.0 引擎，当前不随书引捆绑分发。
-                </p>
-              </details>
-            </CollapsibleContent>
-          </Collapsible>
-        </CollapsibleContent>
-      </Collapsible>
+      <VideoSetupPanel
+        :project-id="id"
+        :chapter-id="chapterId"
+        :title="title"
+        :has-jobs="jobs.length > 0"
+        :busy="busy"
+        :running="running"
+        :mode="mode"
+        :audio-id="audioId"
+        :provider-id="providerId"
+        :theme="theme"
+        :subtitle-id="subtitleId"
+        :audios="audios"
+        :providers="providers"
+        :subtitles="subtitles"
+        :assets="assets"
+        :music-assets="musicAssets"
+        :new-static-config="newStaticConfig"
+        :new-background-music="newBackgroundMusic"
+        :create-block-reason="createBlockReason"
+        :config="config"
+        :config-dirty="configDirty"
+        :has-existing-subtitles="subtitleId !== 'auto' || !!selected?.plan.cues.length"
+        @update:mode="mode = $event"
+        @update:audio-id="audioId = $event"
+        @update:provider-id="providerId = $event"
+        @update:theme="theme = $event"
+        @update:subtitle-id="subtitleId = $event"
+        @update:new-static-config="newStaticConfig = $event"
+        @update:new-background-music="newBackgroundMusic = $event"
+        @import-subtitle="importSubtitle"
+        @refresh-images="refreshImages"
+        @refresh-music="refreshMusic"
+        @image-working="imageWorking = $event"
+        @music-working="musicWorking = $event"
+        @environment-working="environmentWorking = $event"
+        @create="create"
+        @patch-config="Object.assign(config, $event)"
+        @apply-config="config = $event"
+        @choose-path="choosePath"
+        @save-config="saveConfig"
+        @reset-config="config = JSON.parse(savedConfig)"
+      />
 
       <div
         v-if="jobs.length"
@@ -1156,277 +931,61 @@ onBeforeUnmount(() => {
                 @working="musicWorking = $event"
               />
             </Card>
-            <Card
-              v-if="staticMode"
-              id="video-workbench-storyboard"
-              as="section"
-              class="grid min-w-0 scroll-mt-[calc(var(--workspace-sticky-top)+72px)] grid-cols-1 gap-5 p-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--video-accent)] max-[520px]:p-4"
-              tabindex="-1"
-              aria-label="静态画面设置"
-              @focusin="activeSection = 'storyboard'"
-            >
-              <h2 class="m-0 flex items-center border-l-[3px] border-l-[var(--video-accent)] pl-3 text-base font-semibold leading-6 text-foreground">
-                画面设置
-              </h2>
-              <VideoStaticSettings
-                v-model="staticConfig"
-                prefix="edit-static"
-                :project-id="id"
-                :chapter-id="chapterId"
-                :assets="assets"
-                :disabled="busy || running"
-                :text="currentCues[playbackCue >= 0 ? playbackCue : position.index]?.text ?? currentCues[0]?.text"
-                @refresh-assets="refreshImages"
-                @working="imageWorking = $event"
-              />
-            </Card>
-            <Card
-              v-else
-              id="video-workbench-storyboard"
-              as="section"
-              class="grid min-w-0 scroll-mt-[calc(var(--workspace-sticky-top)+72px)] grid-cols-1 gap-5 p-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--video-accent)] max-[520px]:p-4"
-              tabindex="-1"
-              aria-labelledby="video-storyboard-heading"
-            >
-              <header class="flex items-center justify-between gap-5 border-b border-border pb-4 max-[1100px]:flex-col max-[1100px]:items-stretch max-[1100px]:gap-3">
-                <div class="grid gap-1.5">
-                  <h2
-                    id="video-storyboard-heading"
-                    class="m-0 flex items-center border-l-[3px] border-l-[var(--video-accent)] pl-3 text-base font-semibold leading-6 text-foreground"
-                  >
-                    分镜精修
-                  </h2>
-                  <p class="muted">
-                    按原声时间码逐镜调整，试听后再决定画面与文字。
-                  </p>
-                </div>
-                <Badge
-                  variant="secondary"
-                  class="self-start whitespace-nowrap rounded-md bg-[var(--video-surface)] px-3 py-1 font-mono text-xs font-medium leading-5 text-[var(--video-accent)]"
-                >
-                  {{ selectedTheme }} · {{ scenes.length }} 镜
-                </Badge>
-              </header>
-              <aside
-                v-if="storyboardNotes.length"
-                class="grid gap-2 rounded-r-lg border-l-[3px] border-l-warning bg-[var(--warning-surface)] p-4"
-                aria-label="分镜观看提醒"
-              >
-                <h3 class="m-0 text-sm font-semibold text-warning">
-                  观看提醒
-                </h3>
-                <p class="muted">
-                  请结合原声判断，必要的停留和回扣可以保留；不会自动改稿。
-                </p>
-                <ul class="m-0 mt-2 max-h-[220px] overflow-y-auto p-0">
-                  <li
-                    v-for="note in storyboardNotes"
-                    :key="`${note.sceneIndex}-${note.code}`"
-                    class="mt-1.5 flex items-baseline gap-2.5 font-sans text-[13px] leading-[1.7]"
-                  >
-                    <Button
-                      variant="link"
-                      class="h-auto shrink-0 p-0 text-primary"
-                      @click="focusScene(note.sceneIndex)"
-                    >
-                      第{{ note.sceneIndex + 1 }}镜
-                    </Button>
-                    <span>{{ note.message }}</span>
-                  </li>
-                </ul>
-              </aside>
-              <div class="video-scenes grid max-h-[760px] grid-cols-2 items-start gap-5 overflow-auto p-[3px] max-[980px]:grid-cols-1">
-                <VideoSceneEditor
-                  v-for="(scene, index) in scenes"
-                  :key="index"
-                  :project-id="id"
-                  :chapter-id="chapterId"
-                  :scene-index="index"
-                  :scene="scene"
-                  :theme="selected.plan.theme ?? 'classic'"
-                  :cues="selected.plan.cues"
-                  :assets="assets"
-                  :providers="imageProviders"
-                  :disabled="busy"
-                  :image-disabled="busy || running || !completePlan"
-                  :revision-disabled="running || !completePlan || !providerId"
-                  :playing="playbackScene === index"
-                  :audio-available="!!subtitleEditor?.audio"
-                  @play="subtitleEditor?.play(scene.first)"
-                  @revise="reviseScene(index)"
-                  @focusin="activeSection = 'storyboard'; position = { ...position, section: 'scene', index }"
-                  @update:scene="scenes[index] = $event"
-                  @refresh-assets="refreshImages"
-                  @working="imageWorking = $event"
-                />
-              </div>
-              <p
-                v-if="!selected.plan.imageProviderId"
-                class="muted"
-              >
-                共{{ Object.keys(visualCatalog.objects).length }}种通用物体，主题专属主体列在物体目录中，每镜最多3个。三维主题的普通物体保留原图解；天体、分子、产品与城市场景只作示意，不代表真实比例或历史复原。
-              </p>
-            </Card>
-            <Card
+            <VideoStoryboardPanel
+              :project-id="id"
+              :chapter-id="chapterId"
+              :static-mode="staticMode"
+              :static-config="staticConfig"
+              :preview-subtitle-text="currentCues[playbackCue >= 0 ? playbackCue : position.index]?.text ?? currentCues[0]?.text"
+              :selected-theme="selectedTheme"
+              :plan-theme="selected.plan.theme ?? 'classic'"
+              :cues="selected.plan.cues"
+              :has-image-provider="!!selected.plan.imageProviderId"
+              :scenes="scenes"
+              :storyboard-notes="storyboardNotes"
+              :assets="assets"
+              :image-providers="imageProviders"
+              :busy="busy"
+              :running="running"
+              :complete-plan="completePlan"
+              :provider-id="providerId"
+              :playback-scene="playbackScene"
+              :audio-available="!!subtitleEditor?.audio"
+              @update:static-config="staticConfig = $event"
+              @activate="activeSection = 'storyboard'"
+              @focus-scene="focusScene"
+              @play-cue="subtitleEditor?.play($event)"
+              @revise-scene="reviseScene"
+              @scene-focus="index => { activeSection = 'storyboard'; position = { ...position, section: 'scene', index } }"
+              @update-scene="(index, scene) => { scenes[index] = scene }"
+              @refresh-images="refreshImages"
+              @image-working="imageWorking = $event"
+            />
+            <VideoPreviewPanel
               v-if="completePlan"
-              id="video-workbench-preview"
-              as="section"
-              class="grid min-w-0 scroll-mt-[calc(var(--workspace-sticky-top)+72px)] grid-cols-1 gap-5 p-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--video-accent)] max-[520px]:p-4"
-              tabindex="-1"
-              aria-labelledby="video-preview-heading"
-              @focusin="activeSection = 'preview'"
-            >
-              <div class="grid gap-1.5">
-                <h2
-                  id="video-preview-heading"
-                  class="m-0 flex items-center border-l-[3px] border-l-primary pl-3 text-base font-semibold leading-6 text-foreground"
-                >
-                  试片与成片
-                </h2>
-                <p class="muted">
-                  使用当前保存的字幕和画面设置。试片不是正式成片，不会登记到发布素材。
-                </p>
-              </div>
-              <div
-                v-if="!previewKey"
-                class="grid min-h-[200px] content-center justify-items-center gap-2.5 rounded-lg border border-dashed border-[var(--input-border)] bg-[var(--input-surface)] p-6 text-center"
-              >
-                <AppIcon
-                  name="video"
-                  class="size-7 text-[var(--video-accent)]"
-                />
-                <strong class="text-sm font-medium">{{ dirty ? '校对有修改，生成试片查看最新画面' : '先看一小段，再做整片' }}</strong>
-                <p class="m-0 text-xs leading-[1.7] text-muted-foreground">
-                  {{ staticMode ? '选择开头或字幕起点，检查原声、字幕与背景。' : '选择起始分镜，先检查原声、字幕与画面是否合拍。' }}
-                </p>
-              </div>
-              <div class="grid grid-cols-[minmax(0,2fr)_minmax(100px,1fr)_auto] items-end gap-4 max-[980px]:grid-cols-1">
-                <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
-                  <label for="preview-first-scene">{{ staticMode ? '试片起点' : '从哪一镜开始' }}</label>
-                  <Select
-                    v-model="previewFirstScene"
-                    :disabled="busy || running"
-                  >
-                    <SelectTrigger id="preview-first-scene">
-                      <SelectValue>{{ previewStarts.find(item => item.value === previewFirstScene)?.label }}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem
-                        v-for="item in previewStarts"
-                        :key="item.value"
-                        :value="item.value"
-                      >
-                        {{ item.label }}
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div class="grid min-w-0 content-start gap-1.5 [&_label]:font-sans [&_label]:text-[13px] [&_label]:font-medium [&_label]:leading-5 [&_label]:text-[var(--text-secondary)] [&_[role=combobox]]:w-full [&_[role=combobox]]:min-w-0 [&_.muted]:text-xs [&_.muted]:leading-[1.65]">
-                  <label for="preview-seconds">片段时长</label>
-                  <Select
-                    v-model="previewSeconds"
-                    :disabled="busy || running"
-                  >
-                    <SelectTrigger id="preview-seconds">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="30">
-                        30秒
-                      </SelectItem><SelectItem value="60">
-                        60秒
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Button
-                  data-test="preview-video"
-                  variant="outline"
-                  :disabled="busy || running || !paintingsReady"
-                  @click="preview"
-                >
-                  <AppIcon name="video" />生成{{ previewSeconds }}秒试片
-                </Button>
-              </div>
-              <p class="muted">
-                从所选起点截取，片尾不足时使用剩余时长；原音频、字幕和已有成片保持不变。
-              </p>
-              <template v-if="previewKey && selected.preview">
-                <div class="grid gap-3 rounded-lg border border-info/35 bg-[var(--terminal)] p-4 shadow-[var(--panel-shadow)]">
-                  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                    <Badge
-                      variant="outline"
-                      class="inline-flex items-center gap-1.5 rounded-full border-info/35 bg-info/12 px-2.5 py-[3px] text-xs font-semibold text-info [&_svg]:size-3.5"
-                    >
-                      <AppIcon name="video" />试片预览（非正式成片）
-                    </Badge>
-                    <span class="font-mono text-xs leading-[18px] tabular-nums text-muted-foreground">原声 {{ selected.preview.start.toFixed(2) }}—{{ selected.preview.end.toFixed(2) }} 秒 · 检查完仍需确认完整视频</span>
-                  </div>
-                  <video
-                    v-if="previewUrl"
-                    :src="previewUrl"
-                    controls
-                    preload="metadata"
-                    aria-label="原声试片（非正式成片）"
-                    @error="mediaError = '试片无法播放，请重新生成试片。'"
-                  />
-                  <p
-                    v-else
-                    class="muted py-6 text-center"
-                    role="status"
-                  >
-                    正在读取本次试片…
-                  </p>
-                </div>
-                <div
-                  v-if="!staticMode"
-                  class="grid grid-cols-3 gap-3 max-[600px]:grid-cols-1"
-                >
-                  <Button
-                    v-for="frame in previewFrames"
-                    :key="frame.sceneIndex"
-                    type="button"
-                    variant="outline"
-                    class="grid h-auto min-w-0 gap-2 whitespace-normal rounded-lg border-border bg-card p-2 text-left [&_img]:aspect-video [&_img]:h-auto [&_img]:w-full [&_img]:rounded [&_span]:text-xs [&_span]:[overflow-wrap:anywhere]"
-                    :aria-label="`查看第${frame.sceneIndex + 1}镜校对`"
-                    @click="focusScene(frame.sceneIndex)"
-                  >
-                    <img
-                      :src="frame.src"
-                      :alt="`第${frame.sceneIndex + 1}镜渲染缩略图`"
-                      loading="lazy"
-                      width="1920"
-                      height="1080"
-                    >
-                    <span>第 {{ frame.sceneIndex + 1 }} 镜 · {{ scenes[frame.sceneIndex]?.title }}</span>
-                  </Button>
-                </div>
-                <p
-                  v-if="!staticMode"
-                  class="muted"
-                >
-                  缩略图来自本次试片，最多展示12镜。点击可定位校对；修改后需重新生成试片。
-                </p>
-              </template>
-              <div class="flex items-center justify-between gap-6 border-t border-border pt-4 max-[1100px]:flex-col max-[1100px]:items-stretch max-[1100px]:gap-3">
-                <div>
-                  <h3 class="m-0 mb-1.5 text-[15px] font-semibold">
-                    画面确认后，制作完整视频
-                  </h3>
-                  <p class="muted max-w-[640px]">
-                    {{ renderBlockReason || '使用当前校对与完整原声，保留原音频和已有成片。' }}
-                  </p>
-                </div>
-                <Button
-                  data-test="render-video"
-                  class="video-primary-action h-9 min-h-9 shrink-0 rounded-md border-0 bg-primary px-5 font-semibold text-primary-foreground hover:enabled:brightness-95"
-                  :disabled="busy || running || !completePlan || !paintingsReady"
-                  @click="resume(true)"
-                >
-                  <AppIcon name="video" />确认并生成视频
-                </Button>
-              </div>
-            </Card>
+              :static-mode="staticMode"
+              :dirty="dirty"
+              :busy="busy"
+              :running="running"
+              :complete-plan="completePlan"
+              :paintings-ready="paintingsReady"
+              :render-block-reason="renderBlockReason"
+              :preview-key="previewKey"
+              :preview="selected.preview"
+              :preview-url="previewUrl"
+              :preview-frames="previewFrames"
+              :preview-starts="previewStarts"
+              :preview-first-scene="previewFirstScene"
+              :preview-seconds="previewSeconds"
+              :scenes="scenes"
+              @activate="activeSection = 'preview'"
+              @update:preview-first-scene="previewFirstScene = $event"
+              @update:preview-seconds="previewSeconds = $event"
+              @preview="preview"
+              @render="resume(true)"
+              @focus-scene="focusScene"
+              @media-error="mediaError = $event"
+            />
             <div class="sticky-actions mt-0 border-border">
               <span
                 class="save-status"
@@ -1496,10 +1055,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .video-page > .page-return-row, .video-page > .compact-heading, .video-page :deep(.project-navigation) { margin-bottom: 0; }
-.video-setup-trigger > .app-icon:last-child, .video-runtime-trigger > .app-icon { transform: rotate(90deg); transition: transform 180ms; }
-.video-setup-trigger[data-state='open'] > .app-icon:last-child, .video-runtime-trigger[data-state='open'] > .app-icon { transform: rotate(-90deg); }
-.video-setup-trigger::after, .video-runtime-trigger::after { display: none; }
-.video-inputs :deep(.audio-player:not([data-theme='oled'])) { background: var(--player-surface); border-color: var(--player-line); }
 .video-workspace :deep(.audio-waveform) { padding: 12px; border: 1px solid var(--player-line); border-radius: 12px; background: var(--player-surface); }
 .video-workspace :deep(.waveform-surface), .video-workspace :deep(.waveform-image) { height: 48px; }
 .video-workspace :deep(.player-times) { padding-top: 8px; border-top: 1px solid var(--player-line); margin: 4px 0 0; font-size: 12px; line-height: 15px; }
@@ -1510,5 +1065,4 @@ onBeforeUnmount(() => {
 .video-workspace :deep(.player-jump) { width: auto; gap: 4px; background: var(--input-surface); }
 .video-workspace :deep(.player-jump span) { display: inline; font-size: 12px; }
 video { display: block; width: 100%; max-height: 640px; aspect-ratio: 16 / 9; background: #020617; border: 1px solid color-mix(in srgb, var(--input-border) 70%, transparent); border-radius: 12px; box-shadow: 0 18px 36px -14px #00000080; }
-@media (prefers-reduced-motion: reduce) { .video-setup-trigger > .app-icon, .video-runtime-trigger > .app-icon { transition: none; } }
 </style>

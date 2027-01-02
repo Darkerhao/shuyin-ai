@@ -20,7 +20,7 @@ export default async function verifyCreatorDelivery(page) {
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
       transformCallback: () => ++callback, unregisterCallback() {},
-      convertFileSrc: () => '/src/assets/voice/publish-ready.wav',
+      convertFileSrc: () => '/src/assets/voice/publish-ready.mp3',
       invoke: async (command, args = {}) => {
         const fixture = window.__delivery;
         fixture.calls.push({ command, args });
