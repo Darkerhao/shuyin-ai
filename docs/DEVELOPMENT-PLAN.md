@@ -1,5 +1,17 @@
 # 书引 AI 开发计划与验收标准
 
+## 离线语音包瘦身与四大核心页面子组件拆分（2027-01-02）
+
+完成 [PERFORMANCE-UI-UX-REVIEW-20270102.md](PERFORMANCE-UI-UX-REVIEW-20270102.md) 剩余两项架构优化：20 份离线语音提醒转码为 64 kbps MP3（4,247.8 KB → **785.5 KB**，节省 ~3.46 MB）并补充 `AudioBuffer` 内存缓存；四大核心页面（`CoversPage`/`PublishingPage`/`WritingPage`/`VideoPage`）拆分为 16 个高内聚模块（4 页共缩减 2,567 行）。无新依赖、无数据库迁移、无 Rust 或权限变更，按 `refactor`/`perf`（patch）评估，不手动升版本。
+
+实际验证结果：
+- `npm run lint`（`--max-warnings 0`）→ 退出码 0（0 errors, 0 warnings）；
+- `npm run build`（含 `vue-tsc --noEmit` 与 `vite build`）→ 退出码 0；
+- `npx vitest run --maxWorkers=2` → **43/43 文件、725/725 项全部通过**；
+- `git diff --check` → 退出码 0。
+
+未修改 Rust 代码，未执行桌面端实机试听与目视走查。
+
 ## 自动队列探针缓存、异步事件推送与多章节批量管理（2027-01-02，P3）
 
 完成 [PERFORMANCE-UI-UX-REVIEW-20270102.md](PERFORMANCE-UI-UX-REVIEW-20270102.md) 中的 P3 核心切片（#17 其余重 I/O 命令迁入 `spawn_blocking` 与 `workflow-changed` / `automation-changed` 实时事件推送、#18 视频环境探针 10 分钟内存缓存、多章节总览/安全删除/批量拆分导入/保存并进入内容创作，以及波形 32 条真 LRU 与语音提醒去重集合上限收敛）。无新依赖、无数据库迁移（仍为 schema v35），仅在 `allow-projects` 权限组新增 `delete_chapter` 窄命令；包含兼容用户新功能（多章节管理与批量拆分导入），按 `feat`（minor）评估，不手动升版本。

@@ -1,6 +1,6 @@
 # 书引 AI 流程、交互、性能与动效深度优化清单
 
-审查日期为 2027-01-02，基线为 `c4305ec`（承接 [2027-01-01 审查与修复清单](PERFORMANCE-UI-UX-REVIEW-20270101.md) 之后的最新代码）。共梳理 4 个批次（P0～P3）、18 项具体优化：其中 **P0（后端性能与前端防呆，6 项）**、**P1（全站动效丝滑度与 GPU 合成，6 项）**（已提交 `c0002b3`）、**P2（高频创作性能与交互，4 项）** 与 **P3（深度流程与架构演进，2 组）** 均已完成核心落地与前后端自动化复测（P3 中静态 `.wav` 无损格式契约保留与四大页面拆分留作按需重构，见下文说明）。
+审查日期为 2027-01-02，基线为 `c4305ec`（承接 [2027-01-01 审查与修复清单](PERFORMANCE-UI-UX-REVIEW-20270101.md) 之后的最新代码）。共梳理 4 个批次（P0～P3）、18 项具体优化：其中 **P0（后端性能与前端防呆，6 项）**、**P1（全站动效丝滑度与 GPU 合成，6 项）**、**P2（高频创作性能与交互，4 项）** 与 **P3（深度流程与架构演进，含语音包 MP3 瘦身与四大核心页面子组件拆分）** 现已全部落地并通过全量自动化回归验证。
 
 所有优化不改变现有浅深色主题、封面金色与视频紫色等模块识别色、数据本地化边界及最终人工发布规则。
 
@@ -188,7 +188,7 @@
 
 ---
 
-## P3 · 深度流程与架构演进（已完成核心能力）
+## P3 · 深度流程与架构演进（已完成）
 
 ### 17 · 其余重 I/O 同步命令异步化 & Rust 事件推送
 
@@ -210,14 +210,32 @@
   - 新增纯函数拆分工具 [chapterSplit.ts](../src/lib/chapterSplit.ts)，支持中文「第X章/节/回/篇/卷/部」、序言/尾声、英文 `Chapter` 与 Markdown `#`/`##` 标题识别（过滤带句末标点的普通正文句，标记超 10 万字章节）；
   - [ProjectPage.vue](../src/modules/projects/ProjectPage.vue) 新增「章节精讲管理」面板（已保存章节总览、一键编辑/进入内容创作/安全删除确认，以及「批量拆分导入章节」支持选择 TXT/Markdown 或粘贴全文、勾选过滤、在线改名与逐章容错导入），并同步更新 [ProjectNavigation.vue](../src/components/ProjectNavigation.vue) 顶部范围缓存；
   - [ProjectChapters.vue](../src/modules/projects/ProjectChapters.vue) 新增「保存并进入内容创作」快捷按钮，保存后直接进入该章内容创作页。
-- **音频波形与语音提醒内存调优（边界说明）**：
-  - [audioWaveform.ts](../src/services/audioWaveform.ts) 将波形峰值缓存由 4 条升级为 32 条真 LRU（约 64 KB），降低长音频列表滚屏重复解码；
-  - [voiceReminders.ts](../src/services/voiceReminders.ts) 将 `received` 去重集合收敛至 500 条上限以防长会话无限增长；
-  - **暂缓项说明**：① `src/assets/voice/*.wav`（20 份约 4.2 MB）因既有回归测试（`tests/voice-reminders.test.ts`）明确校验离线 `RIFF/WAVE` 无损 PCM 头及重复 `fetch` 契约，本轮按 `AGENTS.md` 原则不删除或弱化既有测试，保留原离线 `.wav` 打包；② 四大核心页面（`CoversPage`/`PublishingPage`/`WritingPage`/`VideoPage`）的大规模组件拆分属于纯结构重构，留作后续独立任务按需渐进拆分。
+- **离线语音包 MP3 瘦身、波形缓存与四大核心页面拆瘦**：
+  - 20 份离线语音提醒文件由 `src/assets/voice/*.wav`（4,247.8 KB）经 FFmpeg 统一转码为 64 kbps 单声道 22050 Hz `src/assets/voice/*.mp3`（**785.5 KB**，净减 **3,462.3 KB / 81.5%**），同步更新 [generate-voice-reminders.ps1](../scripts/generate-voice-reminders.ps1)、[voice-reminders.test.ts](../tests/voice-reminders.test.ts) 与 [creator-delivery.mjs](../tests/browser/creator-delivery.mjs)；
+  - [voiceReminders.ts](../src/services/voiceReminders.ts) 切换至 `*.mp3`、新增按 `AudioContext` 隔离的 `WeakMap` 已解码 `AudioBuffer` 缓存（重复播报免 `fetch` 与免重解码），并将 `received` 去重集合收敛至 500 条上限；
+  - [audioWaveform.ts](../src/services/audioWaveform.ts) 将波形峰值缓存由 4 条升级为 32 条真 LRU（约 64 KB）；
+  - 将四大核心工作台页面按高内聚子领域拆分为 16 个清晰模块（4 页主文件共缩减 **2,567 行**）：
+    - [CoversPage.vue](../src/modules/covers/CoversPage.vue)（1,964 → 1,206 行）：拆出 `CoverStyleTab.vue`、`CoverBackgroundTab.vue`、`CoverBackgroundAdjustments.vue`、`CoverHistoryPanel.vue`；
+    - [PublishingPage.vue](../src/modules/publishing/PublishingPage.vue)（1,913 → 1,225 行）：拆出 `PublishCopyCard.vue`、`PublishAssetsCard.vue`、`PublishSettingsCard.vue`、`PublishRecordDialog.vue`；
+    - [WritingPage.vue](../src/modules/writing/WritingPage.vue)（1,584 → 921 行）：拆出 `writingFields.ts`、`WritingRevisionPanel.vue`、`WritingAudioPanel.vue`、`WritingCandidatePanel.vue`、`WritingHistoryPanel.vue`；
+    - [VideoPage.vue](../src/modules/video/VideoPage.vue)（1,514 → 1,056 行）：拆出 `VideoSetupPanel.vue`、`VideoStoryboardPanel.vue`、`VideoPreviewPanel.vue`。
 - **验收标准**：
   - [x] 环境探针缓存命中、路径缺失自动失效、失败不缓存与 `invalidate_cache` 清空通过 Rust 单测；
   - [x] `delete_chapter` 删除空章节/草稿与拒绝删除已创作章节通过 Rust 单测；
-  - [x] 拆章算法、「保存并进入内容创作」及波形 >4 条 LRU 缓存均通过 Vitest 单测。
+  - [x] 拆章算法、「保存并进入内容创作」、波形 >4 条 LRU、离线 MP3 语音与 `AudioBuffer` 缓存及四大页面全套行为回归均通过全量 Vitest（43/43 文件、725/725 项）。
+
+---
+
+## P3 收尾（语音包瘦身与大页面拆瘦）验证记录（2027-01-02）
+
+| 命令 | 结果 |
+| :--- | :--- |
+| `npm run lint`（`eslint . --max-warnings 0`） | 退出码 0（0 errors, 0 warnings） |
+| `npm run build`（`vue-tsc --noEmit && vite build`） | 退出码 0（20 份语音打包产物为 30.76–58.55 kB `.mp3`） |
+| `npx vitest run --maxWorkers=2` | **43/43 文件、725/725 项全部通过** |
+| `git diff --check` | 退出码 0 |
+
+**未覆盖范围**：本轮仅改前端组件、静态语音资源与生成脚本（未修改 Rust 源码）；尚未在桌面实机听检 20 条 MP3 语音播报与四大拆分页交互。
 
 ---
 

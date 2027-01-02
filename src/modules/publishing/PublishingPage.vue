@@ -7,12 +7,8 @@ import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { DateTimePicker } from '@/components/ui/date-time-picker'
-import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import * as api from '../../services/publishing'
@@ -34,13 +30,14 @@ import AppIcon from '../../components/AppIcon.vue'
 import PageLoading from '../../components/PageLoading.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
 import OperationFeedback from '../../components/OperationFeedback.vue'
-import CoverThumbnail from '../../components/CoverThumbnail.vue'
 import AutomationAccountPreference from '../../components/AutomationAccountPreference.vue'
 import DouyinVerification from './DouyinVerification.vue'
-import ConfirmAction from '../../components/ConfirmAction.vue'
+import PublishCopyCard from './PublishCopyCard.vue'
+import PublishAssetsCard from './PublishAssetsCard.vue'
+import PublishSettingsCard from './PublishSettingsCard.vue'
+import PublishRecordDialog, { type PublishRecordForm } from './PublishRecordDialog.vue'
 import { requestConfirmation } from '../../composables/useConfirmation'
 import { useCopyFeedback } from '../../composables/useCopyFeedback'
-import CopyButton from '../../components/CopyButton.vue'
 const clipboard = useCopyFeedback()
 const copiedField = clipboard.copied
 
@@ -398,6 +395,8 @@ function locateMissing(key: string) {
   globalThis.document.getElementById(action && !canReview.value ? 'publish-confirmation-help' : target)?.focus()
 }
 function resetReview() { draft.value.titleConfirmed = false; draft.value.coversConfirmed = false }
+function patchDraft(patch: Partial<PublishInput>) { Object.assign(draft.value, patch) }
+function patchRecord(patch: Partial<PublishRecordForm>) { Object.assign(record.value, patch) }
 async function showAssets() {
   assetsOpen.value = true
   await nextTick()
@@ -712,626 +711,72 @@ onMounted(() => { if (desktop) void loadTask() })
       </Collapsible>
       <form @submit.prevent="save">
         <div class="grid grid-cols-1 items-start gap-5 min-[1101px]:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
-          <Card
-            as="section"
-            class="gap-0 p-6 shadow-none max-[560px]:p-5"
-          >
-            <div class="mb-6 flex items-center gap-3">
-              <span class="grid size-[38px] shrink-0 place-items-center rounded-lg border border-info/30 bg-info/7 text-info"><AppIcon name="pen" /></span><div>
-                <h2 class="m-0 font-sans text-base font-semibold text-heading">
-                  发布文字
-                </h2><p class="mt-1 mb-0 text-xs leading-[1.7] text-muted-foreground">
-                  把这一期内容介绍给观众
-                </p>
-              </div>
-            </div>
-            <label
-              for="publish-writing-version"
-              class="mb-1.5"
-            >文案来源版本</label>
-            <Select
-              :model-value="draft.writingVersionId"
-              :disabled="busy || taskLocked || recordOpen"
-              @update:model-value="selectWriting"
-            >
-              <SelectTrigger
-                id="publish-writing-version"
-                class="w-full min-w-0 text-info"
-              >
-                <SelectValue placeholder="请选择历史文案，或手动填写" />
-              </SelectTrigger>
-              <SelectContent class="w-(--reka-select-trigger-width)">
-                <SelectItem :value="null">
-                  手动填写 / 旧任务未记录来源
-                </SelectItem>
-                <SelectItem
-                  v-for="version in writing"
-                  :key="version.id"
-                  :value="version.id"
-                >
-                  v{{ version.versionNo }} · {{ version.content.title }} · {{ new Date(version.createdAt).toLocaleString() }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <p class="muted mt-2 mb-0 font-sans text-xs leading-[1.8]">
-              选择后带入标题、内容和标签，仍可编辑；保存任务后固定文字快照与来源版本。
-            </p>
-            <div class="mt-4 mb-1.5 flex items-baseline justify-between gap-3">
-              <label
-                for="publish-title"
-                class="m-0 font-bold text-foreground"
-              >{{ isKuaishou ? '任务标题（选填，仅书引显示）' : '发布标题' }}</label>
-              <span
-                id="publish-title-count"
-                class="font-mono text-xs leading-[18px] text-muted-foreground"
-              >{{ titleCount }} / 30</span>
-            </div>
-            <Input
-              id="publish-title"
-              v-model="draft.title"
-              class="h-[42px] text-base font-semibold"
-              :disabled="busy || taskLocked || recordOpen"
-              maxlength="30"
-              aria-describedby="publish-title-count"
-              @input="draft.titleConfirmed = false"
-            />
-            <div class="mt-4 mb-1.5 flex items-baseline justify-between gap-3">
-              <label
-                for="publish-description"
-                class="m-0 font-bold text-foreground"
-              >{{ isKuaishou ? '作品描述' : '发布内容' }}</label>
-              <span
-                id="publish-description-count"
-                class="font-mono text-xs leading-[18px] text-muted-foreground"
-              >{{ descriptionCount }} / 1000</span>
-            </div>
-            <Textarea
-              id="publish-description"
-              v-model="draft.description"
-              class="block min-h-[320px] px-3.5 py-3 text-sm leading-[1.8]"
-              :disabled="busy || taskLocked || recordOpen"
-              rows="10"
-              maxlength="1000"
-              aria-describedby="publish-description-count"
-              @input="draft.titleConfirmed = false"
-            />
-            <label
-              for="publish-tags"
-              class="mt-4 mb-1.5 font-bold text-foreground"
-            >发布标签（可编辑）</label>
-            <Input
-              id="publish-tags"
-              v-model="draft.tags"
-              class="text-sm font-normal text-primary"
-              :disabled="busy || taskLocked || recordOpen"
-              maxlength="500"
-              placeholder="#读书 #好书分享"
-              :aria-invalid="!!tagsError"
-              aria-describedby="publish-tags-help publish-tags-error"
-              @input="draft.titleConfirmed = false"
-            />
-            <p
-              v-show="!!tagsError"
-              id="publish-tags-error"
-              class="error"
-              role="status"
-            >
-              {{ tagsError }}
-            </p>
-            <p
-              id="publish-tags-help"
-              class="muted mt-2 mb-0 font-sans text-xs leading-[1.8]"
-            >
-              从所选文案版本带入，多个 #标签 用空格分隔。{{ isKuaishou ? '话题会追加到作品描述，建议选 1–3 个并在快手核对。' : '辅助发布时自动追加到抖音内容末尾。' }}也可留空。
-            </p>
-            <div
-              class="mt-6 border-t border-border pt-2"
-              aria-label="复制发布文字"
-            >
-              <div class="actions wrap mt-4 max-[560px]:[&>button]:flex-auto">
-                <CopyButton
-                  label="复制标题"
-                  :copied="copiedField === 'title'"
-                  :disabled="!draft.title"
-                  @click="copy('title')"
-                />
-                <CopyButton
-                  label="复制内容"
-                  :copied="copiedField === 'description'"
-                  :disabled="!draft.description"
-                  @click="copy('description')"
-                />
-                <CopyButton
-                  label="复制标签"
-                  :copied="copiedField === 'tags'"
-                  :disabled="!draft.tags"
-                  @click="copy('tags')"
-                />
-                <CopyButton
-                  label="一键复制全部"
-                  class="border-transparent bg-primary font-semibold text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
-                  :copied="copiedField === 'all'"
-                  :disabled="(!isKuaishou && !draft.title) || !draft.description"
-                  @click="copy('all')"
-                />
-              </div>
-              <span
-                class="sr-only"
-                role="status"
-                aria-live="polite"
-              >{{ copiedField ? '已复制' : '' }}</span>
-            </div>
-          </Card>
-          <Card
-            as="section"
-            class="gap-0 p-6 shadow-none max-[560px]:p-5"
-          >
-            <div class="mb-6 flex items-center gap-3">
-              <span class="grid size-[38px] shrink-0 place-items-center rounded-lg border border-[var(--active-border)] bg-accent text-primary"><AppIcon name="video" /></span><div>
-                <h2 class="m-0 font-sans text-base font-semibold text-heading">
-                  作品素材
-                </h2><p class="mt-1 mb-0 text-xs leading-[1.7] text-muted-foreground">
-                  {{ isKuaishou ? '选择成片，封面可在快手截取' : '核对原声、最终成片与发布封面' }}
-                </p>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
-              <AppIcon
-                name="headphones"
-                class="text-primary"
-              /><span>制作原声{{ isKuaishou ? '（选填）' : '' }}</span><span
-                class="ml-auto text-xs font-normal"
-                :class="audio?.existsStatus === 'available' ? 'text-primary' : 'text-warning'"
-              >{{ audio?.existsStatus === 'available' ? '文件可用' : audio ? '文件不可用' : isKuaishou ? '可省略' : '待选择' }}</span>
-            </div>
-            <label
-              for="publish-audio"
-              class="mt-4 mb-1.5"
-            >音频成品</label>
-            <Select
-              v-model="draft.audioAssetId"
-              :disabled="busy || taskLocked || recordOpen"
-              @update:model-value="resetReview"
-            >
-              <SelectTrigger
-                id="publish-audio"
-                class="w-full min-w-0"
-              >
-                <SelectValue>{{ audio ? assetLabel(audio) : '请选择用于制作的音频' }}</SelectValue>
-              </SelectTrigger>
-              <SelectContent class="w-(--reka-select-trigger-width)">
-                <SelectItem :value="null">
-                  请选择用于制作的音频
-                </SelectItem>
-                <SelectItem
-                  v-for="file in audios"
-                  :key="file.id"
-                  :value="file.id"
-                >
-                  {{ assetLabel(file) }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <p
-              v-if="audio"
-              class="file-path"
-              :title="displayPath(audio.filePath)"
-            >
-              {{ displayPath(audio.filePath) }}
-            </p>
-            <Button
-              v-if="audio"
-              type="button"
-              variant="ghost"
-              size="sm"
-              :disabled="busy || audio.existsStatus !== 'available'"
-              @click="run(() => openAsset(audio!.id))"
-            >
-              <AppIcon name="play" />试听原声
-            </Button>
-            <p
-              v-if="audio && audio.existsStatus !== 'available'"
-              class="error"
-            >
-              音频文件不可用，请点击「关联或重新定位素材」。
-            </p>
-            <p
-              v-if="!isKuaishou && !audios.length"
-              class="muted"
-            >
-              先在 <RouterLink :to="{ path: `/projects/${id}/writing`, query: { ...chapterQuery(chapterId), tab: 'audio' } }">
-                音频制作
-              </RouterLink> 导入音频成品；音频仅用于制作记录，不会上传平台。
-            </p>
-            <div class="mt-6 flex flex-wrap items-center gap-2 border-t border-border pt-5 text-[13px] font-semibold">
-              <AppIcon
-                name="video"
-                class="text-primary"
-              /><span>最终成片</span><span
-                class="ml-auto text-xs font-normal"
-                :class="videoReady ? 'text-primary' : 'text-warning'"
-              >{{ !video ? '待选择' : videoInfoError || video.existsStatus !== 'available' ? '文件不可用' : !videoInfo ? '读取中' : videoReady ? '已读取' : '需要更换' }}</span>
-            </div>
-            <label
-              for="publish-video"
-              class="mt-4 mb-1.5"
-            >最终成片</label>
-            <Select
-              v-model="draft.videoAssetId"
-              :disabled="busy || taskLocked || recordOpen"
-              @update:model-value="resetReview"
-            >
-              <SelectTrigger
-                id="publish-video"
-                class="w-full min-w-0"
-              >
-                <SelectValue>{{ video ? assetLabel(video) : '请选择最终成片' }}</SelectValue>
-              </SelectTrigger>
-              <SelectContent class="w-(--reka-select-trigger-width)">
-                <SelectItem :value="null">
-                  请选择最终成片
-                </SelectItem>
-                <SelectItem
-                  v-for="file in videos"
-                  :key="file.id"
-                  :value="file.id"
-                >
-                  {{ assetLabel(file) }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <p
-              v-if="video"
-              class="file-path"
-              :title="displayPath(video.filePath)"
-            >
-              {{ displayPath(video.filePath) }}
-            </p>
-            <p
-              v-if="videoInfo"
-              class="mt-2.5 mb-0 flex flex-wrap gap-3 text-xs text-muted-foreground"
-            >
-              {{ videoInfo.width }} × {{ videoInfo.height }}<span>{{ Math.round(videoInfo.durationSeconds) }} 秒</span><span>{{ videoInfo.hasAudio ? '含音轨' : '缺少音轨' }}</span>
-            </p>
-            <p
-              v-if="videoInfoError"
-              class="error"
-            >
-              {{ videoInfoError }}
-            </p>
-            <Button
-              v-if="video"
-              type="button"
-              variant="ghost"
-              size="sm"
-              :disabled="busy || video.existsStatus !== 'available'"
-              @click="run(() => openAsset(video!.id))"
-            >
-              <AppIcon name="play" />预览成片
-            </Button>
-            <p
-              v-if="video && video.existsStatus !== 'available'"
-              class="error"
-            >
-              视频文件不可用，请点击「关联或重新定位素材」。
-            </p>
-            <p
-              v-if="!videos.length"
-              class="muted"
-            >
-              可在视频制作中生成并选用成片，也可关联外部成片。发布检查会验证 MP4/MOV 文件、可读取画面和音轨。
-            </p>
-            <Button
-              v-if="!taskLocked"
-              type="button"
-              variant="outline"
-              :disabled="busy || recordOpen"
-              @click="showAssets"
-            >
-              关联或重新定位素材
-            </Button>
-            <div class="mt-6 flex flex-wrap items-center gap-2 border-t border-border pt-5 text-[13px] font-semibold">
-              <AppIcon
-                name="image"
-                class="text-[var(--cover-accent)]"
-              /><span>封面展示台</span><span class="ml-auto text-xs font-normal text-[var(--cover-accent)]">{{ isKuaishou ? '可选图片或视频帧' : '已选 ' + coverIds.length + ' / 2' }}</span>
-            </div>
-            <div
-              class="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-[var(--cover-border)] bg-[color-mix(in_srgb,var(--cover-accent)_3%,var(--terminal))] px-3 pt-4 pb-3 max-[560px]:gap-2 max-[560px]:px-2 max-[560px]:py-3"
-              aria-label="本次发布封面"
-            >
-              <div
-                v-for="(cover, index) in [selectedLandscape, selectedPortrait]"
-                :key="index === 0 ? 'landscape' : 'portrait'"
-                class="delivery-cover min-w-0"
-              >
-                <CoverThumbnail
-                  v-if="cover"
-                  :cover="cover"
-                  expandable
-                />
-                <div
-                  v-else
-                  class="grid h-[188px] content-center justify-items-center gap-3 rounded-lg border border-dashed border-[var(--cover-border)] text-xs text-muted-foreground max-[560px]:h-[156px]"
-                >
-                  <AppIcon
-                    name="image"
-                    class="size-7 text-[var(--cover-accent)]"
-                  /><span>待选择{{ index === 0 ? '横版' : '竖版' }}封面</span>
-                </div>
-                <p class="mt-2 mb-0 text-xs text-[var(--cover-accent)]">
-                  {{ index === 0 ? '横版 4:3' : '竖版 3:4' }}
-                </p>
-              </div>
-            </div>
-            <div class="form-grid publish-cover-selects mt-1 max-[560px]:grid-cols-1">
-              <div>
-                <label for="publish-landscape">横版封面 · 4:3</label><Select
-                  v-model="draft.landscapeCoverId"
-                  :disabled="busy || taskLocked || recordOpen"
-                  @update:model-value="draft.coversConfirmed = false"
-                >
-                  <SelectTrigger
-                    id="publish-landscape"
-                    class="w-full min-w-0"
-                  >
-                    <SelectValue placeholder="请选择" />
-                  </SelectTrigger>
-                  <SelectContent class="w-(--reka-select-trigger-width)">
-                    <SelectItem :value="null">
-                      请选择已导出封面
-                    </SelectItem><SelectItem
-                      v-for="cover in landscape"
-                      :key="cover.id"
-                      :value="cover.id"
-                    >
-                      v{{ cover.versionNo }} · {{ cover.config.title }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label for="publish-portrait">竖版封面 · 3:4</label><Select
-                  v-model="draft.portraitCoverId"
-                  :disabled="busy || taskLocked || recordOpen"
-                  @update:model-value="draft.coversConfirmed = false"
-                >
-                  <SelectTrigger
-                    id="publish-portrait"
-                    class="w-full min-w-0"
-                  >
-                    <SelectValue placeholder="请选择" />
-                  </SelectTrigger>
-                  <SelectContent class="w-(--reka-select-trigger-width)">
-                    <SelectItem :value="null">
-                      请选择已导出封面
-                    </SelectItem><SelectItem
-                      v-for="cover in portrait"
-                      :key="cover.id"
-                      :value="cover.id"
-                    >
-                      v{{ cover.versionNo }} · {{ cover.config.title }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <p
-              v-if="!isKuaishou && (!landscape.length || !portrait.length)"
-              class="muted"
-            >
-              请先在 <RouterLink :to="{ path: `/projects/${id}/covers`, query: chapterQuery(chapterId) }">
-                封面工坊
-              </RouterLink> 一次导出横版和竖版两张封面。
-            </p>
-          </Card>
-          <Card
-            as="section"
-            class="gap-0 p-6 shadow-none min-[1101px]:col-span-2 max-[560px]:p-5"
-            aria-labelledby="publish-settings-heading"
-          >
-            <div class="mb-[18px] flex flex-wrap items-center justify-between gap-3">
-              <h2
-                id="publish-settings-heading"
-                class="m-0 font-sans text-base font-semibold text-heading"
-              >
-                {{ platformLabel }}发布设置
-              </h2>
-              <div
-                v-if="isKuaishou && !taskLocked"
-                class="flex flex-wrap items-center gap-2"
-              >
-                <Button
-                  id="publish-kuaishou-save-preset"
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  :disabled="busy || recordOpen"
-                  @click="saveKuaishouPreset"
-                >
-                  <AppIcon name="save" />{{ kuaishouPreset ? '更新默认设置' : '保存为默认设置' }}
-                </Button>
-                <Button
-                  v-if="kuaishouPreset"
-                  id="publish-kuaishou-clear-preset"
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  :disabled="busy || recordOpen"
-                  @click="clearKuaishouPreset"
-                >
-                  清除默认
-                </Button>
-              </div>
-            </div>
-            <p
-              v-if="isKuaishou && kuaishouPreset && !taskLocked"
-              class="muted -mt-2 mb-4"
-            >
-              已保存快手默认设置：新建快手任务自动套用当前配置{{ kuaishouPreset.publishMode === 'scheduled' ? `，定时时间自动顺延至上一篇的下一天${kuaishouPreset.scheduledTime ? ` ${kuaishouPreset.scheduledTime}` : ''}` : '' }}。
-            </p>
-            <div class="form-grid">
-              <div v-if="isKuaishou">
-                <label for="publish-visibility">可见范围</label>
-                <Select
-                  v-model="draft.visibility"
-                  :disabled="busy || taskLocked || recordOpen"
-                >
-                  <SelectTrigger id="publish-visibility">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="public">
-                      公开
-                    </SelectItem>
-                    <SelectItem value="friends">
-                      好友可见
-                    </SelectItem>
-                    <SelectItem value="private">
-                      私密
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                <p class="muted">
-                  私密对应快手的「仅自己可见」。正式发布前请核对查看权限。
-                </p>
-              </div>
-              <div v-else>
-                <label
-                  class="check-label"
-                  for="publish-allow-download"
-                >
-                  <Checkbox
-                    id="publish-allow-download"
-                    v-model="draft.allowDownload"
-                    :disabled="busy || taskLocked || recordOpen"
-                    aria-describedby="publish-download-help"
-                  />允许保存视频
-                </label>
-                <p
-                  id="publish-download-help"
-                  class="muted"
-                >
-                  允许其他用户将本条作品保存到本地；取消后会在抖音设置为「不允许」。
-                </p>
-              </div>
-              <div>
-                <label for="publish-mode">发布时间</label>
-                <Select
-                  v-model="publishMode"
-                  :disabled="busy || taskLocked || recordOpen"
-                >
-                  <SelectTrigger id="publish-mode">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="immediate">
-                      立即发布
-                    </SelectItem>
-                    <SelectItem value="scheduled">
-                      定时发布
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                <template v-if="publishMode === 'scheduled'">
-                  <label for="publish-scheduled-at">定时发布时间（北京时间）</label>
-                  <DateTimePicker
-                    id="publish-scheduled-at"
-                    v-model="scheduledTime"
-                    :min-date="scheduleDateRange.minDate"
-                    :max-date="scheduleDateRange.maxDate"
-                    :disabled="busy || taskLocked || recordOpen"
-                    :aria-invalid="!!scheduleError"
-                    aria-describedby="publish-schedule-help publish-schedule-error"
-                  />
-                  <p
-                    v-show="!!scheduleError"
-                    id="publish-schedule-error"
-                    class="error"
-                    role="status"
-                  >
-                    {{ scheduleError }}
-                  </p>
-                </template>
-                <p
-                  id="publish-schedule-help"
-                  class="muted"
-                >
-                  {{ isKuaishou ? '快手定时发布支持北京时间 1 小时后至 12 天内；辅助上传后请在快手核对设置，定时作品实际发布后再记录成功。' : '设置随本次任务保存并填入官方页。定时范围以当前抖音账号为准；定时作品实际发布后再记录成功。' }}
-                </p>
-              </div>
-              <div v-if="isKuaishou">
-                <label for="publish-collection">加入合集 <span class="optional">选填</span></label>
-                <Input
-                  id="publish-collection"
-                  v-model="kuaishouCollection"
-                  list="publish-collection-options"
-                  maxlength="200"
-                  placeholder="填写快手账号已有合集完整名称，留空则不加入合集"
-                  :disabled="busy || taskLocked || recordOpen"
-                  aria-describedby="publish-collection-hint"
-                  @blur="normalizeKuaishouCollection"
-                />
-                <datalist id="publish-collection-options">
-                  <option
-                    v-for="name in collectionOptions"
-                    :key="name"
-                    :value="name"
-                  />
-                </datalist>
-                <p
-                  id="publish-collection-hint"
-                  class="muted"
-                >
-                  留空表示不加入合集；请填写当前快手账号已有的合集完整名称，辅助上传时按名选中，无法唯一匹配会提示人工核对。
-                </p>
-              </div>
-              <div v-if="isKuaishou">
-                <label class="mb-2">互动设置</label>
-                <div class="flex flex-wrap items-center gap-x-5 gap-y-2.5">
-                  <label
-                    class="check-label m-0"
-                    for="publish-kuaishou-duet"
-                  >
-                    <Checkbox
-                      id="publish-kuaishou-duet"
-                      v-model="kuaishouAllowDuet"
-                      :disabled="busy || taskLocked || recordOpen"
-                      aria-describedby="publish-kuaishou-interaction-help"
-                    />允许别人跟我拍同框
-                  </label>
-                  <label
-                    class="check-label m-0"
-                    for="publish-kuaishou-download"
-                  >
-                    <Checkbox
-                      id="publish-kuaishou-download"
-                      v-model="draft.allowDownload"
-                      :disabled="busy || taskLocked || recordOpen"
-                      aria-describedby="publish-kuaishou-interaction-help"
-                    />允许下载此作品
-                  </label>
-                  <label
-                    class="check-label m-0"
-                    for="publish-kuaishou-nearby"
-                  >
-                    <Checkbox
-                      id="publish-kuaishou-nearby"
-                      v-model="kuaishouShowNearby"
-                      :disabled="busy || taskLocked || recordOpen"
-                      aria-describedby="publish-kuaishou-interaction-help"
-                    />作品展示在同城页
-                  </label>
-                </div>
-                <p
-                  id="publish-kuaishou-interaction-help"
-                  class="muted"
-                >
-                  对应快手「互动设置」；若快手对超长视频禁用某项（如拍同框），辅助上传会自动跳过该项并提示核对。
-                </p>
-              </div>
-            </div>
-          </Card>
+          <PublishCopyCard
+            :draft="draft"
+            :writing="writing"
+            :is-kuaishou="isKuaishou"
+            :disabled="busy || taskLocked || recordOpen"
+            :title-count="titleCount"
+            :description-count="descriptionCount"
+            :tags-error="tagsError"
+            :copied-field="copiedField"
+            @select-writing="selectWriting"
+            @patch-draft="patchDraft"
+            @copy="copy"
+          />
+          <PublishAssetsCard
+            :project-id="id"
+            :chapter-id="chapterId"
+            :draft="draft"
+            :is-kuaishou="isKuaishou"
+            :disabled="busy || taskLocked || recordOpen"
+            :busy="busy"
+            :task-locked="taskLocked"
+            :record-open="recordOpen"
+            :audios="audios"
+            :videos="videos"
+            :audio="audio"
+            :video="video"
+            :video-info="videoInfo"
+            :video-info-error="videoInfoError"
+            :video-ready="videoReady"
+            :landscape="landscape"
+            :portrait="portrait"
+            :selected-landscape="selectedLandscape"
+            :selected-portrait="selectedPortrait"
+            :cover-count="coverIds.length"
+            @patch-draft="patchDraft"
+            @reset-review="resetReview"
+            @open-asset="assetId => run(() => openAsset(assetId))"
+            @show-assets="showAssets"
+          />
+          <PublishSettingsCard
+            :draft="draft"
+            :platform-label="platformLabel"
+            :is-kuaishou="isKuaishou"
+            :task-locked="taskLocked"
+            :disabled="busy || taskLocked || recordOpen"
+            :busy="busy"
+            :record-open="recordOpen"
+            :kuaishou-preset="kuaishouPreset"
+            :publish-mode="publishMode"
+            :scheduled-time="scheduledTime"
+            :schedule-date-range="scheduleDateRange"
+            :schedule-error="scheduleError"
+            :kuaishou-collection="kuaishouCollection"
+            :collection-options="collectionOptions"
+            :kuaishou-allow-duet="kuaishouAllowDuet"
+            :kuaishou-show-nearby="kuaishouShowNearby"
+            @patch-draft="patchDraft"
+            @save-kuaishou-preset="saveKuaishouPreset"
+            @clear-kuaishou-preset="clearKuaishouPreset"
+            @update:publish-mode="publishMode = $event"
+            @update:scheduled-time="scheduledTime = $event"
+            @update:kuaishou-collection="kuaishouCollection = $event"
+            @normalize-kuaishou-collection="normalizeKuaishouCollection"
+            @update:kuaishou-allow-duet="kuaishouAllowDuet = $event"
+            @update:kuaishou-show-nearby="kuaishouShowNearby = $event"
+          />
           <div
             v-if="!taskLocked"
             class="flex flex-wrap items-center justify-between gap-3 min-[1101px]:col-span-2 max-[560px]:[&>button]:flex-auto"
@@ -1776,138 +1221,25 @@ onMounted(() => { if (desktop) void loadTask() })
           </p>
         </Alert>
       </Card>
-      <ConfirmAction
+      <PublishRecordDialog
         v-if="recordOpen"
-        class="publish-record-dialog"
-        title="记录发布成功"
-        confirm-label="确认已发布并保存"
-        form="publish-record-form"
-        :destructive="false"
-        :disabled="!record.publishedAt || (isKuaishou && !record.postUrl.trim())"
+        :platform-label="platformLabel"
+        :is-kuaishou="isKuaishou"
         :busy="busy"
+        :assisted-supported="assistedSupported"
+        :record-time-zone="recordTimeZone"
+        :record="record"
+        :next-tasks="nextTasks"
+        :next-task-id="nextTaskId"
         @cancel="recordOpen = false"
-      >
-        <p class="publish-record-description">
-          请在{{ platformLabel }}看到作品发布成功后再保存。审核中或定时等待中，请等待实际发布；<template v-if="isKuaishou">
-            快手任务需要填写作品链接。
-          </template>
-        </p>
-        <form
-          id="publish-record-form"
-          @submit.prevent="recordSuccess()"
-        >
-          <fieldset
-            class="publish-record-fields"
-            :disabled="busy"
-          >
-            <div class="publish-record-field">
-              <label for="published-at">实际发布时间</label>
-              <DateTimePicker
-                id="published-at"
-                v-model="record.publishedAt"
-                :time-zone="recordTimeZone"
-                :disabled="busy"
-              />
-            </div>
-            <div class="publish-record-field">
-              <label for="post-url">作品链接 <span
-                v-if="!isKuaishou"
-                class="optional"
-              >选填</span><span v-else>（必填）</span></label>
-              <Input
-                id="post-url"
-                v-model="record.postUrl"
-                type="url"
-                maxlength="2048"
-                placeholder="粘贴已发布作品的链接，如 https://…"
-              />
-            </div>
-            <div class="publish-record-field">
-              <label for="publish-notes">备注 <span class="optional">选填</span></label>
-              <Textarea
-                id="publish-notes"
-                v-model="record.notes"
-                class="min-h-28"
-                rows="4"
-                maxlength="2000"
-                placeholder="补充本次发布的说明，方便以后回顾"
-              />
-            </div>
-            <div
-              v-if="nextTasks.length"
-              class="publish-record-next publish-record-field"
-            >
-              <label for="publish-next-task">接下来处理的作品 <span class="optional">选填</span></label>
-              <Select
-                v-model="nextTaskId"
-                :disabled="busy"
-              >
-                <SelectTrigger
-                  id="publish-next-task"
-                  class="w-full min-w-0"
-                  aria-describedby="publish-next-help"
-                >
-                  <SelectValue placeholder="选择下一篇待发布作品" />
-                </SelectTrigger>
-                <SelectContent class="w-(--reka-select-trigger-width)">
-                  <SelectItem
-                    v-for="task in nextTasks"
-                    :key="task.id"
-                    :value="task.id"
-                  >
-                    {{ task.projectTitle }} · {{ task.title || task.description.slice(0, 30) }}{{ task.platform === 'kuaishou' ? ' · 快手' : '' }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <p
-                id="publish-next-help"
-                class="publish-record-help"
-              >
-                {{ assistedSupported ? '先保存本次记录，再开始所选作品的辅助发布。' : '先保存本次记录，再打开所选作品的发布准备页导出任务包并手动发布。' }}
-              </p>
-            </div>
-          </fieldset>
-        </form>
-        <template #actions>
-          <Button
-            v-if="nextTasks.length"
-            id="publish-record-next"
-            type="button"
-            form="publish-record-form"
-            variant="outline"
-            :disabled="busy || !nextTaskId || !record.publishedAt || (isKuaishou && !record.postUrl.trim())"
-            @click="($event.currentTarget as globalThis.HTMLButtonElement).form?.reportValidity() && recordSuccess(true)"
-          >
-            确认记录并准备下一篇
-            <AppIcon name="arrow" />
-          </Button>
-        </template>
-      </ConfirmAction>
+        @submit="recordSuccess"
+        @patch-record="patchRecord"
+        @update:next-task-id="nextTaskId = $event"
+      />
     </template>
   </div>
 </template>
 
 <style scoped>
-:global(.publish-record-dialog) { max-width: 600px; gap: 0; border-radius: 8px; background: var(--card); }
-:global(.publish-record-dialog > h2) { margin: 0; font-size: 20px; line-height: 1.5; }
-:global(.publish-record-dialog > .actions) { justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
-.publish-record-description { margin: 8px 0 24px; color: var(--muted-foreground); font-size: 13px; line-height: 1.7; }
-.publish-record-fields { display: grid; gap: 20px; }
-.publish-record-field { display: grid; min-width: 0; gap: 8px; }
-.publish-record-field label { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--foreground); }
-.publish-record-field .optional { margin-left: auto; }
-.publish-record-next { padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent); }
-.publish-record-help { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
-.delivery-cover :deep(figure) { padding: 0; margin: 0; border: 0; background: transparent; }
-.delivery-cover :deep(.cover-thumbnail-open) { height: 188px; padding: 8px; background: transparent; }
-.delivery-cover :deep(.cover-thumbnail-open img) { width: auto; height: auto; max-height: 168px; max-width: 100%; }
-.delivery-cover :deep(figcaption) { margin-top: 12px; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .is-published :deep(:disabled) { opacity: 1; }
-.publish-cover-selects :deep([data-slot='select-trigger']) { color: var(--cover-accent); }
-@media (max-width: 560px) {
-  :global(.publish-record-dialog) { padding: 20px; }
-  :global(.publish-record-dialog > .actions) { flex-direction: column; align-items: stretch; }
-  .delivery-cover :deep(.cover-thumbnail-open) { height: 156px; }
-  .delivery-cover :deep(.cover-thumbnail-open img) { max-height: 136px; }
-}
 </style>

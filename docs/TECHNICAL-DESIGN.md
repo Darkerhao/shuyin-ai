@@ -1,5 +1,12 @@
 # 书引 AI 技术设计文档
 
+## 离线语音包 MP3 瘦身与四大核心页面子组件拆分（2027-01-02）
+
+- **离线语音包瘦身与解码缓存**：将 `src/assets/voice/*.wav`（20 份 22050 Hz 单声道 PCM，共 4,247.8 KB）经 FFmpeg 统一转码为 64 kbps 单声道 22050 Hz `*.mp3`（共 **785.5 KB**，净减 3.46 MB / 81.5%），跨 Windows WebView2、macOS WKWebView 与 Linux WebKitGTK 均原生可解码；`scripts/generate-voice-reminders.ps1` 同步输出 `.mp3`；`voiceReminders.ts` 增加按 `AudioContext` 隔离的 `WeakMap` 已解码 `AudioBuffer` 缓存，同语音重复播报不再重复 `fetch` 或 `decodeAudioData`。
+- **四大核心页面高内聚拆分**：在不改变 DOM 标识、可访问性、表单状态归属与快捷键行为的前提下，将 `CoversPage.vue`（1,964→1,206 行，拆出 4 子组件）、`PublishingPage.vue`（1,913→1,225 行，拆出 4 子组件）、`WritingPage.vue`（1,584→921 行，拆出 4 子组件 + `writingFields.ts`）与 `VideoPage.vue`（1,514→1,056 行，拆出 3 子组件）合计缩减 2,567 行，子组件统一采用不可变 props + `patch*` / `update:*` 事件回传。
+
+本次改动无新依赖、无数据库变更、无 Rust/Tauri 权限变动。详见[2027-01-02 深度优化清单](PERFORMANCE-UI-UX-REVIEW-20270102.md)。
+
 ## 自动队列探针缓存、异步 IPC 事件推送与多章节批量管理（2027-01-02，P3）
 
 - **环境探针短期缓存**：`video/environment.rs` 增加 10 分钟 TTL 内存缓存（按 `(VideoSettings, needs_transcription, mode)` 索引），仅缓存全部通过的报告并在命中前复查关键可执行文件/目录仍存在；`automation.rs::start_automation` 改用 `inspect_cached`，`video_commands.rs` 在 `check_video_environment` 与 `save_video_settings` 时主动失效缓存。

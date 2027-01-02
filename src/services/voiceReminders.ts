@@ -3,13 +3,14 @@ import phrases from '../assets/voice/phrases.json'
 
 export type ReminderKind = keyof typeof phrases
 export interface WorkflowCompletion { id: string; kind: ReminderKind }
-const clips = import.meta.glob<string>('../assets/voice/*.wav', { eager: true, query: '?url', import: 'default' })
+const clips = import.meta.glob<string>('../assets/voice/*.mp3', { eager: true, query: '?url', import: 'default' })
 const storageKey = 'shuyin.voice-reminders'
 const enabled = ref(false)
 const playing = ref(false)
 const error = ref('')
 const received = new Set<string>()
 const sources = new Set<globalThis.AudioBufferSourceNode>()
+const decodedBuffers = new WeakMap<globalThis.AudioContext, Map<ReminderKind, globalThis.AudioBuffer>>()
 let context: globalThis.AudioContext | undefined
 let activated = false
 let pending = Promise.resolve()
@@ -60,9 +61,18 @@ export function playVoiceReminder(kind: ReminderKind) {
     if (!audio) throw new Error('audio_unavailable')
     if (audio.state !== 'running') await audio.resume()
     if (audio.state !== 'running') throw new Error('audio_unavailable')
-    const response = await globalThis.fetch(clips[`../assets/voice/${kind}.wav`]!)
-    if (!response.ok) throw new Error('clip_unavailable')
-    const buffer = await audio.decodeAudioData(await response.arrayBuffer())
+    let contextCache = decodedBuffers.get(audio)
+    if (!contextCache) {
+      contextCache = new Map()
+      decodedBuffers.set(audio, contextCache)
+    }
+    let buffer = contextCache.get(kind)
+    if (!buffer) {
+      const response = await globalThis.fetch(clips[`../assets/voice/${kind}.mp3`]!)
+      if (!response.ok) throw new Error('clip_unavailable')
+      buffer = await audio.decodeAudioData(await response.arrayBuffer())
+      contextCache.set(kind, buffer)
+    }
     if (!enabled.value || requestedEpoch !== epoch) return
     const source = audio.createBufferSource()
     source.buffer = buffer

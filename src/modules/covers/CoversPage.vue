@@ -1,16 +1,13 @@
 <script setup lang="ts">
 import { releaseObjectUrl } from '../../lib/objectUrl'
 import { chapterIdFromQuery, chapterOwner, chapterQuery } from '../../types/chapter'
-import { displayPath } from '@/lib/displayPath'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Slider } from '@/components/ui/slider'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import * as api from '../../services/covers'
@@ -19,7 +16,7 @@ import { generationJobs, generationKey, isGenerating, startBackgroundGeneration,
 import { emptyPublishing, type ModelProvider, type PublishingContent } from '../../types/ai'
 import { getChapter, getProject, isDesktop, linkAsset, listAssets, openProjectDirectory } from '../../services/projects'
 import { backgroundRect, coverPng, decodeBackground, renderCover, type CoverTextBounds } from '../../services/coverRenderer'
-import { applyCoverTemplate, coverLayout, blueGoldLayout, coverSizes, coverTemplates, newCover, coverWorkspace, recoverCoverWorkspace, normalizeCover, coverSizeIndex, type CoverWorkspace, type CoverConfig, type CoverVersion, type CoverPreset } from '../../types/cover'
+import { applyCoverTemplate, coverLayout, blueGoldLayout, coverSizes, newCover, coverWorkspace, recoverCoverWorkspace, normalizeCover, coverSizeIndex, type CoverWorkspace, type CoverConfig, type CoverVersion, type CoverPreset } from '../../types/cover'
 import type { Asset } from '../../types/project'
 import { useOperation } from '../../composables/useOperation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
@@ -32,10 +29,12 @@ import OperationFeedback from '../../components/OperationFeedback.vue'
 import ConfirmAction from '../../components/ConfirmAction.vue'
 import { requestConfirmation } from '../../composables/useConfirmation'
 import { useQueryState } from '../../composables/useQueryState'
-import CoverDesignPreview from '../../components/CoverDesignPreview.vue'
 import CoverThumbnail from '../../components/CoverThumbnail.vue'
 import CoverTextFields from '../../components/CoverTextFields.vue'
-import BlueGoldPreview from '../../components/BlueGoldPreview.vue'
+import CoverStyleTab from './CoverStyleTab.vue'
+import CoverBackgroundTab from './CoverBackgroundTab.vue'
+import CoverBackgroundAdjustments from './CoverBackgroundAdjustments.vue'
+import CoverHistoryPanel from './CoverHistoryPanel.vue'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
@@ -164,7 +163,6 @@ const coverView = ref('edit')
 const tabs = [{ value: 'text', label: '文字内容' }, { value: 'style', label: '排版样式' }, { value: 'background', label: '背景图片' }]
 const imageModels = ref<ModelProvider[]>([])
 const providerId = ref('')
-const selectedImageModel = computed(() => imageModels.value.find(model => model.id === providerId.value))
 const previewWidth = computed(() => [480, 300, 520][editor.value.activeSize]!)
 const backgroundOffset = computed(() => {
   if (!background.value) return { x: 0, y: 0 }
@@ -403,9 +401,8 @@ function applyTemplate(key: CoverConfig['templateId']) {
   presetId.value = null
   fadePreview()
 }
-function isTemplateApplied(key: CoverConfig['templateId']) {
-  if (key === 'blueGold') return isBlueGold.value
-  return draft.value.templateId === key && Object.entries(coverTemplates[key].style).every(([field, value]) => draft.value[field as keyof CoverConfig] === value)
+function patchDraft(patch: Partial<CoverConfig>) {
+  Object.assign(draft.value, patch)
 }
 function changeSize(index: number) {
   if (busy.value) return
@@ -910,652 +907,67 @@ onMounted(async () => {
                     </CollapsibleContent>
                   </Collapsible>
                 </TabsContent>
-                <TabsContent
-                  tabindex="-1"
-                  value="style"
-                  class="data-[state=active]:block"
-                >
-                  <section
-                    v-if="writing?.coverDesign"
-                    class="rounded-lg border border-border bg-[var(--terminal)] p-4"
-                    aria-label="AI 推荐排版"
-                  >
-                    <h3 class="m-0 mb-3 flex items-center gap-1.5 font-sans text-xs font-semibold leading-4 text-primary">
-                      <AppIcon name="sparkle" />AI 为本书推荐排版方案
-                    </h3>
-                    <CoverDesignPreview
-                      :design="writing.coverDesign"
-                      compact
-                    >
-                      <template #hint>
-                        <span class="sr-only">推荐底色蒙层 {{ Math.round(writing.coverDesign.overlayOpacity * 100) }}%</span>
-                      </template>
-                    </CoverDesignPreview>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      class="mt-3 w-full"
-                      :disabled="busy"
-                      @click="applyWritingDesign"
-                    >
-                      {{ isBlueGold ? '退出典藏蓝金，应用 AI 推荐排版' : '应用 AI 推荐排版' }}
-                    </Button>
-                  </section>
-                  <p
-                    v-else
-                    class="muted"
-                  >
-                    一键生成内容时会同时推荐字号与配色；也可直接选择下方样式。
-                  </p>
-                  <h3 class="mt-4 mb-2 font-sans text-xs font-semibold leading-4 text-[var(--text-secondary)]">
-                    精选推荐样式
-                  </h3>
-                  <div
-                    class="grid grid-cols-2 gap-2.5"
-                    aria-label="默认封面样式"
-                  >
-                    <Button
-                      v-for="(template, key) in coverTemplates"
-                      v-show="key !== 'ocean'"
-                      :key="key"
-                      type="button"
-                      variant="ghost"
-                      class="block h-auto min-w-0 whitespace-normal rounded-lg border border-transparent p-3 text-left font-sans transition-[border-color] duration-150 hover:border-primary aria-pressed:border-primary"
-                      :style="{ backgroundColor: template.style.backgroundColor, color: template.style.textColor }"
-                      :aria-label="template.label"
-                      :aria-pressed="isTemplateApplied(key)"
-                      :disabled="busy"
-                      @click="applyTemplate(key)"
-                    >
-                      <BlueGoldPreview
-                        v-if="key === 'blueGold'"
-                        :width="1920"
-                      />
-                      <template v-else>
-                        <span
-                          class="mb-1.5 block h-0.5 w-5"
-                          :style="{ backgroundColor: template.style.accentColor }"
-                        />
-                        <strong class="block text-xs leading-4">故事有引力</strong><span
-                          class="block text-xs leading-[14px]"
-                          :style="{ color: template.style.subtitleColor }"
-                        >一本书，一种新视角</span>
-                      </template>
-                      <b class="mt-2 block text-[11px] leading-[18px]">{{ template.label }} · {{ template.description.split(' · ')[0] }}</b>
-                    </Button>
-                  </div>
-                  <div class="mt-4 rounded-lg border border-border bg-[color-mix(in_srgb,var(--input-surface)_80%,transparent)] p-4 font-sans text-xs leading-4 [&_input[type=color]]:h-[34px] [&_input[type=color]]:cursor-pointer [&_input[type=color]]:p-0.5 [&_input[type=number]]:text-center">
-                    <div class="grid grid-cols-2 gap-3 [&>*]:min-w-0 [&_label]:m-0 [&_label]:mb-1">
-                      <div>
-                        <label for="cover-font">字体</label><Select
-                          v-model="draft.fontFamily"
-                          :disabled="busy"
-                        >
-                          <SelectTrigger
-                            id="cover-font"
-                            class="w-full min-w-0"
-                          >
-                            <SelectValue placeholder="请选择" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="serif">
-                              宋体 / 系统衬线
-                            </SelectItem><SelectItem value="sans">
-                              黑体 / 系统无衬线
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div v-if="!isBlueGold">
-                        <label for="cover-align">对齐方式</label><Select
-                          v-model="draft.align"
-                          :disabled="busy"
-                        >
-                          <SelectTrigger
-                            id="cover-align"
-                            class="w-full min-w-0"
-                          >
-                            <SelectValue placeholder="请选择" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="left">
-                              左对齐
-                            </SelectItem><SelectItem value="center">
-                              居中
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div>
-                        <label for="cover-title-size">标题字号</label><Input
-                          id="cover-title-size"
-                          v-model.number="draft.titleSize"
-                          type="number"
-                          :min="isBlueGold ? Math.round(layout.titleSize * .67) : 40"
-                          max="160"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label for="cover-subtitle-size">副标题字号</label><Input
-                          id="cover-subtitle-size"
-                          v-model.number="draft.subtitleSize"
-                          type="number"
-                          :min="isBlueGold ? 30 : 24"
-                          max="80"
-                          required
-                        />
-                      </div>
-                    </div>
-                    <div class="mt-3 grid grid-cols-2 gap-x-3 gap-y-4 border-t border-border pt-1 [&>*]:min-w-0 [&_label]:m-0 [&_label]:mb-1">
-                      <div>
-                        <label for="cover-text-color">主标题色</label><Input
-                          id="cover-text-color"
-                          v-model="draft.textColor"
-                          type="color"
-                          class="cursor-pointer p-1"
-                        />
-                      </div>
-                      <div>
-                        <label for="cover-subtitle-color">副标题色</label><Input
-                          id="cover-subtitle-color"
-                          v-model="draft.subtitleColor"
-                          type="color"
-                          class="cursor-pointer p-1"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <Collapsible
-                    class="mt-4 rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_60%,transparent)] p-3 text-xs text-muted-foreground"
-                    :unmount-on-hide="false"
-                  >
-                    <CollapsibleTrigger class="disclosure-trigger">
-                      更多排版设置与个人样式
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <label
-                        v-if="!isBlueGold"
-                        for="cover-position"
-                      >文字位置</label><Select
-                        v-if="!isBlueGold"
-                        v-model="draft.position"
-                        :disabled="busy"
-                      >
-                        <SelectTrigger
-                          id="cover-position"
-                          class="w-full min-w-0"
-                        >
-                          <SelectValue placeholder="请选择" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="top">
-                            靠上
-                          </SelectItem><SelectItem value="center">
-                            居中
-                          </SelectItem><SelectItem value="bottom">
-                            靠下
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <div class="mt-3 grid grid-cols-2 gap-x-3 gap-y-4 [&>*]:min-w-0 [&_label]:mt-4">
-                        <div>
-                          <label for="cover-bg-color">底色</label><Input
-                            id="cover-bg-color"
-                            v-model="draft.backgroundColor"
-                            type="color"
-                            class="cursor-pointer p-1"
-                          />
-                        </div>
-                        <div>
-                          <label for="cover-accent-color">点缀色</label><Input
-                            id="cover-accent-color"
-                            v-model="draft.accentColor"
-                            type="color"
-                            class="cursor-pointer p-1"
-                          />
-                        </div>
-                      </div>
-                      <label for="cover-preset">我的封面样式</label>
-                      <Select
-                        :model-value="presetId"
-                        :disabled="busy"
-                        @update:model-value="applyPreset"
-                      >
-                        <SelectTrigger
-                          id="cover-preset"
-                          class="w-full min-w-0"
-                        >
-                          <SelectValue placeholder="选择个人样式" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem
-                            v-for="preset in presets"
-                            :key="preset.id"
-                            :value="preset.id"
-                          >
-                            {{ preset.name }}
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <div class="mt-3 flex flex-wrap items-center gap-3">
-                        <Input
-                          v-model="presetName"
-                          aria-label="新样式名称"
-                          placeholder="给当前样式起个名字"
-                          maxlength="60"
-                          class="min-w-0 flex-1 basis-40"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          :disabled="busy || !presetName.trim()"
-                          @click="savePreset"
-                        >
-                          保存为我的样式
-                        </Button>
-                        <Button
-                          v-if="presetId"
-                          type="button"
-                          variant="outline"
-                          :disabled="busy"
-                          @click="deletingPreset = true"
-                        >
-                          删除样式
-                        </Button>
-                      </div>
-                      <p class="muted">
-                        复用品牌文字、字体、字号、颜色和布局；每本书的标题、背景与裁切单独保留。
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        :disabled="busy"
-                        @click="applyTemplate('ocean')"
-                      >
-                        蓝调纪实
-                      </Button>
-                    </CollapsibleContent>
-                  </Collapsible>
-                </TabsContent>
+                <CoverStyleTab
+                  :draft="draft"
+                  :busy="busy"
+                  :is-blue-gold="isBlueGold"
+                  :title-min-size="isBlueGold ? Math.round(layout.titleSize * .67) : 40"
+                  :writing-design="writing?.coverDesign"
+                  :presets="presets"
+                  :preset-id="presetId"
+                  :preset-name="presetName"
+                  @patch-draft="patchDraft"
+                  @apply-writing-design="applyWritingDesign"
+                  @apply-template="applyTemplate"
+                  @apply-preset="applyPreset"
+                  @update:preset-name="presetName = $event"
+                  @save-preset="savePreset"
+                  @delete-preset="deletingPreset = true"
+                />
               </fieldset>
             </form>
-            <TabsContent
-              tabindex="-1"
-              value="background"
-              class="space-y-4 data-[state=active]:block"
-            >
-              <div>
-                <label for="cover-background">背景来源</label>
-                <Select
-                  :model-value="draft.backgroundAssetId"
-                  :disabled="busy"
-                  @update:model-value="selectBackground"
-                >
-                  <SelectTrigger
-                    id="cover-background"
-                    class="w-full"
-                    :title="images.find(image => image.id === draft.backgroundAssetId)?.originalName"
-                  >
-                    <SelectValue placeholder="纯色背景" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem :value="null">
-                      纯色背景
-                    </SelectItem>
-                    <SelectItem
-                      v-if="draft.backgroundAssetId && !images.some(image => image.id === draft.backgroundAssetId)"
-                      :value="draft.backgroundAssetId"
-                    >
-                      背景关联已失效，请重新选择
-                    </SelectItem>
-                    <SelectItem
-                      v-for="asset in images"
-                      :key="asset.id"
-                      :value="asset.id"
-                    >
-                      {{ asset.originalName }}{{ asset.existsStatus !== 'available' ? '（文件不可用）' : '' }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                class="flex w-full py-2.5 text-[var(--text-secondary)] [&_svg]:text-[var(--cover-accent)]"
-                :disabled="busy"
-                title="支持 PNG、JPEG、WebP"
-                @click="chooseImage"
-              >
-                <AppIcon name="download" />选择本地图片替换
-              </Button>
-              <label
-                v-if="draft.backgroundAssetId"
-                class="flex items-center gap-2 text-sm"
-              >
-                <Checkbox
-                  aria-label="图片已包含文字，直接作为完整封面"
-                  :model-value="embeddedText"
-                  :disabled="busy"
-                  @update:model-value="setEmbeddedText($event === true)"
-                />
-                图片已包含文字，直接作为完整封面
-              </label>
-              <div
-                v-if="draft.backgroundAssetId && !embeddedText"
-                class="cover-mask rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_70%,transparent)] p-3.5"
-              >
-                <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
-                  <label
-                    for="cover-overlay"
-                    class="m-0 font-inherit"
-                  >底色蒙层遮罩</label><strong class="font-bold text-primary">{{ Math.round(draft.overlayOpacity * 100) }}%</strong>
-                </div>
-                <Slider
-                  id="cover-overlay"
-                  aria-label="底色蒙层"
-                  :model-value="[draft.overlayOpacity]"
-                  :min="0"
-                  :max="0.85"
-                  :step="0.05"
-                  :disabled="busy"
-                  @update:model-value="draft.overlayOpacity = $event![0]!"
-                />
-              </div>
-              <div class="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  class="min-w-0 flex-1 py-2 text-[var(--text-secondary)]"
-                  :disabled="busy || backgroundLoading || !draft.backgroundAssetId"
-                  @click="loadBackground(draft.backgroundAssetId)"
-                >
-                  重新读取背景
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  class="min-w-0 flex-1 gap-1.5 border-[var(--active-border)] bg-[var(--input-surface)] py-2 font-semibold text-primary aria-[expanded=false]:bg-primary aria-[expanded=false]:text-primary-foreground"
-                  :disabled="busy"
-                  :aria-expanded="useAi"
-                  @click="toggleAi"
-                >
-                  <AppIcon name="sparkle" />{{ useAi ? '收起 AI 生图' : '使用 AI 生成封面' }}
-                </Button>
-              </div>
-              <section
-                v-if="useAi"
-                class="relative rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_80%,transparent)] p-4 [&_label]:m-0 [&_label]:mb-1.5 [&_label]:font-sans [&_label]:text-xs [&_label]:font-medium [&_label]:leading-[18px]"
-                aria-label="可选 AI 背景"
-              >
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <h3 class="m-0 flex items-center gap-2 font-sans text-xs font-semibold leading-4 text-primary">
-                    <i
-                      class="status-dot size-1.5 bg-primary"
-                      aria-hidden="true"
-                    />AI 封面生成
-                  </h3>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    class="h-auto gap-1.5 rounded-md border-border bg-card px-2.5 py-1 font-medium text-[var(--text-secondary)] [&_svg]:size-3 [&_svg]:text-primary"
-                    aria-label="收起 AI 生图面板"
-                    :disabled="busy"
-                    @click="useAi = false"
-                  >
-                    <AppIcon name="sparkle" />收起 AI 生图
-                  </Button>
-                </div>
-                <p
-                  v-if="!imageModels.length"
-                  class="notice"
-                >
-                  尚无已启用的图片模型。可继续使用本地模板，或前往 <RouterLink to="/settings/models">
-                    模型设置
-                  </RouterLink> 添加。
-                </p>
-                <form
-                  class="mt-3.5"
-                  @submit.prevent="generateBackground"
-                >
-                  <fieldset
-                    class="space-y-3.5"
-                    :disabled="busy || !imageModels.length"
-                  >
-                    <div class="mb-4 space-y-2">
-                      <label class="flex items-center gap-2">
-                        <Checkbox
-                          :model-value="isBlueGold"
-                          aria-label="典藏蓝金构图"
-                          @update:model-value="applyTemplate($event === true ? 'blueGold' : 'spotlight')"
-                        />
-                        典藏蓝金构图
-                      </label>
-                      <p
-                        v-if="isBlueGold"
-                        class="muted"
-                      >
-                        {{ layout.scene }}横向 {{ layout.left }}%–{{ 100 - layout.left }}%、纵向 {{ layout.top }}%–{{ layout.bottom }}% 为文字区，顶底各留 18%。
-                        {{ generationMode === 'complete' ? '仅绘制下方非空文字，位置以版式为准。' : '仅生成无字背景，留白和配色优先于旧描述。' }}
-                      </p>
-                      <p
-                        v-if="isBlueGold && /主体居中|人物居中|正中央|亮黄底/.test(description)"
-                        class="notice"
-                      >
-                        画面描述与蓝金留白或配色有冲突，请核对实际提示词。
-                      </p>
-                      <span class="text-sm font-medium">生成方式</span>
-                      <div
-                        class="grid grid-cols-2 gap-2"
-                        role="group"
-                        aria-label="AI 封面生成方式"
-                      >
-                        <Button
-                          type="button"
-                          class="aria-pressed:border-[var(--cover-accent)] aria-pressed:bg-[var(--cover-accent)]/12 aria-pressed:text-[var(--cover-accent)]"
-                          :variant="generationMode === 'background' ? 'secondary' : 'outline'"
-                          :aria-pressed="generationMode === 'background'"
-                          @click="generationMode = 'background'"
-                        >
-                          仅生成背景
-                        </Button>
-                        <Button
-                          type="button"
-                          class="aria-pressed:border-[var(--cover-accent)] aria-pressed:bg-[var(--cover-accent)]/12 aria-pressed:text-[var(--cover-accent)]"
-                          :variant="generationMode === 'complete' ? 'secondary' : 'outline'"
-                          :aria-pressed="generationMode === 'complete'"
-                          @click="generationMode = 'complete'"
-                        >
-                          AI 整图封面
-                        </Button>
-                      </div>
-                      <p class="muted text-sm">
-                        {{ generationMode === 'complete' ? '背景、标题、副标题和品牌文字一起设计，无需再设置字体和排版。' : '生成无文字背景，标题和品牌文字由本地叠加，可随时调整。' }}
-                      </p>
-                    </div>
-                    <div
-                      v-if="generationMode === 'complete'"
-                      class="mb-4 rounded-lg border p-3"
-                    >
-                      <p class="muted text-sm">
-                        已带入当前封面文案，可直接生成；副标题和品牌可留空。
-                      </p>
-                      <CoverTextFields
-                        v-model:title="draft.title"
-                        v-model:subtitle="draft.subtitle"
-                        v-model:brand="draft.brand"
-                        v-model:book-label="draft.bookLabel"
-                        v-model:footer="draft.footer"
-                        :blue-gold="isBlueGold"
-                        id-prefix="cover-ai"
-                      />
-                      <p
-                        v-if="embeddedText"
-                        class="muted text-sm"
-                      >
-                        修改文字后需要重新生成，当前图片保持原样。
-                      </p>
-                    </div>
-                    <div class="[&_[data-slot=select-value]]:font-medium">
-                      <label for="cover-model">图片模型</label>
-                      <Select
-                        v-model="providerId"
-                        required
-                        :disabled="busy || !imageModels.length"
-                      >
-                        <SelectTrigger
-                          id="cover-model"
-                          class="w-full"
-                        >
-                          <SelectValue placeholder="请选择图片模型">
-                            <i
-                              v-if="selectedImageModel"
-                              class="status-dot size-1.5 bg-primary"
-                            /><span>{{ selectedImageModel ? `${selectedImageModel.name} (${selectedImageModel.modelName})` : '请选择图片模型' }}</span>
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem
-                            v-for="model in imageModels"
-                            :key="model.id"
-                            :value="model.id"
-                          >
-                            {{ model.name }} ({{ model.modelName }})
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div class="pb-1.5 [&_textarea]:block [&_textarea]:border-[var(--input-border)]/80 [&_textarea]:p-3 [&_textarea]:font-sans [&_textarea]:text-[13px] [&_textarea]:leading-[1.7]">
-                      <div class="mb-1.5 flex h-[16.5px] items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
-                        <label
-                          for="cover-description"
-                          class="m-0 text-[var(--text-secondary)]"
-                        >画面描述</label><Button
-                          type="button"
-                          variant="ghost"
-                          class="h-auto border-0 bg-transparent p-0 font-mono text-xs leading-[15px] text-inherit"
-                          :disabled="!description.trim()"
-                          @click="copyText(description, '画面描述')"
-                        >
-                          复制描述
-                        </Button>
-                      </div>
-                      <Textarea
-                        id="cover-description"
-                        v-model="description"
-                        class="min-h-44"
-                        rows="7"
-                        maxlength="2000"
-                        required
-                        :placeholder="suggestedPrompt || (generationMode === 'complete' ? '描述画面主题、风格与希望的文字视觉效果' : '描述画面主体、场景、氛围和文字留白区域')"
-                      />
-                    </div>
-                    <div
-                      v-if="isBlueGold"
-                      class="my-3"
-                    >
-                      <Button
-                        type="button"
-                        variant="outline"
-                        @click="showPrompt"
-                      >
-                        查看实际生图提示词
-                      </Button>
-                      <Button
-                        v-if="promptPreview"
-                        type="button"
-                        variant="ghost"
-                        @click="copyText(promptPreview, '实际生图提示词')"
-                      >
-                        复制提示词
-                      </Button>
-                      <pre
-                        v-if="promptPreview"
-                        class="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-all text-xs"
-                      >{{ promptPreview }}</pre>
-                    </div>
-                    <p class="m-0 font-sans text-xs leading-[1.7] text-muted-foreground [&_strong]:text-[var(--cover-accent)]">
-                      按 <strong>{{ currentSize.label }}</strong> {{ generationMode === 'complete' ? '生成完整封面，文字直接融入图片。采用前请核对中文是否准确；修改图片内的文字需要重新生成。' : '请求无文字背景，中文由本地排版。' }}
-                      服务返回尺寸不符时保留原封面并提示错误。书名、作者、画面描述{{ generationMode === 'complete' ? '及上方封面文字' : '' }}会发送至所选服务，可能产生模型费用。
-                    </p>
-                    <div class="pt-1">
-                      <Button
-                        type="submit"
-                        class="flex w-full gap-2 bg-[var(--action-gradient)] py-2.5 font-bold text-primary-foreground shadow-[var(--primary-glow)]"
-                        :disabled="!description.trim() || !providerId || (generationMode === 'complete' && !draft.title.trim())"
-                      >
-                        <AppIcon name="bolt" />{{ generationMode === 'complete' ? '生成当前尺寸整图封面' : '生成当前尺寸背景' }}
-                      </Button>
-                    </div>
-                  </fieldset>
-                </form>
-                <Button
-                  type="button"
-                  variant="outline"
-                  class="mt-2 flex w-full gap-1.5 py-2 text-[var(--text-secondary)] [&_svg]:size-3.5 [&_svg]:text-[var(--cover-accent)]"
-                  :disabled="busy"
-                  @click="loadImageModels"
-                >
-                  <AppIcon name="refresh" />刷新图片模型
-                </Button>
-                <div
-                  v-if="taskId"
-                  class="notice"
-                  role="status"
-                >
-                  正在生成{{ generation?.coverText ? '整图封面' : '背景' }}，最多等待 180 秒…<Button
-                    type="button"
-                    :disabled="cancelling"
-                    variant="outline"
-                    @click="cancelImage"
-                  >
-                    {{ cancelling ? '正在取消…' : '取消生成' }}
-                  </Button>
-                </div>
-              </section>
-              <section
-                class="rounded-lg border border-border bg-[var(--terminal)] p-3.5 font-sans text-xs leading-4"
-                aria-label="本书的画面提示词"
-              >
-                <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
-                  <strong class="font-bold text-heading">{{ currentSize.label.split(' · ')[0] }} · 专属画面提示词</strong><Button
-                    type="button"
-                    variant="ghost"
-                    class="h-auto border-0 bg-transparent p-0 font-inherit text-muted-foreground"
-                    aria-label="复制封面提示词"
-                    :disabled="!suggestedPrompt.trim()"
-                    @click="copyText(suggestedPrompt, '封面提示词')"
-                  >
-                    复制
-                  </Button>
-                </div>
-                <p
-                  v-if="!suggestedPrompt"
-                  class="muted"
-                >
-                  该尺寸暂无提示词，可在 <RouterLink :to="{ path: `/projects/${id}/writing`, query: { ...chapterQuery(chapterId), tab: 'cover', ...(isBlueGold ? { coverLayout: 'blueGold' } : {}) } }">
-                    内容创作的按项调整
-                  </RouterLink> 中单独生成，或自行填写画面描述。
-                </p>
-                <Textarea
-                  id="cover-suggested-prompt"
-                  aria-label="书籍专属画面提示词"
-                  class="mt-2 block min-h-36 rounded-md border-border p-2.5 font-sans text-xs leading-[1.6] text-[var(--text-secondary)]"
-                  :model-value="suggestedPrompt"
-                  rows="6"
-                  readonly
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  class="mt-3 rounded-md px-3 py-1.5 font-sans text-xs font-medium leading-4 text-primary"
-                  :disabled="busy || !suggestedPrompt.trim()"
-                  @click="usePrompt"
-                >
-                  用于 AI 生图
-                </Button>
-              </section>
-            </TabsContent>
+            <CoverBackgroundTab
+              :project-id="id"
+              :chapter-id="chapterId"
+              :draft="draft"
+              :busy="busy"
+              :is-blue-gold="isBlueGold"
+              :embedded-text="embeddedText"
+              :layout-scene="layout.scene"
+              :layout-left="layout.left"
+              :layout-top="layout.top"
+              :layout-bottom="layout.bottom"
+              :current-size-label="currentSize.label"
+              :images="images"
+              :background-loading="backgroundLoading"
+              :use-ai="useAi"
+              :generation-mode="generationMode"
+              :image-models="imageModels"
+              :provider-id="providerId"
+              :prompt-preview="promptPreview"
+              :description="description"
+              :suggested-prompt="suggestedPrompt"
+              :task-id="taskId"
+              :cancelling="cancelling"
+              :generating-complete="!!generation?.coverText"
+              @select-background="selectBackground"
+              @choose-image="chooseImage"
+              @set-embedded-text="setEmbeddedText"
+              @patch-draft="patchDraft"
+              @reload-background="loadBackground"
+              @toggle-ai="toggleAi"
+              @update:use-ai="useAi = $event"
+              @apply-template="applyTemplate"
+              @update:generation-mode="generationMode = $event"
+              @update:provider-id="providerId = $event"
+              @update:description="description = $event"
+              @copy-text="copyText"
+              @show-prompt="showPrompt"
+              @generate-background="generateBackground"
+              @load-image-models="loadImageModels"
+              @cancel-image="cancelImage"
+              @use-prompt="usePrompt"
+            />
           </Tabs>
         </Card>
         <Card
@@ -1667,76 +1079,14 @@ onMounted(async () => {
             </div>
             <span>可双击文字 · Enter 完成 · Esc 撤销</span>
           </div>
-          <div
+          <CoverBackgroundAdjustments
             v-if="!embeddedText"
-            class="background-adjustments mt-5 rounded-lg border border-border bg-[color-mix(in_srgb,var(--input-surface)_60%,transparent)] p-4 font-sans text-xs leading-4"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-[var(--text-secondary)]">
-              <strong class="font-semibold">拖动画布调整背景，也可用下方滑块精确微调</strong><Button
-                type="button"
-                variant="ghost"
-                class="h-auto border-0 bg-transparent p-0 font-sans text-xs font-medium leading-4 text-primary"
-                :disabled="busy || !background"
-                @click="Object.assign(draft, { backgroundX: 0.5, backgroundY: 0.5, backgroundZoom: 1 })"
-              >
-                重置背景位置
-              </Button>
-            </div>
-            <div class="mt-3">
-              <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
-                <label
-                  for="background-zoom"
-                  class="m-0 font-inherit"
-                >背景缩放</label><span>{{ draft.backgroundZoom.toFixed(2) }} 倍</span>
-              </div>
-              <Slider
-                id="background-zoom"
-                aria-label="背景缩放"
-                :model-value="[draft.backgroundZoom]"
-                :min="1"
-                :max="3"
-                :step="0.05"
-                :disabled="busy || !background"
-                @update:model-value="draft.backgroundZoom = $event?.[0] ?? 1"
-              />
-            </div>
-            <div class="mt-3">
-              <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
-                <label
-                  for="background-x"
-                  class="m-0 font-inherit"
-                >背景水平位置</label><span>{{ backgroundOffset.x }} px</span>
-              </div>
-              <Slider
-                id="background-x"
-                aria-label="背景水平位置"
-                :model-value="[draft.backgroundX]"
-                :min="0"
-                :max="1"
-                :step="0.01"
-                :disabled="busy || !background"
-                @update:model-value="draft.backgroundX = $event?.[0] ?? 0.5"
-              />
-            </div>
-            <div class="mt-3">
-              <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-muted-foreground">
-                <label
-                  for="background-y"
-                  class="m-0 font-inherit"
-                >背景垂直位置</label><span>{{ backgroundOffset.y }} px</span>
-              </div>
-              <Slider
-                id="background-y"
-                aria-label="背景垂直位置"
-                :model-value="[draft.backgroundY]"
-                :min="0"
-                :max="1"
-                :step="0.01"
-                :disabled="busy || !background"
-                @update:model-value="draft.backgroundY = $event?.[0] ?? 0.5"
-              />
-            </div>
-          </div>
+            :draft="draft"
+            :busy="busy"
+            :has-background="!!background"
+            :background-offset="backgroundOffset"
+            @patch-draft="patchDraft"
+          />
           <div class="mt-5 border-t border-border pt-2">
             <div class="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-medium leading-4 text-[var(--text-secondary)]">
               <strong class="font-bold max-[600px]:text-[11px]">{{ coverSizes.length }} 个独立封面 · 点击缩略图切换编辑</strong><span class="inline-flex items-center gap-1 whitespace-nowrap font-bold text-primary"><i class="status-dot size-1.5" />高清 PNG 格式</span>
@@ -1797,111 +1147,19 @@ onMounted(async () => {
           </div>
         </Card>
       </div>
-      <Collapsible
+      <CoverHistoryPanel
         v-model:open="historyOpen"
-        class="history-panel mt-6 rounded-lg border border-border bg-card p-4"
-        :unmount-on-hide="false"
-      >
-        <CollapsibleTrigger class="disclosure-trigger flex w-full items-center gap-2 font-sans text-xs font-medium leading-4 after:ml-0 after:text-muted-foreground [&_svg]:text-primary">
-          <AppIcon name="clock" /><span>封面历史 · {{ versions.length }} 个版本</span><span class="ml-auto text-xs text-primary">展开历史</span>
-        </CollapsibleTrigger>
-        <div
-          v-if="selected"
-          class="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_70%,transparent)] p-3 font-sans text-xs leading-4"
-        >
-          <div class="min-w-0">
-            <strong class="leading-[17px] text-[var(--editor-foreground)]">v{{ selected.versionNo }} · {{ selected.config.width }} × {{ selected.config.height }} · {{ selected.exportedPath ? '已导出' : '编辑配置' }} · {{ new Date(selected.createdAt).toLocaleString() }}</strong><p
-              v-if="selected.exportedPath"
-              class="file-path m-0 mt-0.5 truncate rounded-none bg-transparent p-0 text-[11px] text-muted-foreground"
-              :title="displayPath(selected.exportedPath)"
-            >
-              {{ displayPath(selected.exportedPath) }}
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            class="h-auto shrink-0 rounded-md px-3 py-1.5 font-inherit text-primary"
-            :disabled="busy"
-            @click="switchVersion(selected.id)"
-          >
-            恢复此配置
-          </Button>
-        </div>
-        <CollapsibleContent>
-          <div
-            v-if="historyOpen && recentExports.length"
-            class="my-4"
-            aria-label="最近导出的封面"
-          >
-            <p class="text-xs text-muted-foreground">
-              最近导出 · 点击封面放大查看，恢复编辑请使用下方版本选择。
-            </p>
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3 [&_figure]:m-0 [&_figure]:min-w-0">
-              <CoverThumbnail
-                v-for="version in recentExports"
-                :key="version.id"
-                :cover="version"
-                expandable
-              />
-            </div>
-          </div>
-          <label for="cover-history">恢复编辑配置</label><Select
-            :model-value="selected?.id ?? null"
-            :disabled="busy"
-            @update:model-value="switchVersion"
-          >
-            <SelectTrigger
-              id="cover-history"
-              class="w-full min-w-0"
-            >
-              <SelectValue placeholder="尚未保存" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem
-                :value="null"
-                disabled
-              >
-                尚未保存
-              </SelectItem><SelectItem
-                v-for="version in versions"
-                :key="version.id"
-                :value="version.id"
-              >
-                v{{ version.versionNo }} · {{ version.config.width }} × {{ version.config.height }} · {{ version.exportedPath ? '已导出' : '编辑配置' }} · {{ new Date(version.createdAt).toLocaleString() }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <Collapsible
-            class="mt-4 rounded-lg border border-border bg-[color-mix(in_srgb,var(--terminal)_60%,transparent)] p-3 text-xs text-muted-foreground"
-            :unmount-on-hide="false"
-          >
-            <CollapsibleTrigger class="disclosure-trigger">
-              排版与导出信息
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <p class="muted">
-                <template v-if="embeddedText">
-                  整图按当前尺寸完整导出，文字和版式以图片为准。
-                </template>
-                <template v-else>
-                  文字自动换行，过长时缩小字号。当前标题 {{ actualSizes.titleSize }} px，副标题 {{ actualSizes.subtitleSize }} px。
-                </template>
-                每次保存或导出都会新建版本。
-              </p><p class="file-path">
-                导出目录：{{ displayPath(workspace) }} / covers
-              </p><Button
-                :disabled="busy"
-                variant="outline"
-                type="button"
-                @click="run(() => openProjectDirectory(id))"
-              >
-                <AppIcon name="folder" />打开项目目录
-              </Button>
-            </CollapsibleContent>
-          </Collapsible>
-        </CollapsibleContent>
-      </Collapsible>
+        :versions="versions"
+        :recent-exports="recentExports"
+        :selected="selected"
+        :busy="busy"
+        :embedded-text="embeddedText"
+        :actual-title-size="actualSizes.titleSize"
+        :actual-subtitle-size="actualSizes.subtitleSize"
+        :workspace="workspace"
+        @switch-version="switchVersion"
+        @open-directory="run(() => openProjectDirectory(id))"
+      />
       <div class="sticky-actions bottom-4 mt-6 border-border bg-card shadow-[var(--panel-shadow)]">
         <span
           class="save-status text-muted-foreground"
