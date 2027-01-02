@@ -355,7 +355,7 @@ function focusScene(index: number) {
 function goToSection(section: 'subtitles' | 'storyboard' | 'preview') {
   activeSection.value = section
   const target = jobPanel.value?.querySelector<globalThis.HTMLElement>(`#video-workbench-${section}`)
-  target?.scrollIntoView({ block: 'start' })
+  target?.scrollIntoView?.({ block: 'start' })
   target?.focus({ preventScroll: true })
 }
 function saveShortcut(event: globalThis.KeyboardEvent) {

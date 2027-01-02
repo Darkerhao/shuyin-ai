@@ -339,7 +339,7 @@ watch(router.currentRoute, async (to, from) => {
         <RouterView v-slot="{ Component, route: currentRoute }">
           <div
             :key="`${currentRoute.path}:${currentRoute.query.chapter ?? 'book'}`"
-            class="min-w-0"
+            class="route-stage min-w-0"
           >
             <component :is="Component" />
           </div>

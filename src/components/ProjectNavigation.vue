@@ -1,6 +1,7 @@
 <script lang="ts">
-// The editor remounts on every step and chapter change. Keep one list for the open book.
+// The editor remounts on every step and chapter change. Keep one list and stale-while-revalidate progress per router.
 let chapterList: { router: ReturnType<typeof useRouter>; id: string; request: Promise<ChapterSummary[]> } | undefined
+const progressCache = new WeakMap<ReturnType<typeof useRouter>, Map<string, ProjectStage[]>>()
 </script>
 
 <script setup lang="ts">
@@ -32,6 +33,15 @@ const scopeSelection = computed({
   },
 })
 const progress = ref<ProjectStage[]>([])
+const progressKey = (id: string, chapter: string | null) => `${id}:${chapter ?? 'book'}`
+function routerProgressMap() {
+  let map = progressCache.get(router)
+  if (!map) {
+    map = new Map()
+    progressCache.set(router, map)
+  }
+  return map
+}
 watch(() => props.id, async (id, _, onCleanup) => {
   let current = true
   onCleanup(() => { current = false })
@@ -47,15 +57,25 @@ watch(() => props.id, async (id, _, onCleanup) => {
   }
 }, { immediate: true })
 watch([() => props.id, chapterId, () => props.busy, () => props.taskStatus], async ([id, chapter, busy], previous, onCleanup) => {
-  if (id !== previous[0] || chapter !== previous[1]) progress.value = []
+  const key = progressKey(id, chapter)
+  const map = routerProgressMap()
+  if (id !== previous[0] || chapter !== previous[1]) progress.value = map.get(key) ?? []
   if (busy || !isTauri()) return
   let current = true
   onCleanup(() => { current = false })
   try {
     const result = await projectProgress(id, chapter)
-    if (current) { progress.value = result; progressError.value = '' }
+    if (current) {
+      map.set(key, result)
+      progress.value = result
+      progressError.value = ''
+    }
   } catch {
-    if (current) { progress.value = []; progressError.value = '流程暂时读取失败，请刷新页面。' }
+    if (current) {
+      map.delete(key)
+      progress.value = []
+      progressError.value = '流程暂时读取失败，请刷新页面。'
+    }
   }
 }, { immediate: true })
 onBeforeUnmount(() => {

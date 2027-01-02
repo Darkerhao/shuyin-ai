@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, ref, useId, watch } from 'vue'
 
 defineOptions({ name: 'PageLoading' })
+
+const uid = useId()
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -62,7 +64,7 @@ onBeforeUnmount(() => {
         >
           <defs>
             <linearGradient
-              id="shuyin-loading-surface"
+              :id="`shuyin-loading-surface-${uid}`"
               x1="48"
               y1="32"
               x2="464"
@@ -76,7 +78,7 @@ onBeforeUnmount(() => {
               />
             </linearGradient>
             <linearGradient
-              id="shuyin-loading-page"
+              :id="`shuyin-loading-page-${uid}`"
               x1="112"
               y1="144"
               x2="232"
@@ -90,7 +92,7 @@ onBeforeUnmount(() => {
               />
             </linearGradient>
             <linearGradient
-              id="shuyin-loading-fold"
+              :id="`shuyin-loading-fold-${uid}`"
               x1="264"
               y1="128"
               x2="400"
@@ -104,7 +106,7 @@ onBeforeUnmount(() => {
               />
             </linearGradient>
             <linearGradient
-              id="shuyin-loading-leaf"
+              :id="`shuyin-loading-leaf-${uid}`"
               x1="126"
               y1="142"
               x2="250"
@@ -128,24 +130,24 @@ onBeforeUnmount(() => {
             width="508"
             height="508"
             rx="110"
-            fill="url(#shuyin-loading-surface)"
+            :fill="`url(#shuyin-loading-surface-${uid})`"
             stroke="#28505C"
             stroke-width="4"
           />
           <path
             d="M116 134C160 134 199 150 232 178V370C198 344 158 330 116 330C109 330 104 325 104 318V146C104 139 109 134 116 134Z"
-            fill="url(#shuyin-loading-page)"
+            :fill="`url(#shuyin-loading-page-${uid})`"
           />
           <path
             class="shuyin-fold"
             fill-rule="evenodd"
             d="M264 136C264 125 277 119 286 126L414 236C424 244 424 260 414 268L286 378C277 385 264 379 264 368V136ZM304 208V296L360 252L304 208Z"
-            fill="url(#shuyin-loading-fold)"
+            :fill="`url(#shuyin-loading-fold-${uid})`"
           />
           <path
             class="shuyin-leaf"
             d="M126 140C168 140 206 156 238 184V368C206 342 168 328 126 328C119 328 114 323 114 316V152C114 145 119 140 126 140Z"
-            fill="url(#shuyin-loading-leaf)"
+            :fill="`url(#shuyin-loading-leaf-${uid})`"
           />
         </svg>
       </div>

@@ -1,5 +1,9 @@
 # 书引 AI 数据库设计文档
 
+## SQLite 运行时性能调优（2027-01-02，仍为 v35）
+
+无表结构变化、无新增 SQL 迁移，数据库版本保持 v35。连接初始化启用 `PRAGMA journal_mode = WAL`、`PRAGMA synchronous = NORMAL`、`PRAGMA temp_store = MEMORY` 与 `PRAGMA cache_size = -16000`，降低自动暂存与任务状态写入时的磁盘刷新与锁竞争；单库与全量备份继续使用 `VACUUM INTO` 生成包含已提交 WAL 内容的一致快照。素材列表查询将 `std::fs::metadata` 移出数据库连接锁外执行；封面导出存在性校验改为 36 字节头尾校验，不修改表结构或历史文件。详见[优化清单与验收](PERFORMANCE-UI-UX-REVIEW-20270102.md)。
+
 ## 抖音自动提交（2026-12-30，v35）
 
 `0035_douyin_submission.sql` 新增 `automation_runs.douyin_submission`。旧行保留 NULL。运行实例、绑定任务、授权和材料校验通过后，条件更新一次写入 `unknown`、`publish_handed_off=1` 与 `awaiting_publish`。收到明确回执后改为 `accepted` 和 `completed`。结果不明时重启保留原标记，禁止重复提交。两类任务在发布列表中独立显示，均不自动写入 `publish_records`。人工登记后的 `published` 优先显示。

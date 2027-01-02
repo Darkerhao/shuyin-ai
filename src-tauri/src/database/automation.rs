@@ -1258,7 +1258,7 @@ impl Database {
     pub fn prepare_automation_render(&self, run: &AutomationRun) -> Result<(), String> {
         self.verify_automation_content(run)?;
         for step in COVER_STEPS {
-            self.read_cover_export(
+            self.verify_cover_export(
                 &run.project_id,
                 run.child_id(step.cover_slot)
                     .ok_or("三尺寸封面尚未全部导出。")?,

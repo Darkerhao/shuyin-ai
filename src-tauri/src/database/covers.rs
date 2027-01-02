@@ -6,7 +6,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -265,6 +265,33 @@ fn validate_png(bytes: &[u8], config: &CoverConfig) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_png_file(path: &Path, config: &CoverConfig) -> Result<(), String> {
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    let len = meta.len();
+    if !meta.is_file() || len < 45 || len > MAX_IMAGE_BYTES as u64 {
+        return Err("PNG 数据无效、超过 15 MB 或与封面尺寸不一致。".into());
+    }
+    let mut header = [0u8; 24];
+    file.read_exact(&mut header)
+        .map_err(|_| "PNG 数据无效、超过 15 MB 或与封面尺寸不一致。".to_owned())?;
+    if &header[0..16] != b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+        || header[16..20] != config.width.to_be_bytes()
+        || header[20..24] != config.height.to_be_bytes()
+    {
+        return Err("PNG 数据无效、超过 15 MB 或与封面尺寸不一致。".into());
+    }
+    file.seek(SeekFrom::End(-12))
+        .map_err(|_| "PNG 数据无效、超过 15 MB 或与封面尺寸不一致。".to_owned())?;
+    let mut trailer = [0u8; 12];
+    file.read_exact(&mut trailer)
+        .map_err(|_| "PNG 数据无效、超过 15 MB 或与封面尺寸不一致。".to_owned())?;
+    if &trailer != b"\0\0\0\0IEND\xaeB`\x82" {
+        return Err("PNG 数据无效、超过 15 MB 或与封面尺寸不一致。".into());
+    }
+    Ok(())
+}
+
 impl Database {
     pub fn list_cover_presets(&self) -> Result<Vec<CoverPreset>, String> {
         self.with_connection(|c| {
@@ -327,6 +354,18 @@ impl Database {
                 .map_err(|e| e.to_string())?;
             Ok(())
         })
+    }
+    pub fn verify_cover_export(&self, project_id: &str, id: &str) -> Result<(), String> {
+        let (path, config): (String, String) = self.with_connection(|c| {
+            c.query_row(
+                "SELECT exported_path,config_json FROM cover_versions WHERE id=?1 AND project_id=?2 AND exported_path IS NOT NULL",
+                params![id, project_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|_| "已导出的封面不存在。".to_owned())
+        })?;
+        let config: CoverConfig = serde_json::from_str(&config).map_err(|e| e.to_string())?;
+        validate_png_file(Path::new(&path), &config)
     }
     pub fn read_cover_export(&self, project_id: &str, id: &str) -> Result<Vec<u8>, String> {
         let (path,config): (String,String) = self.with_connection(|c| c.query_row("SELECT exported_path,config_json FROM cover_versions WHERE id=?1 AND project_id=?2 AND exported_path IS NOT NULL",params![id,project_id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"已导出的封面不存在。".to_owned()))?;

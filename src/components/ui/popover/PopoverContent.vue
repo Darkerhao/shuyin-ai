@@ -21,7 +21,7 @@ const forwarded = useForwardPropsEmits(reactiveOmit(props, 'class'), emits)
       v-bind="{ ...$attrs, ...forwarded }"
       data-slot="popover-content"
       :class="cn(
-        'z-50 w-72 max-w-[calc(100vw-24px)] max-h-(--reka-popover-content-available-height) overflow-y-auto rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-[var(--overlay-shadow)] outline-none',
+        'z-50 w-72 max-w-[calc(100vw-24px)] max-h-(--reka-popover-content-available-height) origin-(--reka-popover-content-transform-origin) overflow-y-auto rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-[var(--overlay-shadow)] outline-none',
         props.class,
       )"
     >

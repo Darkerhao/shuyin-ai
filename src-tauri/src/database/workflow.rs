@@ -119,7 +119,7 @@ impl Database {
                 .find(|v| v.config.width == width && v.config.height == height);
             if let Some(saved) = saved {
                 if saved.exported_path.is_some()
-                    && self.read_cover_export(project_id, &saved.id).is_ok()
+                    && self.verify_cover_export(project_id, &saved.id).is_ok()
                 {
                     exported += 1;
                 }

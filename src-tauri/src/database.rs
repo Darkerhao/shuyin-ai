@@ -51,6 +51,18 @@ fn initialize(path: &PathBuf) -> Result<Connection, String> {
         .busy_timeout(Duration::from_secs(3))
         .map_err(|error| error.to_string())?;
     connection
+        .pragma_update(None, "journal_mode", "WAL")
+        .map_err(|error| error.to_string())?;
+    connection
+        .pragma_update(None, "synchronous", "NORMAL")
+        .map_err(|error| error.to_string())?;
+    connection
+        .pragma_update(None, "temp_store", "MEMORY")
+        .map_err(|error| error.to_string())?;
+    connection
+        .pragma_update(None, "cache_size", -16_000_i64)
+        .map_err(|error| error.to_string())?;
+    connection
         .pragma_update(None, "foreign_keys", true)
         .map_err(|error| error.to_string())?;
     let version: u32 = connection
@@ -326,6 +338,20 @@ mod tests {
         let database = Database::open(directory.path().join("missing").join("test.sqlite3"));
         assert!(database.read().is_err());
         assert!(database.save("draft").is_err());
+    }
+
+    #[test]
+    fn enables_wal_journal_mode_on_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("wal.sqlite3");
+        let database = Database::open(path);
+        let mode: String = database
+            .with_connection(|c| {
+                c.pragma_query_value(None, "journal_mode", |row| row.get(0))
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert_eq!(mode.to_ascii_lowercase(), "wal");
     }
 }
 

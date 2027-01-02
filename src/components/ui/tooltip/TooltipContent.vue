@@ -21,7 +21,7 @@ const forwarded = useForwardPropsEmits(reactiveOmit(props, 'class'), emits)
       v-bind="{ ...$attrs, ...forwarded }"
       data-slot="tooltip-content"
       :class="cn(
-        'z-60 max-w-[min(280px,90vw)] rounded-md border border-border bg-popover px-3 py-1.5 text-xs leading-relaxed text-popover-foreground shadow-[var(--overlay-shadow)]',
+        'z-60 max-w-[min(280px,90vw)] origin-(--reka-tooltip-content-transform-origin) rounded-md border border-border bg-popover px-3 py-1.5 text-xs leading-relaxed text-popover-foreground shadow-[var(--overlay-shadow)]',
         props.class,
       )"
     >

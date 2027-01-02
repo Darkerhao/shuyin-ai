@@ -1,5 +1,14 @@
 # 书引 AI 技术设计文档
 
+## 后端性能防呆与全站动效优化（2027-01-02）
+
+- **SQLite WAL 与锁竞争收敛**：`database.rs::initialize` 启用 `journal_mode=WAL`、`synchronous=NORMAL`、`temp_store=MEMORY`、`cache_size=-16000`（`backup.rs` 原有 `VACUUM INTO` 已兼容 WAL）；`assets.rs::list_assets_for` 将 `std::fs::metadata` 移出 `with_connection` 锁外执行；`commands.rs` 的 `create_backup`/`restore_backup` 及全量备份三命令统一迁入 `tokio::task::spawn_blocking`，避免大文件拷贝阻塞 Tokio 工作线程或主线程。
+- **封面导出轻量校验**：`covers.rs` 新增 `verify_cover_export` / `validate_png_file`，通过 `metadata().len()`、文件头 24 字节（PNG 签名与 IHDR 宽高）及文件尾 12 字节（IEND）完成等价校验，替代 `workflow.rs::project_progress` 与 `automation.rs::prepare_automation_render` 中的整文件 15 MB 读取。
+- **自动制作防呆与首屏防闪**：`AutomationSetup.vue` 新增 `startBlockReason` 说明禁用首要原因、将非排队场景的 `scheduleError` 纳入按钮禁用态（消除定时无效时点击无反应），并将合集候选与模型列表初始化改为 `Promise.all` 并行（合集读取仅禁用合集控件）；`index.html` 在 `<head>` 内联同步恢复 `.dark` 类消除深色主题冷启动白闪。
+- **全站浮层/折叠/交互与 GPU 合成动效**：`src/style.css` 为 `Dialog`/`AlertDialog`/`Select`/`Popover`/`DropdownMenu`/`Tooltip`/`CollapsibleContent` 与路由进场（`.route-stage`）补齐基于 `data-state`/`data-side` 的纯合成层动效并遵循 `prefers-reduced-motion`；`BookCard.vue` 的 3D 悬停改用 `pointerenter` 缓存边界 + `requestAnimationFrame` 合帧 + 分离跟手（55ms）/回弹（280ms）时长；`AudioWaveform.vue` 改用 `transform: translate3d` 与 CSS `clip-path: inset` 驱动 60fps 播放进度，且重入视口时复用已解码 `peaks` 不闪空；`Progress.vue` 改用 `scaleX` 过渡；`ProjectNavigation.vue` 增加按 router 隔离的 stale-while-revalidate 进度缓存；`PageLoading.vue` 使用 `useId()` 隔离 SVG 渐变 ID；全局 `scroll-behavior: smooth` 与 `scroll.ts::revealInScroller` 在允许动效时启用平滑滚动。
+
+本次改动无新依赖、无数据库迁移、无 IPC 权限变更。详见[优化清单与验收](PERFORMANCE-UI-UX-REVIEW-20270102.md)。
+
 ## 抖音提交与回执（2026-12-30）
 
 仅自动制作调度器为 `submit` 传入当前运行实例。手动启动和人工接管入口不传提交权限。`douyin_flow.rs` 复用最终回读，在操作锁内先检查页面、写入单次提交标记，再由 `douyin_editor.js` 同步核对当前账号与编辑内容并点击主按钮。只轮询成功提示，不重放点击。回执确定后释放当前窗口绑定，原有实际发布记录仍独立保存。见[自动制作队列](AUTOMATION-QUEUE.md)。

@@ -192,26 +192,41 @@ pub fn save_editor_draft(
 }
 #[tauri::command]
 pub async fn create_full_backup(
-    database: State<'_, Database>,
+    app: tauri::AppHandle,
     directory: String,
     include_videos: bool,
 ) -> Result<crate::database::full_backup::BackupSummary, String> {
-    database.create_full_backup(&directory, include_videos)
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>()
+            .create_full_backup(&directory, include_videos)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn inspect_full_backup(
-    database: State<'_, Database>,
+    app: tauri::AppHandle,
     path: String,
 ) -> Result<crate::database::full_backup::BackupSummary, String> {
-    database.inspect_full_backup(&path)
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || app.state::<Database>().inspect_full_backup(&path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn restore_full_backup(
-    database: State<'_, Database>,
+    app: tauri::AppHandle,
     path: String,
     directory: String,
 ) -> Result<crate::database::full_backup::RestoreResult, String> {
-    database.restore_full_backup(&path, &directory)
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>()
+            .restore_full_backup(&path, &directory)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -319,10 +334,16 @@ pub fn relocate_workspace(
     database.relocate_workspace(&id, &path)
 }
 #[tauri::command]
-pub fn create_backup(database: State<'_, Database>, directory: String) -> Result<String, String> {
-    database.create_backup(&directory)
+pub async fn create_backup(app: tauri::AppHandle, directory: String) -> Result<String, String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || app.state::<Database>().create_backup(&directory))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn restore_backup(database: State<'_, Database>, path: String) -> Result<String, String> {
-    database.restore_backup(&path)
+pub async fn restore_backup(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || app.state::<Database>().restore_backup(&path))
+        .await
+        .map_err(|e| e.to_string())?
 }

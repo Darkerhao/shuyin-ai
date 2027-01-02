@@ -74,6 +74,7 @@ const accountReady = computed(() => selectedPublishDelivery.value === 'pool' ? (
 const collectionName = ref<string | null>(null)
 const collectionOptions = ref<string[]>([])
 const collectionOptionsReady = ref(false)
+const collectionLoading = ref(false)
 const collectionOptionsError = ref('')
 const allowDownload = ref(false)
 const publishMode = ref<'immediate' | 'scheduled'>('scheduled')
@@ -83,6 +84,7 @@ const scheduledTime = computed({
   set: (value: string | number) => { scheduledAt.value = value ? `${value}:00+08:00` : '' },
 })
 const scheduleError = computed(() => publishMode.value === 'scheduled' ? publishScheduleError(scheduledAt.value) : '')
+const effectiveScheduleError = computed(() => willQueue.value || activeRun.value?.status === 'queued' ? '' : scheduleError.value)
 const collectionMode = computed({
   get: () => collectionName.value === null ? 'none' : 'named',
   set: (value: string) => { collectionName.value = value === 'none' ? null : collectionName.value ?? '' },
@@ -172,19 +174,23 @@ watch([activeRun, queueAccount], ([current, queuedAccount]) => {
 }, { immediate: true })
 onMounted(async () => {
   if (!isDesktop()) return
-  await loadCollectionOptions()
-  try {
-    providers.value = await listProviders()
-    providersReady.value = true
-  } catch { error.value = '模型配置读取失败，请在模型设置中检查。' }
+  await Promise.all([
+    loadCollectionOptions(),
+    listProviders().then(list => {
+      providers.value = list
+      providersReady.value = true
+    }, () => {
+      error.value = '模型配置读取失败，请在模型设置中检查。'
+    }),
+  ])
 })
 async function loadCollectionOptions() {
-  busy.value = true; collectionOptionsError.value = ''
+  collectionLoading.value = true; collectionOptionsError.value = ''
   try {
     collectionOptions.value = await douyinCollectionOptions()
     collectionOptionsReady.value = true
   } catch (cause) { collectionOptionsError.value = `合集选项读取失败：${String(cause)}` }
-  finally { busy.value = false }
+  finally { collectionLoading.value = false }
 }
 async function saveCollections(values: string[]) {
   busy.value = true
@@ -211,8 +217,21 @@ async function acceptAccount() {
   catch (cause) { error.value = String(cause) }
   finally { busy.value = false }
 }
+const startBlockReason = computed(() => {
+  if (!isDesktop() || active.value || busy.value || presetBusy.value || preferenceBusy.value || musicBusy.value || props.disabled) return ''
+  if (!textProvider.value) return '请先选择已启用的文本模型。'
+  if (!imageProvider.value) return '请先选择已启用的图片模型。'
+  if (selectedCoverTemplate.value === 'blueGold' && coverFooterError.value) return coverFooterError.value
+  if (!subtitleValid.value) return '请填写 48—120 之间的整数字幕字号。'
+  if (!accountReady.value) return selectedPublishDelivery.value === 'pool' ? '已读取抖音账号，请先点击「确认使用此账号」或选择「暂不绑定账号」。' : '请先打开抖音并确认本次发布账号。'
+  if (!collectionValid.value) return '已选择加入指定合集，请填写或选择合集完整名称。'
+  if (effectiveScheduleError.value) return effectiveScheduleError.value
+  if (!consent.value) return selectedPublishDelivery.value === 'submit' ? '请先勾选上方的全自动投稿授权。' : '请先勾选上方的自动制作授权。'
+  return ''
+})
+const startDisabled = computed(() => !!startBlockReason.value || busy.value || presetBusy.value || preferenceBusy.value || musicBusy.value || !!props.disabled || active.value || !isDesktop())
 async function start() {
-  if ((coverTemplateId.value === 'blueGold' && coverFooterError.value) || busy.value || presetBusy.value || preferenceBusy.value || musicBusy.value || props.disabled || active.value || !consent.value || !textProvider.value || !accountReady.value || !collectionValid.value || !subtitleValid.value || !imageProvider.value || !!scheduleError.value || !isDesktop()) return
+  if (startDisabled.value) return
   busy.value = true; error.value = ''
   try {
     const source = await props.saveSource()
@@ -676,7 +695,7 @@ async function start() {
             :save-options="saveCollections"
             placeholder="选择或输入已有合集名称，回车保存"
             :maxlength="200"
-            :disabled="busy || presetBusy || active || !collectionOptionsReady"
+            :disabled="busy || presetBusy || active || collectionLoading || !collectionOptionsReady"
             described-by="automation-collection-hint"
             footer="仅管理本地候选，不会创建、重命名或删除抖音上的合集，也不改变已启动任务。"
           />
@@ -693,7 +712,7 @@ async function start() {
             <Button
               variant="outline"
               size="sm"
-              :disabled="busy || presetBusy || active"
+              :disabled="busy || presetBusy || active || collectionLoading"
               @click="loadCollectionOptions"
             >
               重新读取合集选项
@@ -827,12 +846,22 @@ async function start() {
     >
       当前内容已加入队列，设置已保存；可在任务列表取消排队。
     </p>
-    <Button
-      class="justify-self-start"
-      :disabled="(selectedCoverTemplate === 'blueGold' && !!coverFooterError) || busy || presetBusy || preferenceBusy || musicBusy || disabled || active || !consent || !textProvider || !accountReady || !collectionValid || !subtitleValid || !imageProvider || !isDesktop()"
-      @click="start"
-    >
-      {{ busy ? '正在准备…' : selectedPublishDelivery === 'submit' ? (willQueue ? '加入队列并自动提交' : '自动制作并提交抖音') : willQueue ? '加入自动制作队列' : '自动制作并准备发布' }}
-    </Button>
+    <div class="flex flex-wrap items-center gap-3">
+      <Button
+        class="justify-self-start"
+        :disabled="startDisabled"
+        :aria-describedby="startBlockReason ? 'automation-start-reason' : undefined"
+        @click="start"
+      >
+        {{ busy ? '正在准备…' : selectedPublishDelivery === 'submit' ? (willQueue ? '加入队列并自动提交' : '自动制作并提交抖音') : willQueue ? '加入自动制作队列' : '自动制作并准备发布' }}
+      </Button>
+      <p
+        v-if="startBlockReason"
+        id="automation-start-reason"
+        class="m-0 text-xs text-muted-foreground"
+      >
+        {{ startBlockReason }}
+      </p>
+    </div>
   </section>
 </template>

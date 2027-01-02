@@ -52,3 +52,32 @@ it('keeps media seeking usable when waveform decoding fails, and hover previews 
     expect(wrapper.find('.waveform-tooltip').exists()).toBe(false)
   } finally { wrapper.unmount() }
 })
+
+it('keeps decoded peaks when scrolling out and back into view and positions playhead via GPU transform', async () => {
+  mockResizeObserver()
+  let notifyIntersection!: (entries: IntersectionObserverEntry[]) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(cb: (entries: IntersectionObserverEntry[]) => void) { notifyIntersection = cb }
+    observe() { notifyIntersection([{ isIntersecting: true } as IntersectionObserverEntry]) }
+    disconnect() {}
+  })
+  const buffer = { length: 256, numberOfChannels: 1, getChannelData: () => new Float32Array(256).fill(.6) } as unknown as AudioBuffer
+  vi.stubGlobal('OfflineAudioContext', vi.fn(function () { return { decodeAudioData: vi.fn().mockResolvedValue(buffer) } }))
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) })
+  vi.stubGlobal('fetch', fetchMock)
+
+  const wrapper = mount(AudioWaveform, { props: { source: 'http://asset.localhost/gpu-wave.wav', currentTime: 25, duration: 100, playing: false, disabled: false } })
+  try {
+    await flushPromises()
+    expect(wrapper.attributes('data-waveform')).toBe('ready')
+    expect((wrapper.get('.waveform-playhead').element as HTMLElement).style.transform).toContain('translate3d(25.000%')
+    expect((wrapper.get('.waveform-played').element as SVGElement).style.clipPath).toContain('inset(0 75.000%')
+
+    notifyIntersection([{ isIntersecting: false } as IntersectionObserverEntry])
+    await flushPromises()
+    notifyIntersection([{ isIntersecting: true } as IntersectionObserverEntry])
+    await flushPromises()
+    expect(wrapper.attributes('data-waveform')).toBe('ready')
+    expect(fetchMock).toHaveBeenCalledOnce()
+  } finally { wrapper.unmount() }
+})
