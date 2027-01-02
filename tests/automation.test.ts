@@ -753,4 +753,25 @@ it('defaults to pool delivery without requiring Douyin account confirmation and 
   expect(wrapper.get('#automation-publish-delivery').text()).toContain('制作后自动上传抖音')
   expect(wrapper.get('#automation-publish-delivery').attributes('disabled')).toBeDefined()
   wrapper.unmount()
-});
+})
+
+it('explains why starting is blocked and disables start when schedule is invalid', async () => {
+  automationConsent.value = false
+  const wrapper = mount(AutomationSetup, { props: { projectId: 'book1', saveSource: vi.fn() } })
+  await flushPromises()
+  const start = () => wrapper.findAll('button').find(button => button.text() === '自动制作并准备发布')!
+  expect(start().attributes('disabled')).toBeDefined()
+  expect(wrapper.get('#automation-start-reason').text()).toContain('请先勾选上方的自动制作授权')
+
+  await wrapper.get('[aria-label="允许自动制作和上传"]').trigger('click')
+  await flushPromises()
+  expect(start().attributes('disabled')).toBeUndefined()
+  expect(wrapper.find('#automation-start-reason').exists()).toBe(false)
+
+  // Setting an expired/too-soon schedule disables start with an explicit reason instead of failing silently.
+  wrapper.findComponent(DateTimePicker).vm.$emit('update:modelValue', '2020-01-01T01:11')
+  await flushPromises()
+  expect(start().attributes('disabled')).toBeDefined()
+  expect(wrapper.get('#automation-start-reason').text()).toContain('两小时')
+  wrapper.unmount()
+})

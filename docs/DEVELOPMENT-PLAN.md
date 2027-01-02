@@ -1,5 +1,18 @@
 # 书引 AI 开发计划与验收标准
 
+## 后端性能防呆与全站动效优化（2027-01-02）
+
+完成 P0（后端性能、锁竞争收敛与前端防呆）和 P1（全站浮层/折叠动效与 GPU 合成优化），无新增依赖、无数据库迁移、无 Tauri 权限或业务接口变更，版本影响按 `perf` / `fix` / `style`（patch）评估，不手动升版本。
+
+实际验证结果：
+- `npm run lint`（`--max-warnings 0`）→ 退出码 0（0 errors, 0 warnings）；
+- `npm run build`（含 `vue-tsc --noEmit` 与 `vite build`）→ 退出码 0（20.04s）；
+- `npx vitest run tests/automation.test.ts tests/ui-refinement.test.ts tests/audio-waveform.test.ts tests/theme.test.ts tests/projects.test.ts --maxWorkers=2` → 5/5 文件通过（含新增防呆、进度缓存与波形测试）；`npx vitest run tests/video.test.ts` → 1/1 文件、57/57 项通过（合计 6 个测试文件、**173/173 项全部通过**）；
+- `. ./.tools/env.ps1; cargo fmt --manifest-path src-tauri/Cargo.toml --check; cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings; cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --quiet` → 退出码 0（**417 passed, 0 failed, 3 ignored**，含新增 WAL 与轻量 PNG 校验回归测试）；
+- `git diff --check` → 退出码 0。
+
+未执行 Tauri 桌面安装包构建及深浅主题/动效桌面目视验收；后续建议在 `npm run desktop:dev` 中目视走查弹窗、下拉、折叠区、书架 3D 悬停与音频播放波形。完整清单、P2/P3 后续切片与验收标准见[2027-01-02 深度优化清单](PERFORMANCE-UI-UX-REVIEW-20270102.md)。
+
 ## 全自动提交抖音（2026-12-30）
 
 验收覆盖逐任务授权、立即与定时提交、账号及材料变化拦截、单次点击、回执展示、重启防重和旧任务兼容。隔离测试与真实投稿分开验收，详见[自动制作队列](AUTOMATION-QUEUE.md)。

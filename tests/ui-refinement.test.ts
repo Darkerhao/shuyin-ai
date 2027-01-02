@@ -293,3 +293,19 @@ it('preserves the visible sidebar prompt on save failure and supports restoring 
   await useInterfacePreferences().setPrompt(true); await flushPromises()
   expect(wrapper.find('.sidebar-prompt').exists()).toBe(true)
 })
+
+it('retains cached step progress without flashing blank while revalidating on step switch', async () => {
+  let resolveSecond!: (value: workflow.ProjectStage[]) => void
+  vi.mocked(workflow.projectProgress)
+    .mockResolvedValueOnce(['', 'writing', 'covers', 'video', 'publishing'].map(path => ({ path, status: path === 'covers' ? '已导出 3/3' : '未开始', tone: path === 'covers' ? 'ready' : 'neutral' })))
+    .mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve }))
+  const { wrapper, router } = await render('/projects/p1/covers')
+  expect(wrapper.get('.project-navigation [data-step="covers"] .step-state').attributes('data-tone')).toBe('ready')
+  await router.push('/projects/p1/video')
+  await flushPromises()
+  // While the fresh progress IPC is still pending, cached ready status stays visible instead of flashing neutral.
+  expect(wrapper.get('.project-navigation [data-step="covers"] .step-state').attributes('data-tone')).toBe('ready')
+  resolveSecond(['', 'writing', 'covers', 'video', 'publishing'].map(path => ({ path, status: path === 'video' ? '渲染中' : '已导出 3/3', tone: path === 'video' ? 'working' : 'ready' })))
+  await flushPromises()
+  expect(wrapper.get('.project-navigation [data-step="video"] .step-state').attributes('data-tone')).toBe('working')
+})

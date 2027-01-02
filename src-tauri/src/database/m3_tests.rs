@@ -737,6 +737,34 @@ fn legacy_random_cover_paths_remain_readable_after_reopen() {
 }
 
 #[test]
+fn verify_cover_export_checks_header_trailer_and_dimensions() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(dir.path().join("db.sqlite3"));
+    let p = project(&db);
+    let saved = db
+        .save_cover_version(&p.id, config(), Some(&png()), None)
+        .unwrap();
+    let path = PathBuf::from(saved.exported_path.unwrap());
+    assert!(db.verify_cover_export(&p.id, &saved.id).is_ok());
+
+    let mut wrong_trailer = png();
+    *wrong_trailer.last_mut().unwrap() ^= 0xff;
+    fs::write(&path, &wrong_trailer).unwrap();
+    assert!(db.verify_cover_export(&p.id, &saved.id).is_err());
+
+    let mut wrong_size = png();
+    wrong_size[16..20].copy_from_slice(&1440u32.to_be_bytes());
+    fs::write(&path, &wrong_size).unwrap();
+    assert!(db.verify_cover_export(&p.id, &saved.id).is_err());
+
+    fs::write(&path, b"short").unwrap();
+    assert!(db.verify_cover_export(&p.id, &saved.id).is_err());
+
+    fs::remove_file(&path).unwrap();
+    assert!(db.verify_cover_export(&p.id, &saved.id).is_err());
+}
+
+#[test]
 fn v5_migration_preserves_v4_and_restores_old_backup_without_rewriting_it() {
     let dir = tempfile::tempdir().unwrap();
     let old = dir.path().join("v4.sqlite3");

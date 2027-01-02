@@ -11,9 +11,10 @@ const props = defineProps<{
 const emit = defineEmits<{ seek: [time: number] }>()
 const id = useId()
 const root = ref<globalThis.HTMLElement>()
-const playedClip = ref<globalThis.SVGRectElement>()
+const playedLayer = ref<globalThis.SVGSVGElement>()
 const playhead = ref<globalThis.HTMLElement>()
 const peaks = ref<number[]>([])
+const loadedSource = ref('')
 const visible = ref(false)
 const loading = ref(false)
 const failed = ref(false)
@@ -34,8 +35,8 @@ let visibility: globalThis.IntersectionObserver | undefined
 function drawPosition() {
   const time = props.audio?.currentTime ?? props.currentTime
   const progress = props.duration ? Math.max(0, Math.min(1, time / props.duration)) : 0
-  playedClip.value?.setAttribute('width', String(progress * 1000))
-  if (playhead.value) playhead.value.style.left = `${progress * 100}%`
+  if (playedLayer.value) playedLayer.value.style.clipPath = `inset(0 ${((1 - progress) * 100).toFixed(3)}% 0 0)`
+  if (playhead.value) playhead.value.style.transform = `translate3d(${(progress * 100).toFixed(3)}%, 0, 0)`
 }
 function animate() {
   drawPosition()
@@ -46,13 +47,21 @@ function move(event: globalThis.PointerEvent) {
   const box = (event.currentTarget as globalThis.HTMLElement).getBoundingClientRect()
   if (box.width) hover.value = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width))
 }
-watch(() => [props.source, visible.value, props.disabled], async (_next, _old, onCleanup) => {
+watch(() => [props.source, visible.value, props.disabled] as const, async ([source, isVisible, isDisabled], _old, onCleanup) => {
   let current = true
   onCleanup(() => { current = false })
-  if (!props.source || !visible.value || props.disabled) return
-  peaks.value = []; failed.value = false; loading.value = true
-  try { const result = await loadWaveform(props.source); if (current) peaks.value = result }
-  catch { if (current) failed.value = true }
+  if (source !== loadedSource.value) {
+    peaks.value = []
+    failed.value = false
+    loadedSource.value = ''
+  }
+  if (!source || !isVisible || isDisabled) return
+  if (loadedSource.value === source && peaks.value.length) return
+  failed.value = false; loading.value = true
+  try {
+    const result = await loadWaveform(source)
+    if (current) { peaks.value = result; loadedSource.value = source }
+  } catch { if (current) failed.value = true }
   finally { if (current) loading.value = false }
 }, { immediate: true })
 watch(() => [props.currentTime, props.duration], drawPosition, { flush: 'post' })
@@ -91,29 +100,6 @@ onBeforeUnmount(() => { resize?.disconnect(); visibility?.disconnect(); globalTh
           aria-hidden="true"
         >
           <defs>
-            <linearGradient
-              :id="`wave-color-${id}`"
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="1"
-            >
-              <stop
-                offset="0"
-                stop-color="var(--player-accent-light)"
-              />
-              <stop
-                offset="1"
-                stop-color="var(--player-accent)"
-              />
-            </linearGradient>
-            <clipPath :id="`wave-played-${id}`"><rect
-              ref="playedClip"
-              x="0"
-              y="0"
-              width="0"
-              height="64"
-            /></clipPath>
             <clipPath :id="`wave-hover-${id}`"><rect
               x="0"
               y="0"
@@ -131,10 +117,35 @@ onBeforeUnmount(() => { resize?.disconnect(); visibility?.disconnect(); globalTh
             class="waveform-hover"
             :clip-path="`url(#wave-hover-${id})`"
           />
+        </svg>
+        <svg
+          ref="playedLayer"
+          class="waveform-image waveform-played"
+          viewBox="0 0 1000 64"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient
+              :id="`wave-color-${id}`"
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="1"
+            >
+              <stop
+                offset="0"
+                stop-color="var(--player-accent-light)"
+              />
+              <stop
+                offset="1"
+                stop-color="var(--player-accent)"
+              />
+            </linearGradient>
+          </defs>
           <path
             :d="wavePath"
             :stroke="`url(#wave-color-${id})`"
-            :clip-path="`url(#wave-played-${id})`"
           />
         </svg>
         <span
@@ -175,8 +186,10 @@ onBeforeUnmount(() => { resize?.disconnect(); visibility?.disconnect(); globalTh
 .waveform-image path { fill: none; stroke-width: 5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .waveform-base { stroke: var(--player-wave); }
 .waveform-hover { stroke: var(--player-accent); opacity: .35; }
-.waveform-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; pointer-events: none; background: var(--player-accent); box-shadow: 0 0 10px var(--player-accent); transform: translateX(-1px); }
-.waveform-playhead::before { position: absolute; top: -2px; left: -4px; width: 10px; height: 10px; border: 2px solid var(--player-accent); border-radius: 50%; background: var(--player-text); box-shadow: 0 0 10px var(--player-accent); content: ''; }
+.waveform-played { clip-path: inset(0 100% 0 0); will-change: clip-path; }
+.waveform-playhead { position: absolute; inset: 0; pointer-events: none; transform: translate3d(0, 0, 0); will-change: transform; }
+.waveform-playhead::after { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--player-accent); box-shadow: 0 0 10px var(--player-accent); transform: translateX(-1px); content: ''; }
+.waveform-playhead::before { position: absolute; top: -2px; left: -5px; width: 10px; height: 10px; border: 2px solid var(--player-accent); border-radius: 50%; background: var(--player-text); box-shadow: 0 0 10px var(--player-accent); content: ''; }
 .waveform-seek { position: absolute; inset: 0; height: 100%; cursor: pointer; }
 .waveform-seek :deep([data-slot='slider-track']) { height: 100%; background: transparent !important; }
 .waveform-seek :deep([data-slot='slider-range']) { background: transparent !important; }

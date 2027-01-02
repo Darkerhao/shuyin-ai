@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import type { DropdownMenuContentProps } from 'reka-ui'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -18,23 +18,52 @@ const router = useRouter()
 const menuOpen = ref(false)
 const menuReference = shallowRef<DropdownMenuContentProps['reference']>()
 const card = ref<globalThis.HTMLElement>()
+const tilting = ref(false)
 const videos = ref<Asset[]>([])
 const loaded = ref(false)
-function tiltBook(event: globalThis.PointerEvent) {
-  if (event.pointerType !== 'mouse' || !globalThis.matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches) return
+let tiltBounds: globalThis.DOMRect | null = null
+let tiltFrame = 0
+let pendingTilt: { surface: globalThis.HTMLElement; x: number; y: number } | null = null
+const canTilt = () => globalThis.matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches
+function enterBook(event: globalThis.PointerEvent) {
+  if (event.pointerType !== 'mouse' || !canTilt()) return
   const surface = event.currentTarget as globalThis.HTMLElement
-  const bounds = surface.getBoundingClientRect()
-  const horizontal = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width))
-  const vertical = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height))
+  tiltBounds = surface.getBoundingClientRect()
+  tilting.value = true
+}
+function applyTilt() {
+  tiltFrame = 0
+  if (!pendingTilt) return
+  const { surface, x, y } = pendingTilt
+  pendingTilt = null
+  const bounds = tiltBounds ?? surface.getBoundingClientRect()
+  if (!bounds.width || !bounds.height) return
+  const horizontal = Math.max(0, Math.min(1, (x - bounds.left) / bounds.width))
+  const vertical = Math.max(0, Math.min(1, (y - bounds.top) / bounds.height))
   surface.style.setProperty('--book-rotate-x', `${(0.5 - vertical) * 6}deg`)
   surface.style.setProperty('--book-rotate-y', `${(horizontal - 0.5) * 10}deg`)
   surface.style.setProperty('--book-light-x', `${horizontal * 100}%`)
   surface.style.setProperty('--book-light-y', `${vertical * 100}%`)
 }
+function tiltBook(event: globalThis.PointerEvent) {
+  if (event.pointerType !== 'mouse' || !canTilt()) return
+  const surface = event.currentTarget as globalThis.HTMLElement
+  if (!tilting.value) {
+    tiltBounds = surface.getBoundingClientRect()
+    tilting.value = true
+  }
+  pendingTilt = { surface, x: event.clientX, y: event.clientY }
+  if (!tiltFrame) tiltFrame = globalThis.requestAnimationFrame(applyTilt)
+}
 function resetBook(event: globalThis.PointerEvent) {
+  if (tiltFrame) { globalThis.cancelAnimationFrame(tiltFrame); tiltFrame = 0 }
+  pendingTilt = null
+  tiltBounds = null
+  tilting.value = false
   const surface = event.currentTarget as globalThis.HTMLElement
   for (const property of ['--book-rotate-x', '--book-rotate-y', '--book-light-x', '--book-light-y']) surface.style.removeProperty(property)
 }
+onBeforeUnmount(() => { if (tiltFrame) globalThis.cancelAnimationFrame(tiltFrame) })
 const { busy, error, message, run } = useOperation()
 const to = computed(() => props.resume ? resumeRoute(props.resume) : `/projects/${props.project.id}/writing`)
 const action = computed(() => props.resume ? resumeLabel(props.resume) : '继续创作')
@@ -94,9 +123,11 @@ const remove = async () => {
     <article
       ref="card"
       class="project-card group relative overflow-hidden"
+      :class="{ 'is-tilting': tilting }"
       :data-tone="tone"
       @contextmenu.prevent="openContextMenu"
       @keydown="menuShortcut"
+      @pointerenter="enterBook"
       @pointermove="tiltBook"
       @pointerleave="resetBook"
       @pointercancel="resetBook"
@@ -203,7 +234,8 @@ const remove = async () => {
 <style scoped>
 .project-card-link { padding: 20px; display: var(--book-link-display, block); }
 .project-card-header { display: flex; align-items: center; justify-content: space-between; min-height: 22px; padding-right: 28px; margin-bottom: 16px; }
-.book-jacket { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; height: var(--book-preview-height, 192px); padding: 16px 22px; border: 1px solid #33415599; border-left: 5px solid #334155; border-radius: 5px 12px 12px 5px; background: linear-gradient(to bottom, #1e293b, #020617); box-shadow: 4px 4px 0 -1px #cbd5e133, 8px 8px 0 -3px #64748b33, 0 12px 22px -12px #00000080; text-align: center; transform: perspective(700px) rotateY(-6deg) rotateX(2deg); transition: transform 240ms cubic-bezier(.2,.8,.2,1), box-shadow 240ms; }
+.book-jacket { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; height: var(--book-preview-height, 192px); padding: 16px 22px; border: 1px solid #33415599; border-left: 5px solid #334155; border-radius: 5px 12px 12px 5px; background: linear-gradient(to bottom, #1e293b, #020617); box-shadow: 4px 4px 0 -1px #cbd5e133, 8px 8px 0 -3px #64748b33, 0 12px 22px -12px #00000080; text-align: center; transform: perspective(700px) rotateY(-6deg) rotateX(2deg); transition: transform 280ms cubic-bezier(.22, 1, .36, 1), box-shadow 240ms; }
+.project-card.is-tilting .book-jacket { will-change: transform; transition: transform 55ms linear, box-shadow 240ms; }
 .book-jacket::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: radial-gradient(ellipse at var(--book-light-x, 20%) var(--book-light-y, 0%), #ffffff1f, transparent 65%); opacity: .35; transition: opacity 240ms; }
 .book-jacket::before { content: ''; position: absolute; inset: 0 0 auto; height: 4px; background: linear-gradient(to right, transparent, var(--info), transparent); }
 .project-card[data-tone='neutral'] .book-jacket { background: linear-gradient(to bottom, #0f172a, #020617); }

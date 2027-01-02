@@ -284,7 +284,7 @@ impl Database {
         chapter_id: Option<&str>,
         music_only: bool,
     ) -> Result<Vec<Asset>, String> {
-        self.with_connection(|c| {
+        let mut assets = self.with_connection(|c| {
             super::chapters::require_scope(c,project_id,chapter_id)?;
             let mut query = c.prepare("SELECT a.id,a.project_id,a.asset_type,a.file_path,a.original_name,a.file_size,a.modified_at,a.created_at,a.chapter_id
                 FROM assets a
@@ -303,25 +303,27 @@ impl Database {
                 created_at: r.get(7)?,
                 exists_status: String::new(),
             })).map_err(|e|e.to_string())?;
-            let mut assets = rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())?;
-            for asset in &mut assets {
-                asset.exists_status = match std::fs::metadata(&asset.file_path) {
-                    Ok(metadata) if metadata.is_file() => {
-                        asset.file_size = metadata.len() as i64;
-                        if let Ok(modified) = metadata.modified() {
-                            if let Ok(elapsed) = modified.duration_since(UNIX_EPOCH) {
-                                asset.modified_at = elapsed.as_secs() as i64;
-                            }
+            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())
+        })?;
+        // Run filesystem metadata checks outside the global SQLite connection lock.
+        for asset in &mut assets {
+            asset.exists_status = match std::fs::metadata(&asset.file_path) {
+                Ok(metadata) if metadata.is_file() => {
+                    asset.file_size = metadata.len() as i64;
+                    if let Ok(modified) = metadata.modified() {
+                        if let Ok(elapsed) = modified.duration_since(UNIX_EPOCH) {
+                            asset.modified_at = elapsed.as_secs() as i64;
                         }
-                        "available"
-                    },
-                    Ok(_) => "missing",
-                    Err(e) if e.kind()==std::io::ErrorKind::NotFound => "missing",
-                    Err(_) => "unknown",
-                }.into();
+                    }
+                    "available"
+                }
+                Ok(_) => "missing",
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing",
+                Err(_) => "unknown",
             }
-            Ok(assets)
-        })
+            .into();
+        }
+        Ok(assets)
     }
     pub fn link_asset(
         &self,
