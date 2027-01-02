@@ -2,8 +2,10 @@
 import { listReturn } from '../../app/router/listReturn'
 import { displayPath } from '@/lib/displayPath'
 import OperationFeedback from '../../components/OperationFeedback.vue'
-import { confirmBookDeletion } from '../../composables/useConfirmation'
+import { confirmBookDeletion, requestConfirmation } from '../../composables/useConfirmation'
 import { useEditorDraft } from '../../composables/useEditorDraft'
+import { useSaveShortcut } from '../../composables/useSaveShortcut'
+import { MAX_CHAPTER_CONTENT, splitChaptersFromText, type SplitChapter } from '../../lib/chapterSplit'
 import { readDraft } from '../../services/drafts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -18,7 +20,7 @@ import PageLoading from '../../components/PageLoading.vue'
 import ProjectNavigation from '../../components/ProjectNavigation.vue'
 import AutomationSetup from '../../components/AutomationSetup.vue'
 import ProjectChapters from './ProjectChapters.vue'
-import { chapterIdFromQuery, chapterQuery, type Chapter } from '../../types/chapter'
+import { chapterIdFromQuery, chapterQuery, type Chapter, type ChapterSummary } from '../../types/chapter'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -29,7 +31,7 @@ const route = useRoute()
 const desktop = api.isDesktop()
 const project = ref<Project | null>(null)
 const form = ref(emptyProject())
-const original = ref(JSON.stringify(form.value))
+const original = ref(emptyProject())
 const sourcePaths = ref<string[]>([])
 const sourceDropZone = ref<globalThis.HTMLElement | null>(null)
 const sourceDragOver = ref(false)
@@ -41,17 +43,114 @@ if (!props.id && typeof route.query.source === 'string' && /\.(txt|md|epub|pdf|d
   form.value.title = route.query.source.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, '')
 }
 const documents = ref<Asset[]>([])
-const dirty = computed(() => JSON.stringify(form.value) !== original.value || sourcePaths.value.length > 0)
+const chapters = ref<ChapterSummary[]>([])
+interface BatchSplitItem extends SplitChapter { selected: boolean }
+const batchOpen = ref(false)
+const batchSourceName = ref('')
+const batchRawText = ref('')
+const batchItems = ref<BatchSplitItem[]>([])
+const batchNotice = ref('')
+const batchError = ref('')
+const batchImporting = ref(false)
+const selectedBatchItems = computed(() => batchItems.value.filter(item => item.selected && !item.tooLong && item.title.trim().length > 0))
+const allBatchSelected = computed(() => {
+  const selectable = batchItems.value.filter(item => !item.tooLong)
+  return selectable.length > 0 && selectable.every(item => item.selected)
+})
+const dirty = computed(() => (Object.keys(form.value) as (keyof ProjectInput)[]).some(key => form.value[key] !== original.value[key]) || sourcePaths.value.length > 0)
 const ready = ref(false)
 const automationBusy = ref(false)
 const chapterEditor = ref<InstanceType<typeof ProjectChapters>>()
 const pendingChapter = ref('')
 const chapterId = computed(() => chapterIdFromQuery(route.query.chapter))
 const navigation = ref<InstanceType<typeof ProjectNavigation>>()
-function chapterSaved(chapter: Chapter) {
+function chapterSaved(chapter: Chapter, options?: { continueToWriting?: boolean }) {
   navigation.value?.updateChapter(chapter)
+  const existing = chapters.value.find(item => item.id === chapter.id)
+  if (existing) existing.title = chapter.title
+  else chapters.value = [...chapters.value, chapter]
   if (automationBusy.value) { pendingChapter.value = chapter.id; return }
+  if (options?.continueToWriting) return
   void router.replace({ path: `/projects/${chapter.projectId}`, query: chapterQuery(chapter.id) })
+}
+function applyBatchSplit(text: string, sourceLabel = '') {
+  batchRawText.value = text
+  batchSourceName.value = sourceLabel
+  batchError.value = ''
+  const parsed = splitChaptersFromText(text)
+  batchItems.value = parsed.map(item => ({ ...item, selected: !item.tooLong }))
+  if (parsed.length === 0) {
+    batchNotice.value = text.trim()
+      ? '未识别到常见章节标题（如「第一章」「第一回」「Chapter 1」或 Markdown「# 标题」）。请检查标题格式后重试。'
+      : ''
+  } else {
+    const overLimit = parsed.filter(item => item.tooLong).length
+    batchNotice.value = overLimit > 0
+      ? `已识别 ${parsed.length} 章，其中 ${overLimit} 章超过 ${MAX_CHAPTER_CONTENT} 字上限，已自动取消勾选。`
+      : `已识别 ${parsed.length} 章，可取消不需要导入的章节或直接修改章节名称。`
+  }
+}
+function toggleAllBatch(checked: boolean) {
+  for (const item of batchItems.value) {
+    if (!item.tooLong) item.selected = checked
+  }
+}
+const chooseBatchFile = () => run(async () => {
+  const path = await chooseNote()
+  if (!path) return
+  const note = await importNote(path)
+  batchOpen.value = true
+  applyBatchSplit(note.text, note.sourceName)
+}, '正在读取待拆分文本…')
+async function importBatchChapters() {
+  if (!project.value || batchImporting.value || selectedBatchItems.value.length === 0) return
+  batchImporting.value = true
+  batchError.value = ''
+  let savedCount = 0
+  const failedTitles: string[] = []
+  try {
+    const targets = [...selectedBatchItems.value]
+    for (const item of targets) {
+      try {
+        await api.saveChapter(project.value.id, null, { title: item.title.trim(), content: item.content })
+        savedCount += 1
+        item.selected = false
+      } catch {
+        failedTitles.push(item.title)
+      }
+    }
+    const refreshed = await api.listChapters?.(project.value.id).catch(() => null)
+    if (Array.isArray(refreshed)) chapters.value = refreshed
+    await navigation.value?.refreshChapters()
+    if (failedTitles.length > 0) {
+      batchError.value = `已导入 ${savedCount} 章，以下章节保存失败：${failedTitles.join('、')}。`
+    } else {
+      message.value = `已批量导入 ${savedCount} 个章节，可在下方列表或顶部「本次创作范围」切换开始制作。`
+      batchOpen.value = false
+      batchRawText.value = ''
+      batchSourceName.value = ''
+      batchItems.value = []
+      batchNotice.value = ''
+    }
+  } finally {
+    batchImporting.value = false
+  }
+}
+async function requestChapterDeletion(chapter: ChapterSummary) {
+  if (!project.value || busy.value || automationBusy.value) return
+  const accepted = await requestConfirmation({
+    title: `确认删除章节「${chapter.title}」？`,
+    message: '仅当该章节尚无创作文案、音频、封面、视频或发布任务时可删除；已有成果会受保护。',
+    confirmLabel: '确认删除章节',
+    destructive: true,
+  }, `delete-chapter-${chapter.id}`)
+  if (!accepted) return
+  await run(async () => {
+    await api.deleteChapter(project.value!.id, chapter.id)
+    chapters.value = chapters.value.filter(item => item.id !== chapter.id)
+    navigation.value?.removeChapter(chapter.id)
+    message.value = `已删除章节「${chapter.title}」。`
+  }, '正在删除章节…')
 }
 watch(automationBusy, value => {
   if (value || !pendingChapter.value || !project.value) return
@@ -63,12 +162,17 @@ let leaving = false
 const { busy, error, message, operation, run } = useOperation()
 const draftContent = computed(() => ({ form: form.value, sourcePaths: sourcePaths.value }))
 const autosave = useEditorDraft(() => project.value?.id ?? props.id ?? 'new', 'project', draftContent, () => project.value?.updatedAt ?? null, dirty, ready, () => !busy.value)
-function accept(saved: Project) { project.value = saved; form.value = projectInput(saved); original.value = JSON.stringify(form.value); ready.value = true }
+function accept(saved: Project) { project.value = saved; form.value = projectInput(saved); original.value = { ...form.value }; ready.value = true }
 const load = () => run(async () => {
   ready.value = false
   if (props.id) {
-    const [saved, assets] = await Promise.all([api.getProject(props.id), api.listAssets(props.id)])
+    const [saved, assets, chapterRows] = await Promise.all([
+      api.getProject(props.id),
+      api.listAssets(props.id),
+      Promise.resolve(api.listChapters?.(props.id)).catch(() => []),
+    ])
     documents.value = assets.filter(asset => asset.assetType === 'document')
+    chapters.value = Array.isArray(chapterRows) ? chapterRows : []
     accept(saved)
     ready.value = false
   }
@@ -143,7 +247,7 @@ const remove = () => run(async () => {
   ready.value = false
   try { await api.deleteProject(project.value.id) }
   catch (cause) { ready.value = true; throw cause }
-  original.value = JSON.stringify(form.value)
+  original.value = { ...form.value }
   leaving = true
   await router.push(shelfLink)
 }, '正在删除项目…')
@@ -154,6 +258,9 @@ const canLeave = async () => {
 }
 onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate(canLeave)
+useSaveShortcut(() => {
+  if (!route.query.chapter && desktop && ready.value && !busy.value && !automationBusy.value && form.value.title.trim()) void save()
+})
 onMounted(async () => {
   if (desktop) await load()
   if (disposed) return
@@ -475,6 +582,180 @@ onBeforeUnmount(() => { disposed = true; unlistenSourceDrop?.() })
       </RouterLink>
     </aside>
   </div>
+  <section
+    v-if="project && ready && !route.query.chapter"
+    class="panel my-5"
+    aria-labelledby="chapters-overview-heading"
+  >
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 id="chapters-overview-heading">
+          章节精讲管理（共 {{ chapters.length }} 章）
+        </h2>
+        <p class="mt-1 text-sm text-muted-foreground">
+          支持单章录入或导入全书 TXT / Markdown 按标题自动拆分为多章；每章可独立进入内容创作与自动制作。
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="busy || automationBusy || batchImporting"
+          @click="batchOpen = !batchOpen"
+        >
+          {{ batchOpen ? '收起批量拆分' : '批量拆分导入章节' }}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="busy || automationBusy || batchImporting"
+          @click="router.push({ path: `/projects/${project!.id}`, query: { chapter: 'new' } })"
+        >
+          新增单章
+        </Button>
+      </div>
+    </div>
+    <div
+      v-if="batchOpen"
+      class="mt-4 space-y-3 rounded-lg border border-border p-4"
+      aria-label="批量拆分导入章节"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-sm text-muted-foreground">
+          {{ batchSourceName ? `当前来源：${batchSourceName}` : '选择 TXT / Markdown 文件，或直接粘贴带章节标题的全书文本自动识别拆章。' }}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="busy || automationBusy || batchImporting"
+          @click="chooseBatchFile"
+        >
+          选择 TXT / Markdown 文件
+        </Button>
+      </div>
+      <Textarea
+        :model-value="batchRawText"
+        rows="6"
+        class="min-h-32 text-sm"
+        placeholder="粘贴带「第一章 …」「第二章 …」或「# 章节标题」的全文内容"
+        aria-label="批量拆章原文"
+        :disabled="batchImporting"
+        @update:model-value="applyBatchSplit(String($event), batchSourceName)"
+      />
+      <p
+        v-if="batchError"
+        role="alert"
+        class="text-sm text-destructive"
+      >
+        {{ batchError }}
+      </p>
+      <p
+        v-else-if="batchNotice"
+        role="status"
+        class="text-sm text-muted-foreground"
+      >
+        {{ batchNotice }}
+      </p>
+      <div
+        v-if="batchItems.length"
+        class="space-y-3"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="m-0 inline-flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              :checked="allBatchSelected"
+              :disabled="batchImporting"
+              @change="toggleAllBatch(($event.target as HTMLInputElement).checked)"
+            >
+            全选可导入章节（已选 {{ selectedBatchItems.length }} / {{ batchItems.length }}）
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            :disabled="batchImporting || selectedBatchItems.length === 0"
+            @click="importBatchChapters"
+          >
+            {{ batchImporting ? '正在批量导入…' : `导入选中章节（${selectedBatchItems.length}）` }}
+          </Button>
+        </div>
+        <ul class="m-0 grid max-h-72 list-none gap-2 overflow-y-auto p-0">
+          <li
+            v-for="(item, index) in batchItems"
+            :key="`${index}-${item.chars}`"
+            class="flex flex-wrap items-center gap-3 rounded-md border border-border px-3 py-2"
+          >
+            <input
+              v-model="item.selected"
+              type="checkbox"
+              :disabled="batchImporting || item.tooLong"
+              :aria-label="`选择导入 ${item.title}`"
+            >
+            <Input
+              v-model="item.title"
+              maxlength="200"
+              class="min-w-48 flex-1"
+              :aria-label="`第 ${index + 1} 章名称`"
+              :disabled="batchImporting"
+            />
+            <span
+              class="text-xs font-mono"
+              :class="item.tooLong ? 'text-destructive' : 'text-muted-foreground'"
+            >
+              {{ item.chars }} 字{{ item.tooLong ? '（超出10万字上限）' : '' }}
+            </span>
+          </li>
+        </ul>
+      </div>
+    </div>
+    <ul
+      v-if="chapters.length"
+      class="m-0 mt-4 grid list-none gap-2 p-0"
+      aria-label="已保存章节列表"
+    >
+      <li
+        v-for="chapter in chapters"
+        :key="chapter.id"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2"
+      >
+        <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ chapter.title }}</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <RouterLink
+            :to="{ path: `/projects/${project.id}`, query: chapterQuery(chapter.id) }"
+            :class="buttonVariants({ variant: 'outline', size: 'sm' })"
+          >
+            编辑章节
+          </RouterLink>
+          <RouterLink
+            :to="{ path: `/projects/${project.id}/writing`, query: chapterQuery(chapter.id) }"
+            :class="buttonVariants({ variant: 'outline', size: 'sm' })"
+          >
+            进入内容创作
+          </RouterLink>
+          <Button
+            :id="`delete-chapter-${chapter.id}`"
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="text-destructive hover:text-destructive"
+            :disabled="busy || automationBusy || batchImporting"
+            @click="requestChapterDeletion(chapter)"
+          >
+            删除
+          </Button>
+        </div>
+      </li>
+    </ul>
+    <p
+      v-else
+      class="mt-3 text-sm text-muted-foreground"
+    >
+      当前尚未添加章节，可点击「新增单章」或「批量拆分导入章节」开始逐章精讲。
+    </p>
+  </section>
   <AutomationSetup
     :project-id="project?.id"
     :chapter-id="chapterId"

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import VideoSubtitleEditor from '../src/modules/video/VideoSubtitleEditor.vue'
-import { initialPosition, replaceSubtitleText, subtitleOriginalDiff, subtitleRows } from '../src/modules/video/subtitles'
+import { initialPosition, replaceAllSubtitleMatches, replaceSubtitleText, subtitleOriginalDiff, subtitleRows } from '../src/modules/video/subtitles'
 import { mediaSource } from '../src/services/projects'
 import { mockResizeObserver } from './ui'
 vi.mock('../src/services/projects', () => ({ mediaSource: vi.fn() }))
@@ -176,4 +176,39 @@ it('searches subtitles, highlights original differences, warns over 32 chars and
   await overBtn.trigger('click')
   expect(wrapper.findAll('.subtitle-row')).toHaveLength(1)
   expect(wrapper.find('#subtitle-row-0').exists()).toBe(true)
+})
+
+it('bulk replaces subtitle matches while preserving timestamps and supports Alt proofreading shortcuts', async () => {
+  const multiSrt = '\uFEFF1\r\n00:00:01,200 --> 00:00:02,800\r\n孔字说仁，孔字又说礼\r\n\r\n2\r\n00:00:03,000 --> 00:00:05,000\r\n孔字与原声\r\n'
+  const parsed = subtitleRows(multiSrt)
+  const replaced = replaceAllSubtitleMatches(multiSrt, parsed, '孔字', '孔子')
+  expect(replaced.replacedCues).toBe(2)
+  expect(replaced.replacedCount).toBe(3)
+  expect(replaced.srt).toBe('\uFEFF1\r\n00:00:01,200 --> 00:00:02,800\r\n孔子说仁，孔子又说礼\r\n\r\n2\r\n00:00:03,000 --> 00:00:05,000\r\n孔子与原声\r\n')
+
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const wrapper = await render()
+  document.body.appendChild(wrapper.element)
+
+  // Bulk replace via UI toolbar
+  await wrapper.findAll('button').find(b => b.text() === '批量替换')!.trigger('click')
+  await wrapper.get('input[aria-label="查找字幕文本"]').setValue('孔字')
+  await wrapper.get('input[aria-label="替换为文本"]').setValue('孔夫子')
+  await wrapper.findAll('button').find(b => b.text().startsWith('全部替换'))!.trigger('click')
+  expect(wrapper.getComponent(VideoSubtitleEditor).props('modelValue')).toBe(srt.replace('孔字', '孔夫子'))
+
+  // Alt+Space plays and stops current sentence, Alt+R restores original, Alt+ArrowDown moves focus
+  const firstInput = wrapper.get('#subtitle-text-0')
+  ;(firstInput.element as HTMLTextAreaElement).focus()
+  await firstInput.trigger('keydown', { key: ' ', code: 'Space', altKey: true })
+  await flushPromises()
+  expect(play).toHaveBeenCalledOnce()
+  await firstInput.trigger('keydown', { key: ' ', code: 'Space', altKey: true })
+  expect(pause).toHaveBeenCalledOnce()
+  await firstInput.trigger('keydown', { key: 'r', altKey: true })
+  expect(wrapper.getComponent(VideoSubtitleEditor).props('modelValue')).toBe(srt.replace('孔字', '孔子'))
+  await firstInput.trigger('keydown', { key: 'ArrowDown', altKey: true })
+  await flushPromises()
+  expect(document.activeElement).toBe(wrapper.get('#subtitle-text-1').element)
 })

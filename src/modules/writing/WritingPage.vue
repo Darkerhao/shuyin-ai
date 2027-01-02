@@ -66,8 +66,15 @@ const selected = ref<WritingVersion | null>(null)
 const blueGold = ref(false)
 const coverChoice = computed(() => blueGold.value ? { coverTemplateId: 'blueGold' as const } : {})
 const draft = ref(emptyPublishing())
-const original = ref(JSON.stringify(draft.value))
-const dirty = computed(() => JSON.stringify(draft.value) !== original.value)
+const original = ref(emptyPublishing())
+const dirty = computed(() => {
+  const current = draft.value
+  const baseline = original.value
+  for (const key of ['title', 'description', 'tags', 'audioPrompt', 'narrationScript', 'coverTitle', 'coverSubtitle', 'coverPromptLandscape', 'coverPromptPortrait', 'coverPromptWidescreen'] as const) {
+    if ((current[key] ?? '') !== (baseline[key] ?? '')) return true
+  }
+  return JSON.stringify(current.coverDesign ?? null) !== JSON.stringify(baseline.coverDesign ?? null)
+})
 const taskId = computed(() => generating.value ? generation.value?.id ?? '' : '')
 const liveContent = computed(() => generation.value?.preview ?? {})
 const cancelling = computed(() => generation.value?.cancelling ?? false)
@@ -167,7 +174,7 @@ function accept(version: WritingVersion | null) {
   selected.value = version
   blueGold.value = version?.coverTemplateId === 'blueGold'
   draft.value = { ...emptyPublishing(), ...version?.content }
-  original.value = JSON.stringify(draft.value)
+  original.value = { ...draft.value, coverDesign: draft.value.coverDesign ? { ...draft.value.coverDesign } : undefined }
 }
 function canDiscard(returnFocusId?: string) { return (!dirty.value && !preview.value) || requestConfirmation(preview.value ? '候选结果尚未采用，确定放弃？' : '当前内容尚未保存，确定放弃修改？', returnFocusId) }
 function prepareLeave() { return !operationBusy.value }
@@ -216,9 +223,11 @@ async function refreshAudio(showFailure = false) {
 function startAudioTimers() {
   if (!desktop || audioPollTimer) return
   audioPollTimer = globalThis.setInterval(() => {
-    if (!globalThis.document.hidden) void refreshAudio()
+    if (!globalThis.document.hidden && (activeAudioJob.value || (shownAudioJob.value && isLiveAudio(shownAudioJob.value)))) void refreshAudio()
   }, 15_000)
-  clockTimer = globalThis.setInterval(() => { clock.value = Date.now() }, 30_000)
+  clockTimer = globalThis.setInterval(() => {
+    if (!globalThis.document.hidden && (activeAudioJob.value || (shownAudioJob.value && isLiveAudio(shownAudioJob.value)))) clock.value = Date.now()
+  }, 30_000)
 }
 function stopAudioTimers() {
   globalThis.clearInterval(audioPollTimer)
@@ -468,10 +477,10 @@ onBeforeUnmount(() => {
   globalThis.removeEventListener('focus', refreshAudioOnFocus)
   globalThis.document.removeEventListener('visibilitychange', refreshAudioOnVisibility)
 })
-onMounted(async () => {
+onMounted(() => {
   if (!desktop) return
-  await refreshAutomation()
-  await load()
+  void refreshAutomation()
+  void load()
 })
 </script>
 <template>

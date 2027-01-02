@@ -1,4 +1,5 @@
 import type { BackgroundMusic, StaticVideoConfig, VideoCue } from '../../types/video'
+import { countChars } from '../../lib/text'
 
 export interface SubtitleRow extends VideoCue { index: number; textStart: number; textEnd: number }
 export interface VideoEditorPosition { section: 'subtitles' | 'scene' | 'srt'; index: number; onlyChanges: boolean; cursor: number }
@@ -29,16 +30,42 @@ export function replaceSubtitleText(srt: string, row: SubtitleRow, text: string)
   return srt.slice(0, row.textStart) + text + srt.slice(row.textEnd)
 }
 
+export function replaceAllSubtitleMatches(srt: string, rows: SubtitleRow[], find: string, replacement: string) {
+  if (!find || !rows.length) return { srt, replacedCues: 0, replacedCount: 0 }
+  let result = ''
+  let cursor = 0
+  let replacedCues = 0
+  let replacedCount = 0
+  for (const row of rows) {
+    if (!row.text.includes(find)) continue
+    const parts = row.text.split(find)
+    const count = parts.length - 1
+    if (!count) continue
+    result += srt.slice(cursor, row.textStart) + parts.join(replacement)
+    cursor = row.textEnd
+    replacedCues++
+    replacedCount += count
+  }
+  if (!replacedCount) return { srt, replacedCues: 0, replacedCount: 0 }
+  result += srt.slice(cursor)
+  return { srt: result, replacedCues, replacedCount }
+}
+
 export const SUBTITLE_MAX_CHARS = 32
 
-export const subtitleCharCount = (text: string) => [...text.trim()].length
+export const subtitleCharCount = (text: string) => countChars(text.trim())
 
 export interface SubtitleDiffSegment { text: string; changed: boolean }
+
+const diffCache = new Map<string, SubtitleDiffSegment[]>()
 
 // Highlight characters in the original subtitle that were modified or removed in the proofread text.
 export function subtitleOriginalDiff(original: string, current: string): SubtitleDiffSegment[] {
   if (!original) return []
   if (original === current) return [{ text: original, changed: false }]
+  const cacheKey = `${original}\0${current}`
+  const cached = diffCache.get(cacheKey)
+  if (cached) return cached
   const a = [...original]
   const b = [...current]
   const rows = a.length
@@ -67,6 +94,8 @@ export function subtitleOriginalDiff(original: string, current: string): Subtitl
       i++
     }
   }
+  if (diffCache.size >= 512) diffCache.delete(diffCache.keys().next().value!)
+  diffCache.set(cacheKey, segments)
   return segments
 }
 

@@ -795,3 +795,56 @@ fn chapter_covers_video_publishing_and_drafts_are_independent_and_survive_full_r
         })
         .unwrap();
 }
+
+#[test]
+fn delete_chapter_removes_unused_chapter_and_draft_but_protects_referenced_chapters() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = Database::open(directory.path().join("chapter-delete.sqlite3"));
+    let book = m4_tests::project(&database);
+    let unused = database
+        .save_chapter(&book.id, None, chapter_input("第一章：待删", "临时正文"))
+        .unwrap();
+    let used = database
+        .save_chapter(&book.id, None, chapter_input("第二章：已创作", "正式正文"))
+        .unwrap();
+
+    database
+        .save_editor_draft(
+            &format!("{}:chapter:{}", book.id, unused.id),
+            "project",
+            Some(drafts::EditorDraft {
+                based_on: None,
+                content: serde_json::json!({"title":"第一章：待删","content":"暂存"}),
+                updated_at: String::new(),
+            }),
+        )
+        .unwrap();
+    let _version = writing(&database, &book.id, &used.id);
+
+    // Unused chapter can be deleted along with its editor draft.
+    database.delete_chapter(&book.id, &unused.id).unwrap();
+    assert!(database.get_chapter(&book.id, &unused.id).is_err());
+    let draft_count: i64 = database
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM editor_drafts WHERE owner_id=?1 AND kind='project'",
+                [format!("{}:chapter:{}", book.id, unused.id)],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())
+        })
+        .unwrap();
+    assert_eq!(draft_count, 0);
+
+    // Chapter referenced by writing_versions cannot be deleted and remains intact.
+    let err = database.delete_chapter(&book.id, &used.id).unwrap_err();
+    assert!(err.contains("已有创作记录"));
+    assert_eq!(
+        database
+            .get_chapter(&book.id, &used.id)
+            .unwrap()
+            .input
+            .title,
+        "第二章：已创作"
+    );
+}

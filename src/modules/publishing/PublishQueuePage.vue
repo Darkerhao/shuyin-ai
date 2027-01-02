@@ -23,6 +23,23 @@ const tasks = ref<PublishQueueItem[]>([])
 const filters = ['ready', 'draft', 'submitted', 'unknown', 'published'] as const
 const status = useQueryState('status', 'ready', filters)
 const search = useQueryState('q', '')
+const searchInput = ref(search.value)
+const searchComposing = ref(false)
+watch(search, value => { if (!searchComposing.value && searchInput.value !== value) searchInput.value = value })
+function updateSearch(value: string | number) {
+  const next = String(value)
+  searchInput.value = next
+  if (!searchComposing.value) search.value = next
+}
+function endSearchComposition() {
+  searchComposing.value = false
+  if (search.value !== searchInput.value) search.value = searchInput.value
+}
+function clearSearch() {
+  searchComposing.value = false
+  searchInput.value = ''
+  search.value = ''
+}
 const loaded = ref(false)
 restoreListScroll(loaded)
 const { busy, error, message, run } = useOperation()
@@ -179,27 +196,30 @@ onMounted(() => { if (desktop) void load() })
         >搜索书名或发布标题</label>
         <Input
           id="publish-search"
-          v-model="search"
+          :model-value="searchInput"
           name="search"
           type="search"
           autocomplete="off"
           class="pl-9 pr-9"
           placeholder="搜索书名或发布标题"
           :disabled="!desktop"
-          @keydown.esc="search = ''"
+          @update:model-value="updateSearch"
+          @compositionstart="searchComposing = true"
+          @compositionend="endSearchComposition"
+          @keydown.esc="clearSearch"
         />
         <AppIcon
           name="search"
           class="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
         />
         <Button
-          v-if="search"
+          v-if="searchInput"
           type="button"
           variant="ghost"
           size="icon-sm"
           class="absolute right-0.5 top-0.5"
           aria-label="清空任务搜索"
-          @click="search = ''"
+          @click="clearSearch"
         >
           <AppIcon name="close" />
         </Button>

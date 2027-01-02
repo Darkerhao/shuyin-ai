@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount } from 'vue'
+import { computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { RouterLink } from 'vue-router'
 import { isDesktop } from '../services/projects'
 import { useWorkflow } from '../composables/useWorkflow'
@@ -14,10 +16,44 @@ const { snapshot, error, refresh } = useWorkflow()
 const jobs = computed(() => [...generationJobs.values()].filter(job => job.status !== 'cancelled'))
 const running = computed(() => snapshot.value.running.filter(task => !jobs.value.some(job => job.id === task.taskId)))
 const generating = computed(() => jobs.value.some(isGenerating))
+const hasLiveWork = computed(() => running.value.length > 0 || generating.value)
 const closeGuard = useWindowCloseGuard(() => generating.value, () => !generating.value || requestConfirmation('仍有 AI 生成任务。关闭应用会中断本地请求，已保存内容保留。确定关闭？'))
-let timer: ReturnType<typeof globalThis.setInterval> | undefined
-onMounted(() => { if (isDesktop()) { void refresh(); timer = globalThis.setInterval(() => { void refresh() }, 3000) } })
-onBeforeUnmount(() => { globalThis.clearInterval(timer) })
+let disposed = false
+let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+let unlistenEvent: (() => void) | undefined
+function schedule(delay?: number) {
+  globalThis.clearTimeout(timer)
+  timer = undefined
+  if (disposed || !isDesktop() || globalThis.document.hidden) return
+  timer = globalThis.setTimeout(() => { void tick() }, delay ?? (hasLiveWork.value ? 3000 : 30_000))
+}
+async function tick() {
+  if (disposed || globalThis.document.hidden) return
+  await refresh()
+  schedule()
+}
+function handleVisibility() {
+  if (!globalThis.document.hidden && !disposed) schedule(0)
+  else { globalThis.clearTimeout(timer); timer = undefined }
+}
+watch(hasLiveWork, active => { if (active && !globalThis.document.hidden) schedule(3000) })
+onMounted(() => {
+  if (!isDesktop()) return
+  globalThis.document.addEventListener('visibilitychange', handleVisibility)
+  if (isTauri()) {
+    void Promise.resolve(listen('workflow-changed', () => { if (!disposed && !globalThis.document.hidden) schedule(0) })).then(stop => {
+      if (disposed) stop?.()
+      else unlistenEvent = stop
+    }).catch(() => {})
+  }
+  void tick()
+})
+onBeforeUnmount(() => {
+  disposed = true
+  globalThis.document.removeEventListener('visibilitychange', handleVisibility)
+  globalThis.clearTimeout(timer)
+  unlistenEvent?.()
+})
 </script>
 <template>
   <Card

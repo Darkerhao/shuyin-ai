@@ -227,14 +227,18 @@ pub fn video_cover_text(
 }
 
 #[tauri::command]
-pub fn read_video_image(
-    database: State<'_, Database>,
+pub async fn read_video_image(
+    app: AppHandle,
     project_id: String,
     asset_id: String,
 ) -> Result<tauri::ipc::Response, String> {
-    database
-        .read_video_image(&project_id, &asset_id)
-        .map(tauri::ipc::Response::new)
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>()
+            .read_video_image(&project_id, &asset_id)
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -249,12 +253,16 @@ pub async fn check_video_environment(
     mode: Option<String>,
 ) -> Result<video::environment::EnvironmentReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        video::environment::inspect(
+        let mode = mode.as_deref().unwrap_or("animation");
+        video::environment::invalidate_cache();
+        let report = video::environment::inspect(
             app.state::<Database>().inner(),
-            settings,
+            settings.clone(),
             needs_transcription,
-            mode.as_deref().unwrap_or("animation"),
-        )
+            mode,
+        )?;
+        video::environment::store_cache(&settings, needs_transcription, mode, &report);
+        Ok(report)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -264,36 +272,43 @@ pub fn save_video_settings(
     database: State<'_, Database>,
     settings: VideoSettings,
 ) -> Result<(), String> {
-    database.save_video_settings(&settings)
+    database.save_video_settings(&settings)?;
+    video::environment::invalidate_cache();
+    Ok(())
 }
 #[tauri::command]
-pub fn list_video_jobs(
-    database: State<'_, Database>,
-    runtime: State<'_, VideoRuntime>,
+pub async fn list_video_jobs(
+    app: AppHandle,
     project_id: String,
     chapter_id: Option<String>,
     job_id: Option<String>,
 ) -> Result<Vec<VideoJobView>, String> {
-    let jobs = if let Some(id) = job_id {
-        let job = database.video_job(&id)?;
-        if job.project_id != project_id || job.chapter_id != chapter_id {
-            return Err("视频任务不属于当前书籍或章节。".into());
-        }
-        vec![job]
-    } else {
-        database.video_jobs(&project_id, chapter_id.as_deref())?
-    };
-    let active = runtime.0.lock().map_err(|e| e.to_string())?;
-    Ok(jobs
-        .into_iter()
-        .map(|job| VideoJobView {
-            preview: cached_preview(&database, &job),
-            progress: active
-                .as_ref()
-                .and_then(|active| active_progress(active, &job)),
-            job,
-        })
-        .collect())
+    tauri::async_runtime::spawn_blocking(move || {
+        let database = app.state::<Database>();
+        let runtime = app.state::<VideoRuntime>();
+        let jobs = if let Some(id) = job_id {
+            let job = database.video_job(&id)?;
+            if job.project_id != project_id || job.chapter_id != chapter_id {
+                return Err("视频任务不属于当前书籍或章节。".into());
+            }
+            vec![job]
+        } else {
+            database.video_jobs(&project_id, chapter_id.as_deref())?
+        };
+        let active = runtime.0.lock().map_err(|e| e.to_string())?;
+        Ok(jobs
+            .into_iter()
+            .map(|job| VideoJobView {
+                preview: cached_preview(&database, &job),
+                progress: active
+                    .as_ref()
+                    .and_then(|active| active_progress(active, &job)),
+                job,
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -310,6 +325,7 @@ pub fn start_video_job(app: AppHandle, input: StartVideoInput) -> Result<VideoJo
     let job = db.create_video_job(input)?;
     let job = db.claim_video_job(&job.id, VideoWork::Prepare, None)?;
     spawn(&app, &mut active, &job, VideoWork::Prepare);
+    crate::completion::workflow_changed(&app);
     Ok(job)
 }
 
@@ -383,6 +399,7 @@ fn continue_video_work(
     };
     let job = database.claim_bound_video_job(&id, work, provider_id.as_deref(), automation)?;
     spawn(&app, &mut active, &job, work);
+    crate::completion::workflow_changed(&app);
     Ok(job)
 }
 
@@ -403,6 +420,7 @@ pub fn preview_video_job(
     let work = VideoWork::Preview(request);
     let job = app.state::<Database>().claim_video_job(&id, work, None)?;
     spawn(&app, &mut active, &job, work);
+    crate::completion::workflow_changed(&app);
     Ok(job)
 }
 
@@ -421,6 +439,7 @@ pub fn cancel_video_job(app: AppHandle, id: String) -> Result<(), String> {
                 "用户已停止任务，已保存内容保留。",
             )?;
             active.flag.store(true, Ordering::SeqCst);
+            crate::completion::workflow_changed(&app);
             return Ok(());
         }
     }

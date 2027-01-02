@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { releaseObjectUrl } from '../../lib/objectUrl'
 import { chapterIdFromQuery, chapterOwner, chapterQuery } from '../../types/chapter'
 import { displayPath } from '@/lib/displayPath'
 import { Badge } from '@/components/ui/badge'
@@ -191,7 +192,12 @@ onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate((to, from) => (to.params.id === from.params.id && to.query.chapter === from.query.chapter) || canLeave())
 function beforeUnload(event: globalThis.BeforeUnloadEvent) { if (dirty.value || busy.value) event.preventDefault() }
 globalThis.addEventListener('beforeunload', beforeUnload)
-onBeforeUnmount(() => { disposed = true; globalThis.removeEventListener('beforeunload', beforeUnload) })
+onBeforeUnmount(() => {
+  disposed = true
+  if (dragFrame) globalThis.cancelAnimationFrame(dragFrame)
+  for (const item of Object.values(backgrounds.value)) releaseObjectUrl(item.image?.src)
+  globalThis.removeEventListener('beforeunload', beforeUnload)
+})
 
 function accept(version: CoverVersion | null) {
   selected.value = version
@@ -240,7 +246,7 @@ const load = () => run(async () => {
     }
   }
   ready.value = true
-  await nextTick(); paint()
+  await nextTick(); paint(true)
 })
 function applyWritingTitles() {
   if (!writing.value) return
@@ -277,18 +283,40 @@ async function loadBackground(id: string | null) {
       if (!disposed) backgrounds.value = { ...backgrounds.value, [id]: { image: null, error: cause instanceof Error ? cause.message : String(cause) } }
     } finally {
       backgroundTasks.delete(id)
-      paint()
+      paint(true)
     }
   })()
   backgroundTasks.set(id, task)
   await task
 }
-function paint() {
+function paintPreview(index: number, fromMain = false) {
+  const target = previewCanvases[index]
+  const config = editor.value.covers[index]
+  if (!target || !config) return
+  if (fromMain && canvas.value && !previewError.value && !backgroundLoading.value && !showGuides.value) {
+    const ctx = target.getContext('2d')
+    if (ctx && typeof ctx.drawImage === 'function') {
+      const w = Math.round(config.width / 3)
+      const h = Math.round(config.height / 3)
+      if (target.width !== w || target.height !== h) { target.width = w; target.height = h }
+      else ctx.clearRect?.(0, 0, w, h)
+      try {
+        ctx.drawImage(canvas.value, 0, 0, w, h)
+        return
+      } catch { /* fall back to direct render below */ }
+    }
+  }
+  try { renderCover(target, config, backgrounds.value[config.backgroundAssetId ?? '']?.image ?? null) }
+  catch { target.width = config.width; target.height = config.height }
+}
+function paint(allPreviews = false) {
   if (!canvas.value || !fontsReady || disposed) return
   previewError.value = ''
   try {
     if (backgroundLoading.value) {
-      canvas.value.width = draft.value.width; canvas.value.height = draft.value.height
+      if (canvas.value.width !== draft.value.width || canvas.value.height !== draft.value.height) {
+        canvas.value.width = draft.value.width; canvas.value.height = draft.value.height
+      }
       actualSizes.value.bounds = null
     } else {
       actualSizes.value = renderCover(canvas.value, draft.value, background.value)
@@ -312,17 +340,18 @@ function paint() {
     }
   }
   catch (cause) { actualSizes.value.bounds = null; previewError.value = cause instanceof Error ? cause.message : String(cause) }
-  editor.value.covers.forEach((config, index) => {
-    const target = previewCanvases[index]
-    if (!target) return
-    try { renderCover(target, config, backgrounds.value[config.backgroundAssetId ?? '']?.image ?? null) }
-    catch { target.width = config.width; target.height = config.height }
-  })
+  if (allPreviews) {
+    editor.value.covers.forEach((_, index) => paintPreview(index, index === editor.value.activeSize))
+  } else {
+    paintPreview(editor.value.activeSize, true)
+  }
 }
 function setPreviewCanvas(el: globalThis.Element | ComponentPublicInstance | null, index: number) {
   previewCanvases[index] = el instanceof globalThis.HTMLCanvasElement ? el : null
 }
 let drag: { x: number; y: number; positionX: number; positionY: number; overflowX: number; overflowY: number } | null = null
+let dragFrame = 0
+let dragClient: { x: number; y: number } | null = null
 function startDrag(event: globalThis.PointerEvent) {
   if (busy.value || embeddedText.value || inlineField.value || textAtPointer(event) || !background.value || !canvas.value || event.button !== 0) return
   const rect = backgroundRect(draft.value, background.value)
@@ -331,11 +360,19 @@ function startDrag(event: globalThis.PointerEvent) {
   canvas.value.setPointerCapture(event.pointerId)
   event.preventDefault()
 }
+function applyDrag() {
+  dragFrame = 0
+  if (!drag || !dragClient) return
+  const { x, y } = dragClient
+  dragClient = null
+  const clamp = (value: number) => Math.min(1, Math.max(0, value))
+  if (drag.overflowX > 0) draft.value.backgroundX = clamp(drag.positionX - (x - drag.x) / drag.overflowX)
+  if (drag.overflowY > 0) draft.value.backgroundY = clamp(drag.positionY - (y - drag.y) / drag.overflowY)
+}
 function moveDrag(event: globalThis.PointerEvent) {
   if (!drag) return
-  const clamp = (value: number) => Math.min(1, Math.max(0, value))
-  if (drag.overflowX > 0) draft.value.backgroundX = clamp(drag.positionX - (event.clientX - drag.x) / drag.overflowX)
-  if (drag.overflowY > 0) draft.value.backgroundY = clamp(drag.positionY - (event.clientY - drag.y) / drag.overflowY)
+  dragClient = { x: event.clientX, y: event.clientY }
+  if (!dragFrame) dragFrame = globalThis.requestAnimationFrame(applyDrag)
 }
 function applyPreset(id: string | null) {
   const preset = presets.value.find(p => p.id === id)
@@ -357,7 +394,7 @@ const deletePreset = () => run(async () => {
 watch(() => editor.value.covers.map(config => config.backgroundAssetId), ids => {
   for (const id of new Set(ids)) if (id && !backgrounds.value[id]) void loadBackground(id)
 })
-watch([editor, showGuides], paint, { deep: true, flush: 'post' })
+watch([editor, showGuides], () => paint(false), { deep: true, flush: 'post' })
 
 function applyTemplate(key: CoverConfig['templateId']) {
   endInline()
@@ -400,6 +437,7 @@ async function shareCover(backgroundOnly: boolean) {
     }
   }
   message.value = '已应用到 ' + labels + '，可按尺寸检查预览。'
+  await nextTick(); paint(true)
 }
 async function switchVersion(id: string | null) {
   if (await canDiscard()) accept(versions.value.find(v => v.id === id) ?? null)

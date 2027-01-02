@@ -775,3 +775,15 @@ it('explains why starting is blocked and disables start when schedule is invalid
   expect(wrapper.get('#automation-start-reason').text()).toContain('两小时')
   wrapper.unmount()
 })
+
+it('reuses existing automationRuns array and item references when snapshot is unchanged', async () => {
+  const first = run({ id: 'run-stable', stage: 'audio', status: 'running' })
+  vi.mocked(invoke).mockResolvedValueOnce([first])
+  await automation.refreshAutomation()
+  const refAfterFirst = automationRuns.value
+  const itemAfterFirst = automationRuns.value[0]
+  vi.mocked(invoke).mockResolvedValueOnce([{ ...first, input: { ...first.input, selection: { ...first.input.selection } } }])
+  await automation.refreshAutomation()
+  expect(automationRuns.value).toBe(refAfterFirst)
+  expect(automationRuns.value[0]).toBe(itemAfterFirst)
+})

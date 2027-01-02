@@ -4,6 +4,7 @@ import type { CoverConfig } from '../types/cover'
 import type { AudioSourceInput } from '../types/audio'
 import type { BackgroundMusic, StaticVideoConfig, VideoMode, VideoTheme } from '../types/video'
 import { coverPng, decodeBackground } from './coverRenderer'
+import { releaseObjectUrl } from '../lib/objectUrl'
 import { readBackground } from './covers'
 import { playVoiceReminder } from './voiceReminders'
 
@@ -92,6 +93,14 @@ export async function confirmAccount(expected: AutomationAccount) {
 }
 
 let refreshing: Promise<void> | null = null
+function reconcileRuns(previous: AutomationRun[], next: AutomationRun[]) {
+  const byId = new Map(previous.map(item => [item.id, item]))
+  const rows = next.map(item => {
+    const old = byId.get(item.id)
+    return old && JSON.stringify(old) === JSON.stringify(item) ? old : item
+  })
+  return rows.length === previous.length && rows.every((item, index) => item === previous[index]) ? previous : rows
+}
 export function refreshAutomation(): Promise<void> {
   if (refreshing) return refreshing
   refreshing = invoke<AutomationRun[]>('automation_snapshot').then(runs => {
@@ -103,7 +112,8 @@ export function refreshAutomation(): Promise<void> {
         playVoiceReminder('attention')
       }
     }
-    automationRuns.value = runs
+    const reconciled = reconcileRuns(automationRuns.value, runs)
+    if (reconciled !== automationRuns.value) automationRuns.value = reconciled
     automationError.value = ''
   })
     .catch(() => { automationError.value = '自动流程状态读取失败，请稍后刷新。' })
@@ -119,15 +129,20 @@ export async function renderAutomationCover(run: AutomationRun): Promise<void> {
   const key = `${run.id}:${run.runId}:${run.stage}`
   if (rendering.has(key)) return
   rendering.add(key)
+  let backgroundSrc: string | undefined
   try {
     const config = await invoke<CoverConfig>('automation_cover', { id: run.id })
     if (!config.backgroundAssetId) throw new Error('背景尚未就绪。')
     const background = await decodeBackground(await readBackground(run.projectId, config.backgroundAssetId))
+    backgroundSrc = background.src
     const png = await coverPng(config, background)
     await invoke<void>('complete_automation_cover', { id: run.id, runId: run.runId, stage: run.stage, png })
   } catch (cause) {
     const detail = cause instanceof Error && cause.message.includes('过长，请精简文字')
       ? { layoutError: cause.message + '已保留背景，可停止流程后到封面工坊调整并导出。' } : {}
     await invoke<void>('fail_automation_cover', { id: run.id, runId: run.runId, stage: run.stage, ...detail }).catch(() => { automationError.value = '封面导出状态保存失败，请暂停并检查原流程。' })
-  } finally { rendering.delete(key) }
+  } finally {
+    releaseObjectUrl(backgroundSrc)
+    rendering.delete(key)
+  }
 }

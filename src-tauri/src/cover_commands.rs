@@ -104,42 +104,78 @@ pub fn list_cover_versions(
 }
 
 #[tauri::command]
-pub fn save_cover_version(
+pub async fn save_cover_version(
     app: tauri::AppHandle,
-    database: State<'_, Database>,
     project_id: String,
     config: CoverConfig,
     png: Option<Vec<u8>>,
+    png_base64: Option<String>,
     chapter_id: Option<String>,
 ) -> Result<CoverVersion, String> {
-    let version =
-        database.save_cover_version(&project_id, config, png.as_deref(), chapter_id.as_deref())?;
-    if png.is_some() {
+    use base64::Engine;
+    use tauri::Manager;
+    let decoded = match (png, png_base64) {
+        (Some(bytes), _) => Some(bytes),
+        (None, Some(encoded)) => Some(
+            base64::engine::general_purpose::STANDARD
+                .decode(encoded.as_bytes())
+                .map_err(|_| "PNG 数据无效、超过 15 MB 或与封面尺寸不一致。".to_owned())?,
+        ),
+        (None, None) => None,
+    };
+    let handle = app.clone();
+    let version = tauri::async_runtime::spawn_blocking(move || {
+        handle.state::<Database>().save_cover_version(
+            &project_id,
+            config,
+            decoded.as_deref(),
+            chapter_id.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if version.exported_path.is_some() {
         crate::completion::cover(&app, &version);
     }
     Ok(version)
 }
 
 #[tauri::command]
-pub fn read_cover_background(
-    database: State<'_, Database>,
+pub async fn read_cover_background(
+    app: tauri::AppHandle,
     project_id: String,
     asset_id: String,
 ) -> Result<Response, String> {
-    database
-        .read_cover_background(&project_id, &asset_id)
-        .map(Response::new)
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Database>()
+            .read_cover_background(&project_id, &asset_id)
+            .map(Response::new)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn read_cover_export(
-    database: State<'_, Database>,
+pub async fn read_cover_export(
+    app: tauri::AppHandle,
     project_id: String,
     id: String,
+    verify_only: Option<bool>,
 ) -> Result<Response, String> {
-    database
-        .read_cover_export(&project_id, &id)
-        .map(Response::new)
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let database = app.state::<Database>();
+        if verify_only == Some(true) {
+            database.verify_cover_export(&project_id, &id)?;
+            return Ok(Response::new(Vec::new()));
+        }
+        database
+            .read_cover_export(&project_id, &id)
+            .map(Response::new)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub fn list_cover_presets(

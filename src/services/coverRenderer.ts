@@ -48,7 +48,8 @@ function fitText(ctx: Context, text: string, family: string, requestedSize: numb
   const paragraphs = text.replace(/\r\n?/g, '\n').split('\n')
   const paragraphCount = paragraphs.length
   const lineLimit = preserveLineBreaks && paragraphCount > 1 ? paragraphCount : Infinity
-  for (let size = requestedSize; size >= (fixed?.minSize ?? 20); size--) {
+  const minSize = fixed?.minSize ?? 20
+  const trySize = (size: number) => {
     ctx.font = `${weight} ${size}px ${family}`
     const measure = (line: string) => {
       const metrics = ctx.measureText(line)
@@ -61,11 +62,29 @@ function fitText(ctx: Context, text: string, family: string, requestedSize: numb
       if (lines.length && lines.length <= fixed.maxLines && blockHeight <= height && lines.every(line => measure(line) <= width)) {
         return { lines, size, lineHeight, height: blockHeight }
       }
-      continue
+      return null
     }
-    const lines = wrapText(text, width, measure)
+    let lines: string[]
+    try { lines = wrapText(text, width, measure) } catch { return null }
     const lineHeight = size * 1.45
     if (lines.length <= lineLimit && lines.length * lineHeight <= height) return { lines, size, lineHeight, height: lines.length * lineHeight }
+    return null
+  }
+  if (requestedSize >= minSize) {
+    // Fast path: most titles fit at the requested size without searching.
+    const immediate = trySize(requestedSize)
+    if (immediate) return immediate
+    // Binary search the largest fitting font size in O(log(requestedSize - minSize)).
+    let low = minSize
+    let high = requestedSize - 1
+    let best: ReturnType<typeof trySize> = null
+    while (low <= high) {
+      const mid = (low + high) >> 1
+      const candidate = trySize(mid)
+      if (candidate) { best = candidate; low = mid + 1 }
+      else high = mid - 1
+    }
+    if (best) return best
   }
   if (fixed) throw new Error(fixed.name + '过长，请精简文字或调整换行。')
   throw new Error('文字过多，已超出安全区域。请减少文字或手动调整换行。')
@@ -128,16 +147,27 @@ function drawBlueGold(ctx: Context, config: CoverConfig) {
 }
 
 export async function decodeBackground(bytes: ArrayBuffer): Promise<globalThis.HTMLImageElement> {
-  const source = await new Promise<string>((resolve, reject) => {
-    const reader = new globalThis.FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new Error('背景图读取失败。'))
-    reader.readAsDataURL(new Blob([bytes]))
-  })
+  const blob = new Blob([bytes])
+  const createUrl = globalThis.URL?.createObjectURL
+  const isObjectUrl = typeof createUrl === 'function'
+  const source = isObjectUrl
+    ? createUrl(blob)
+    : await new Promise<string>((resolve, reject) => {
+        const reader = new globalThis.FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = () => reject(new Error('背景图读取失败。'))
+        reader.readAsDataURL(blob)
+      })
   const image = new globalThis.Image()
   image.src = source
-  try { await image.decode() } catch { throw new Error('背景图无法解码，请选择有效的 PNG、JPEG 或 WebP 图片。') }
-  if (image.naturalWidth * image.naturalHeight > 40_000_000) throw new Error('背景图超过 4000 万像素，请缩小后再使用。')
+  try { await image.decode() } catch {
+    if (isObjectUrl) globalThis.URL?.revokeObjectURL?.(source)
+    throw new Error('背景图无法解码，请选择有效的 PNG、JPEG 或 WebP 图片。')
+  }
+  if (image.naturalWidth * image.naturalHeight > 40_000_000) {
+    if (isObjectUrl) globalThis.URL?.revokeObjectURL?.(source)
+    throw new Error('背景图超过 4000 万像素，请缩小后再使用。')
+  }
   return image
 }
 
@@ -153,9 +183,14 @@ export function backgroundRect(config: CoverConfig, image: { naturalWidth: numbe
 export function renderCover(canvas: globalThis.HTMLCanvasElement, config: CoverConfig, background: globalThis.HTMLImageElement | null) {
   if (!coverSizes.some(size => size.width === config.width && size.height === config.height)) throw new Error('封面尺寸无效。')
   if (!Number.isInteger(config.titleSize) || config.titleSize < 40 || config.titleSize > 160 || !Number.isInteger(config.subtitleSize) || config.subtitleSize < 24 || config.subtitleSize > 80) throw new Error('标题字号须为 40–160，副标题字号须为 24–80 的整数。')
-  canvas.width = config.width; canvas.height = config.height
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('当前环境无法创建封面画布。')
+  if (canvas.width !== config.width || canvas.height !== config.height) {
+    canvas.width = config.width
+    canvas.height = config.height
+  } else {
+    ctx.clearRect?.(0, 0, config.width, config.height)
+  }
   const { width, height } = config
   if (config.textMode === 'embedded') {
     if (!config.backgroundAssetId || !background) throw new Error('完整封面图片不可用，请重新选择或生成。')

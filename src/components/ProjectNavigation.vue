@@ -84,9 +84,29 @@ onBeforeUnmount(() => {
 function updateChapter(chapter: ChapterSummary) {
   const saved = chapters.value.find(item => item.id === chapter.id)
   if (saved) saved.title = chapter.title
-  else chapterList = undefined
+  else {
+    chapters.value = [...chapters.value, chapter]
+    chapterList = undefined
+  }
 }
-defineExpose({ updateChapter })
+function removeChapter(id: string) {
+  chapters.value = chapters.value.filter(item => item.id !== id)
+  chapterList = undefined
+}
+async function refreshChapters() {
+  chapterList = undefined
+  if (!isTauri()) return
+  try {
+    const request = listChapters(props.id)
+    chapterList = { router, id: props.id, request }
+    chapters.value = await request
+    sourceError.value = ''
+  } catch {
+    chapterList = undefined
+    sourceError.value = '章节暂时读取失败，请刷新页面。'
+  }
+}
+defineExpose({ updateChapter, removeChapter, refreshChapters })
 const currentPath = computed(() => route.path.slice(`/projects/${props.id}`.length).replace(/^\//, ''))
 function state(path: string): ProjectStage {
   if (path === currentPath.value && props.editing) return { path, status: '编辑中', tone: 'attention' }

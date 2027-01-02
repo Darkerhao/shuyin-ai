@@ -81,3 +81,17 @@ it('keeps decoded peaks when scrolling out and back into view and positions play
     expect(fetchMock).toHaveBeenCalledOnce()
   } finally { wrapper.unmount() }
 })
+
+it('retains more than 4 decoded waveforms in the LRU cache without refetching', async () => {
+  const buffer = { length: 256, numberOfChannels: 1, getChannelData: () => new Float32Array(256).fill(.4) } as unknown as AudioBuffer
+  vi.stubGlobal('OfflineAudioContext', vi.fn(function () { return { decodeAudioData: vi.fn().mockResolvedValue(buffer) } }))
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) })
+  vi.stubGlobal('fetch', fetchMock)
+
+  const urls = Array.from({ length: 8 }, (_, index) => `http://asset.localhost/lru-wave-${index}.wav`)
+  await Promise.all(urls.map(url => loadWaveform(url)))
+  expect(fetchMock).toHaveBeenCalledTimes(8)
+
+  await Promise.all(urls.map(url => loadWaveform(url)))
+  expect(fetchMock).toHaveBeenCalledTimes(8)
+})
